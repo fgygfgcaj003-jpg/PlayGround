@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <meta name="theme-color" content="#101611" />
+  <link rel="icon" href="data:," />
+  <title>IRON FRONT — Field Operations</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <div id="game"></div>
+  <div class="vignette"></div>
+  <header class="topbar">
+    <div class="brand"><span class="brand-mark">IF</span><div><b>IRON FRONT</b><small>FIELD OPERATIONS</small></div></div>
+    <div class="mission"><span class="live-dot"></span><span>OPERATION <b>IRON VEIL</b></span><i></i><span>SECTOR <b>04 / NORTH RIDGE</b></span></div>
+    <div class="top-right"><span class="weather">◉ &nbsp; OVERCAST · 17°C</span><span class="clock" id="clock">14:32:08</span><button class="icon-btn" id="soundBtn" title="Toggle sound">♫</button><button class="icon-btn" id="pauseBtn" title="Pause">Ⅱ</button></div>
+  </header>
+  <main class="hud">
+    <section class="mission-card glass">
+      <div class="eyebrow">FIELD DIRECTIVE <span>01</span></div>
+      <h1>SECURE THE<br><em>RIDGELINE</em></h1>
+      <p>Neutralize hostile armor and secure the crossing. Stay mobile. Keep your crew alive.</p>
+      <div class="objective"><span class="objective-icon">⌖</span><div><small>PRIMARY OBJECTIVE</small><b id="objectiveText">Hostile armor remaining <span id="targetCount">03</span></b></div></div>
+      <div class="mission-progress"><span id="missionProgress"></span></div>
+      <div class="mission-foot"><span>THREAT LEVEL <b class="threat">ELEVATED</b></span><span>REWARD <b>2,400 XP</b></span></div>
+    </section>
+
+    <section class="vehicle-card glass">
+      <div class="eyebrow">CURRENT VEHICLE <span id="vehicleClass">MBT · MAIN BATTLE TANK</span></div>
+      <h2 id="vehicleName">T-90M <span>PRORYV</span></h2>
+      <div class="vehicle-specs"><div><small>ARMOR</small><b id="armorValue">HEAVY</b></div><div><small>TOP SPEED</small><b id="speedValue">68 <i>KM/H</i></b></div><div><small>WEIGHT</small><b id="weightValue">48.5 <i>TON</i></b></div></div>
+      <div class="vehicle-selector"><button id="prevVehicle" aria-label="Previous vehicle">‹</button><div class="vehicle-pips" id="vehiclePips"></div><button id="nextVehicle" aria-label="Next vehicle">›</button><span>CHANGE VEHICLE <kbd>V</kbd></span></div>
+    </section>
+
+    <div class="right-stack">
+      <section class="map-card glass"><div class="eyebrow">TACTICAL MAP <span>LIVE</span></div><canvas id="map" width="220" height="220"></canvas><div class="map-legend"><span><i class="ally-dot"></i> FRIENDLY</span><span><i class="enemy-dot"></i> HOSTILE</span></div></section>
+      <section class="squad-card glass"><div class="eyebrow">SQUAD STATUS <span>ALPHA</span></div><div class="squad-member"><span class="squad-avatar">01</span><span><b>VIKING 1</b><small>VEHICLE COMMANDER</small></span><i class="status-ready">READY</i></div><div class="squad-member"><span class="squad-avatar">02</span><span><b>VIKING 2</b><small>WINGMAN · 120 M</small></span><i class="status-ready">READY</i></div></section>
+    </div>
+
+    <div class="bottom-left"><div class="compass glass"><span class="compass-label">HDG</span><b id="heading">N 000°</b><span class="compass-line">N &nbsp; · &nbsp; E &nbsp; · &nbsp; S &nbsp; · &nbsp; W</span></div><div class="speed glass"><div class="speed-number"><b id="speedNum">00</b><span>KM/H</span></div><div class="speed-bar"><span id="speedBar"></span></div><small>ENGINE <b id="engineState">IDLE</b></small></div></div>
+
+    <div class="bottom-center"><div class="reticle" id="reticle"><span></span><i></i><b></b><small id="rangeReadout">-- m</small></div><div class="target-callout" id="targetCallout"><i></i><span>HOSTILE · MBT</span><b>RANGE <strong id="targetRange">--</strong></b></div></div>
+
+    <section class="combat-panel glass"><div class="health-row"><span>VEHICLE INTEGRITY</span><b id="healthText">100%</b></div><div class="health-bar"><i id="healthBar"></i></div><div class="combat-bottom"><div class="ammo"><span class="shell-icon">◉</span><div><small>MAIN GUN · APFSDS</small><b id="ammoCount">12 <i>/ 12</i></b></div></div><div class="reload"><div class="reload-ring" id="reloadRing"><span>RDY</span></div></div><div class="smoke"><b>● ● ●</b><small>SMOKE</small></div></div><div class="damage-alert" id="damageAlert">⚠ UNDER FIRE</div></section>
+
+    <div class="controls-hint"><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> MOVE</span><span><kbd>MOUSE</kbd> AIM TURRET</span><span><kbd>LMB</kbd> FIRE</span><span><kbd>SHIFT</kbd> BOOST</span></div>
+    <div class="toast" id="toast">DIRECT HIT · HOSTILE DISABLED</div>
+    <div class="pause-overlay" id="pauseOverlay"><div class="pause-box glass"><div class="eyebrow">FIELD OPERATIONS</div><h2>MISSION <em>PAUSED</em></h2><p>The field is waiting, commander.</p><button id="resumeBtn">RESUME OPERATION <span>→</span></button><small>PRESS <kbd>ESC</kbd> TO CONTINUE</small></div></div>
+    <div class="intro-overlay" id="introOverlay"><div class="intro-copy"><div class="eyebrow">EASTERN THEATER · 14:32 LOCAL</div><h2>THE LINE<br><em>HOLDS HERE.</em></h2><p>Three hostile units are moving on the valley crossing.<br>Lead your section. Stop the advance.</p><button id="deployBtn">DEPLOY TO FIELD <span>→</span></button><small>WASD TO DRIVE &nbsp; · &nbsp; MOUSE TO AIM &nbsp; · &nbsp; CLICK TO FIRE</small></div><div class="intro-index">OPERATION 04 <b>IRON VEIL</b><span>FIELD SIMULATOR / 2026</span></div></div>
+  </main>
+  <script type="module" src="./game.js"></script>
+</body>
+</html>
