@@ -223,7 +223,10 @@ export class PedestrianSystem {
         if (vd < 9 && Math.abs(nearestVehicle.speed) > 4.5) {
           p.heading = Math.atan2(p.x - nearestVehicle.pos.x, p.z - nearestVehicle.pos.z);
           p.fleeTimer = rand(1.2, 2.4);
-          if (Math.random() < .2) this.game.notify?.('Pedestrians scatter from the road', 'warn');
+          if (Math.random() < .2 && (this.game.elapsed - (this.game.scatterNoticeAt || -99)) > 8) {
+            this.game.scatterNoticeAt = this.game.elapsed;
+            this.game.notify?.('Pedestrians scatter from the road', 'warn');
+          }
           continue;
         }
       }

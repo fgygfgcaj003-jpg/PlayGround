@@ -97,9 +97,21 @@ export class Effects {
     this.sirens = [];
     this.wakes = new ParticlePool(scene, 200, false);
     this.wakes.points.material.blending = THREE.NormalBlending;
+    // A chain-reaction pile-up can ask for thousands of particles in one
+    // frame. The pools are fixed-size already, but capping the number of
+    // spawn calls keeps the CPU cost of updates and buffer uploads bounded.
+    this.spawnBudget = 420;
+    this._spawnCount = 0;
+  }
+
+  takeSpawns(n) {
+    const allowed = Math.max(0, Math.min(n, this.spawnBudget - this._spawnCount));
+    this._spawnCount += allowed;
+    return allowed;
   }
 
   spawnSmoke(x, y, z, amount = 1, color = 0x8f9298, size = 2) {
+    amount = this.takeSpawns(amount);
     for (let i = 0; i < amount; i++) this.smoke.spawn(x + rand(-.4, .4), y, z + rand(-.4, .4), { color, size: size + rand(0, 1.4), grow: 1.6, life: rand(1.4, 3.4), vy: rand(.6, 2), drag: .96 });
   }
   smokeAtVehicle(v, dt) {
@@ -113,6 +125,7 @@ export class Effects {
     }
   }
   sparksAt(x, y, z, n = 12, color = 0xffb347) {
+    n = this.takeSpawns(n);
     for (let i = 0; i < n; i++) {
       this.sparks.spawn(x, y, z, {
         color, size: rand(.5, 1.4), life: rand(.25, .9), grow: -.2,
@@ -133,6 +146,7 @@ export class Effects {
     this.fireAt(x0, y0, z0, .3);
   }
   fireAt(x, y, z, scale = 1) {
+    if (this.takeSpawns(1) === 0) return;
     this.fire.spawn(x + rand(-1, 1) * scale, y + rand(0, 1.5) * scale, z + rand(-1, 1) * scale, {
       color: pick([0xff7b24, 0xffb347, 0xff4a1e, 0xffd36a]), size: rand(2, 4) * scale, grow: 2.2,
       life: rand(.4, 1.1), vy: rand(1.6, 4.2), vx: rand(-.6, .6), vz: rand(-.6, .6), drag: .94,
@@ -140,6 +154,7 @@ export class Effects {
     if (Math.random() < .25) this.spawnSmoke(x, y + 3, z, 1, 0x2e2e2e, 4 * scale);
   }
   debris(x, y, z, n = 10) {
+    n = this.takeSpawns(n);
     for (let i = 0; i < n; i++) {
       this.sparks.spawn(x, y, z, {
         color: pick([0x555b5f, 0x8f9195, 0x3d4246, 0x9b7c52]), size: rand(.8, 2.2), life: rand(.8, 2),
@@ -212,5 +227,6 @@ export class Effects {
         this.flash -= dt * 3.5;
       }
     }
+    this._spawnCount = 0;
   }
 }

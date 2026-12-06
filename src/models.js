@@ -671,8 +671,22 @@ function optimizeModelMeshes(v) {
   }
 }
 
+const vehicleFactories = new Map();
+
+export function registerVehicleFactory(type, factory) {
+  vehicleFactories.set(type, factory);
+}
+
 export function buildVehicleModel(type, color, opts = {}) {
   let v;
+  const suppliedFactory = vehicleFactories.get(type);
+  if (suppliedFactory) {
+    v = suppliedFactory(color, opts);
+    v.group.userData.vehicleType = type;
+    v.group.userData.wheels = v.wheels;
+    v.color = color;
+    return v;
+  }
   if (['bus'].includes(type)) v = buildBus(color);
   else if (['truck', 'construction', 'fire', 'ambulance', 'army'].includes(type)) v = buildTruck(type, color);
   else if (['tank', 'fastTank'].includes(type)) v = buildTank(color);

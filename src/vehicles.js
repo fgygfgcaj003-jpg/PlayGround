@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { clamp, lerp, rand, pick, chance, TAU, normAngle, formatMoney } from './utils.js';
+import { clamp, lerp, rand, pick, chance, TAU, normAngle, formatMoney, disposeObject } from './utils.js';
 import { VEHICLE_TYPES, buildVehicleModel, randomVehicleColor, setLightState } from './models.js';
 import { HALF_ROAD, NODE_POS } from './city.js';
 
@@ -35,6 +35,16 @@ export class Vehicle {
     }
     this.model.group.add(this.bodyRig);
     this.group.userData.bodyRig = this.bodyRig;
+    // Keep only the two largest shells as shadow casters. Wheels, glass,
+    // lights and trim are either inside the body silhouette or too small to
+    // resolve on the shadow map, but each one used to add a draw call to every
+    // shadow pass (well over a thousand extra calls across the city).
+    const shadowCasters = [];
+    this.group.traverse((o) => { if (o.isMesh && o.castShadow) shadowCasters.push(o); });
+    shadowCasters.sort((a, b) => (b.geometry?.attributes?.position?.count || 0) - (a.geometry?.attributes?.position?.count || 0));
+    for (let i = 2; i < shadowCasters.length; i++) shadowCasters[i].castShadow = false;
+    this.shadowMeshes = shadowCasters.slice(0, 2);
+    this.shadowsOn = true;
     this.bodyPivotY = pivotY;
     this.bodyRoll = 0;
     this.bodyPitch = 0;
@@ -70,6 +80,10 @@ export class Vehicle {
     this.owned = !!opts.owned;
     this.knock = new THREE.Vector2();
     this.knockTimer = 0;
+    this.lastPlayerHit = -99;
+    this.lastWorldHit = 0;
+    this.lastDeform = 0;
+    this.wreckSmokeAcc = 0;
     this.smokeAcc = 0;
     this.driverVisible = false;
     this.verticalVelocity = 0;
@@ -465,14 +479,18 @@ export class Vehicle {
     }
     if (hitAny) {
       const impact = Math.abs(vf) + maxPen * 8;
-      if (impact > 1.6) {
-        const nx = hitN.nx, nz = hitN.nz;
-        const vn = this.velocity.x * nx + this.velocity.y * nz;
-        if (vn < 0) {
-          this.velocity.x -= nx * vn * 1.35;
-          this.velocity.y -= nz * vn * 1.35;
-        }
-        this.velocity.multiplyScalar(.72);
+      const nx = hitN.nx, nz = hitN.nz;
+      const vn = this.velocity.x * nx + this.velocity.y * nz;
+      if (vn < 0) {
+        this.velocity.x -= nx * vn * 1.35;
+        this.velocity.y -= nz * vn * 1.35;
+      }
+      this.velocity.multiplyScalar(.72);
+      // Scraping a wall used to re-run the whole damage/particle/deform chain
+      // every frame. Bounce every frame, but only "hit" a few times a second.
+      const now = performance.now();
+      if (impact > 1.6 && now - this.lastWorldHit > 240) {
+        this.lastWorldHit = now;
         const dmg = clamp((impact - 1.2) * .9, 0, 30);
         this.applyDamage(dmg, { x: this.pos.x + f.x * (len * .32), y: this.pos.y + .7, z: this.pos.z + f.z * (len * .32) });
         this.game.audio?.crash(impact);
@@ -504,7 +522,11 @@ export class Vehicle {
     if (this.explodeTimer > 0) {
       this.explodeTimer -= dt;
       if (Math.random() < dt * 10) this.game.effects.fireAt(this.pos.x, this.pos.y + .7, this.pos.z, .75);
-      this.game.effects.spawnSmoke(this.pos.x, this.pos.y + 1, this.pos.z, 1, 0x2a2a2a, 2.4);
+      this.wreckSmokeAcc += dt;
+      if (this.wreckSmokeAcc > .07) {
+        this.wreckSmokeAcc = 0;
+        this.game.effects.spawnSmoke(this.pos.x, this.pos.y + 1, this.pos.z, 1, 0x2a2a2a, 2.4);
+      }
       if (this.explodeTimer <= 0 && !this.exploded) {
         this.exploded = true;
         this.burning = false;
@@ -604,7 +626,13 @@ export class Vehicle {
     if (hitPos) {
       if (amount > 4) this.game.effects.sparksAt(hitPos.x, hitPos.y, hitPos.z, Math.min(24, amount));
       if (amount > 8) {
-        this.deform(amount, hitPos);
+        // Vertex deformation + normal rebuild is relatively expensive, so
+        // limit visible denting to a few times a second per vehicle.
+        const now = performance.now();
+        if (now - this.lastDeform > 300) {
+          this.lastDeform = now;
+          this.deform(amount, hitPos);
+        }
         this.game.effects.debris(hitPos.x, hitPos.y, hitPos.z, Math.min(12, amount / 2));
       }
       if (amount > 22 && !opts.noBlast) this.game.effects.explosion(hitPos.x, hitPos.y, hitPos.z);
@@ -668,6 +696,7 @@ export class Vehicle {
 
   dispose() {
     this.game.scene.remove(this.group);
+    disposeObject(this.group);
   }
 }
 
@@ -687,6 +716,9 @@ export class VehicleManager {
     this.trafficLimit = 165;
     this.spawnedTraffic = false;
     this.pendingTraffic = [];
+    // One clock shared by collision handling so repeated overlap cannot fire
+    // the full damage/particle/explosion chain every single frame.
+    this.collisionClock = 0;
   }
 
   spawn(type, x, z, heading = 0, opts = {}) {
@@ -848,6 +880,7 @@ export class VehicleManager {
   }
 
   update(dt, elapsed, night, weather) {
+    this.collisionClock += dt;
     const player = this.playerVehicle;
     if (player) {
       player.velocity && player.updatePlayer(dt, this.game.controls.vehicle, weather, elapsed, night);
@@ -901,7 +934,8 @@ export class VehicleManager {
         v.pos.z += nz * overlap * otherPush;
         player.pos.x -= nx * overlap * playerPush * .55;
         player.pos.z -= nz * overlap * playerPush * .55;
-        if (speed > 2.5) {
+        if (speed > 2.5 && this.collisionClock - v.lastPlayerHit > 0.3) {
+          v.lastPlayerHit = this.collisionClock;
           // Momentum transfer capped to a believable bounce. A heavy tank
           // shifts a light car a couple of metres; two sedans nudge each
           // other. The car never turns into a projectile.

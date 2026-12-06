@@ -80,6 +80,21 @@ export function disposeObject(obj) {
   });
 }
 
+/* Clamp built-in point sprites (street glows, chimney smoke, stars, rain).
+   A point sitting right next to the camera can otherwise expand to thousands
+   of pixels and stall software/weak GPUs for seconds. At normal distances the
+   clamp is never reached, so the look of the scene is unchanged. */
+export function clampPointSprite(material, maxPx = 180) {
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <fog_vertex>',
+      `#include <fog_vertex>\n\tgl_PointSize = min(gl_PointSize, ${maxPx.toFixed(1)});`
+    );
+  };
+  material.customProgramCacheKey = () => `point-clamp-${maxPx}`;
+  return material;
+}
+
 export function circleVsAABB(x, z, r, box) {
   const cx = clamp(x, box.minX, box.maxX);
   const cz = clamp(z, box.minZ, box.maxZ);

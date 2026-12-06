@@ -315,6 +315,12 @@ export class UI {
   updateHUD(dt) {
     const g = this.game;
     if (!g.player) return;
+    // HUD text and the minimap do not need to be redrawn at the full frame
+    // rate. 12.5 Hz looks identical in motion and saves a lot of DOM layout
+    // and canvas work on slower machines.
+    this.hudAcc = (this.hudAcc || 0) + dt;
+    if (this.hudAcc < 0.08) return;
+    this.hudAcc = 0;
     const hour = g.hour;
     this.el.clock.textContent = formatClock(hour);
     this.el.phoneTime.textContent = formatClock(hour);

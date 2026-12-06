@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { clamp, rand, pick, chance, TAU, makeRng, nearRail } from './utils.js';
+import { clamp, rand, pick, chance, TAU, makeRng, nearRail, clampPointSprite } from './utils.js';
 import { glowTexture as glowTex, smokeTexture as smokeTex, starTexture as starTex, billboardTexture, signTexture } from './textures.js';
 import { NODE_POS, SPACING, HALF_ROAD, CITY_EXTENT, GRID } from './city.js';
-import { buildVehicleModel } from './models.js';
+import { buildVehicleModel, hasVehicleFactory } from './models.js';
+import { createTrainModel } from './vehicleassets.js';
 
 export function buildSky(city) {
   const scene = city.scene;
@@ -78,7 +79,7 @@ export function buildSky(city) {
     sp[i * 3 + 2] = Math.sin(b) * Math.sin(a) * r;
   }
   starGeo.setAttribute('position', new THREE.BufferAttribute(sp, 3));
-  const starMat = new THREE.PointsMaterial({ map: starTex(), size: 6, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true });
+  const starMat = clampPointSprite(new THREE.PointsMaterial({ map: starTex(), size: 6, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true }), 200);
   const stars = new THREE.Points(starGeo, starMat);
   scene.add(stars); city.stars = stars;
 
@@ -144,7 +145,7 @@ export function buildProps(city, rng) {
   const gp = new Float32Array(lampPositions.length * 3);
   lampPositions.forEach((l, i) => { gp[i * 3] = l.head[0]; gp[i * 3 + 1] = l.head[1] - .1; gp[i * 3 + 2] = l.head[2]; });
   glowGeo.setAttribute('position', new THREE.BufferAttribute(gp, 3));
-  const glowMat = new THREE.PointsMaterial({ map: glowTex(), color: 0xffc57c, size: 6, transparent: true, opacity: .35, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true });
+  const glowMat = clampPointSprite(new THREE.PointsMaterial({ map: glowTex(), color: 0xffc57c, size: 6, transparent: true, opacity: .35, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true }), 180);
   const glows = new THREE.Points(glowGeo, glowMat);
   glows.frustumCulled = false;
   root.add(glows);
@@ -253,7 +254,7 @@ export function buildProps(city, rng) {
       sp[i * 3 + 2] = city.factorySmokePos.z + rand(-2, 2);
     }
     sg.setAttribute('position', new THREE.BufferAttribute(sp, 3));
-    const sm = new THREE.PointsMaterial({ map: smokeTex(), color: 0x8c8c8c, size: 10, transparent: true, opacity: .28, depthWrite: false });
+    const sm = clampPointSprite(new THREE.PointsMaterial({ map: smokeTex(), color: 0x8c8c8c, size: 10, transparent: true, opacity: .28, depthWrite: false }), 200);
     const smoke = new THREE.Points(sg, sm);
     smoke.frustumCulled = false;
     root.add(smoke); city.smokeParticles = smoke;

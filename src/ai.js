@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { clamp, lerp, rand, pick, chance, TAU, makeBeacon, updateBeacon, formatMoney } from './utils.js';
+import { clamp, lerp, rand, pick, chance, TAU, makeBeacon, updateBeacon, formatMoney, disposeObject } from './utils.js';
 import { GRID, NODE_POS } from './city.js';
 
 export class WantedSystem {
@@ -165,6 +165,11 @@ export class EmergencySystem {
   }
 
   dispatchPolice(pos, count, level = 1) {
+    // Keep the responding fleet bounded. Previously every escalating report
+    // could add another wave of cruisers, which ballooned draw calls and GPU
+    // memory during a long chase.
+    const existing = this.units.reduce((n, u) => n + (u.vehicle.service === 'police' && u.vehicle !== this.game.vehicles.playerVehicle ? 1 : 0), 0);
+    let room = Math.max(0, 9 - existing);
     let spawned = 0;
     for (const u of this.units) {
       if (u.vehicle.service !== 'police' || u.vehicle.isPlayer) continue;
@@ -174,7 +179,7 @@ export class EmergencySystem {
       u.level = level;
       spawned++;
     }
-    while (spawned < count) {
+    while (spawned < count && room > 0) {
       const station = this.game.city.pois.find(p => p.type === 'police');
       const v = this.game.vehicles.spawn('police', station.x + 10 + Math.random() * 8, station.z + 24, rand(0, TAU), { service: 'police' });
       v.mode = 'service';
@@ -182,6 +187,7 @@ export class EmergencySystem {
       this.units.push(u); this.extraUnits.push(v);
       this.setDestination(u, pos);
       spawned++;
+      room--;
     }
     this.game.notify('Dispatch: NCPD units en route', 'warn');
   }
@@ -202,6 +208,8 @@ export class EmergencySystem {
       }
     }
     let spawned = Math.max(0, count - active);
+    // Armour is expensive to render, so keep the deployed force capped.
+    spawned = Math.min(spawned, Math.max(0, 8 - active));
     while (spawned > 0) {
       const heavy = spawned % 2 === 0;
       const type = heavy ? 'tank' : 'army';
@@ -388,7 +396,9 @@ export class EmergencySystem {
           if (!u) continue;
           const d = Math.hypot(v.pos.x - u.home.x, v.pos.z - u.home.z);
           if (u.state === 'idle' || d < 12) {
-            this.game.scene.remove(v.group); v.disposed = true;
+            if (v.dispose) v.dispose();
+            else { this.game.scene.remove(v.group); disposeObject(v.group); }
+            v.disposed = true;
             this.game.vehicles.vehicles = this.game.vehicles.vehicles.filter(x => x !== v);
             this.units = this.units.filter(x => x !== u);
             this.extraUnits.splice(i, 1);

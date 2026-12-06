@@ -9,6 +9,7 @@ import { AudioEngine } from './audio.js';
 import { WantedSystem, EmergencySystem, CityEvents } from './ai.js';
 import { InteriorSystem, JobSystem, TransitSystem } from './gameplay.js';
 import { VEHICLE_TYPES } from './models.js';
+import { preloadVehicleModels } from './vehicleassets.js';
 import { clamp, lerp, rand, pick, formatMoney } from './utils.js';
 
 const SAVE_KEY = 'novacity-save-v1';
@@ -35,6 +36,10 @@ class Game {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.02;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    // Shadows are refreshed on a cadence instead of every single frame. The
+    // sun moves slowly and a 1-2 frame delay is invisible, while skipping the
+    // whole shadow pass nearly halves the draw-call load on weak GPUs.
+    this.renderer.shadowMap.autoUpdate = false;
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x9db7cd);
@@ -44,6 +49,19 @@ class Game {
     this.camera.position.set(40, 22, 60);
 
     this.settings = this.loadSettings();
+    // Adaptive render scale: starts at full resolution and steps down only if
+    // the frame rate stays below ~42 fps for half a second. Nothing in the
+    // world is removed; the 3D canvas simply renders fewer pixels and is
+    // upscaled by CSS, which is the cheapest way to protect the frame rate.
+    this.renderScale = 1;
+    this.basePixelRatio = 1;
+    this.perfEma = 16.7;
+    this.perfWindow = 0;
+    this.perfCooldown = 0;
+    this.shadowTick = 0;
+    this.shadowEvery = 2;
+    this.frameDue = 0;
+    this.lastFrameAt = 0;
     this.applyRendererSettings();
 
     this.clock3 = new THREE.Clock();
@@ -110,15 +128,58 @@ class Game {
   applyRendererSettings() {
     const s = this.settings;
     const cap = s.quality === 'low' ? 1 : s.quality === 'high' ? 2 : 1.5;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, cap));
+    this.basePixelRatio = Math.min(window.devicePixelRatio || 1, cap);
+    this.renderer.setPixelRatio(this.basePixelRatio * (this.renderScale || 1));
     this.renderer.shadowMap.enabled = !!s.shadows;
+    this.shadowEvery = !s.shadows ? 1 : s.quality === 'low' ? 3 : 2;
     this.camera.fov = s.fov || 62;
     this.camera.updateProjectionMatrix();
-    if (this.city?.sun) this.city.sun.castShadow = !!s.shadows;
+    if (this.city?.sun) {
+      this.city.sun.castShadow = !!s.shadows;
+      const size = s.quality === 'low' ? 1024 : s.quality === 'high' ? 2048 : 1536;
+      const shadow = this.city.sun.shadow;
+      if (shadow.mapSize.x !== size) {
+        shadow.mapSize.set(size, size);
+        if (shadow.map) { shadow.map.dispose(); shadow.map = null; }
+      }
+    }
+    // Force a fresh shadow pass after any settings/resolution change.
+    this.shadowTick = 0;
+    this.renderer.shadowMap.needsUpdate = true;
+  }
+
+  applyRenderScale() {
+    if (!this.basePixelRatio) return;
+    this.renderer.setPixelRatio(this.basePixelRatio * this.renderScale);
+    this.renderer.shadowMap.needsUpdate = true;
+  }
+
+  trackPerformance(dtMs) {
+    if (!this.started || this.paused || this.ui?.overlay) { this.perfEma = 16.7; return; }
+    if (!Number.isFinite(dtMs) || dtMs <= 0) return;
+    dtMs = Math.min(dtMs, 250);
+    this.perfEma = this.perfEma * 0.9 + dtMs * 0.1;
+    this.perfWindow += dtMs;
+    this.perfCooldown -= dtMs;
+    if (this.perfWindow < 500 || this.perfCooldown > 0) return;
+    this.perfWindow = 0;
+    const minScale = this.settings.quality === 'low' ? 0.5 : this.settings.quality === 'high' ? 0.7 : 0.6;
+    if (this.perfEma > 23.5 && this.renderScale > minScale + 0.001) {
+      this.renderScale = Math.max(minScale, this.renderScale - 0.1);
+      this.perfCooldown = 700;
+      this.applyRenderScale();
+    } else if (this.perfEma > 30 && this.shadowEvery < 3) {
+      // Even at the resolution floor, refresh shadows less often.
+      this.shadowEvery = 3;
+    }
   }
 
   setQuality(q) {
     this.settings.quality = q;
+    this.renderScale = 1;
+    this.perfEma = 16.7;
+    this.perfWindow = 0;
+    this.perfCooldown = 1200;
     this.applyRendererSettings();
     this.saveSettings();
   }
@@ -135,11 +196,19 @@ class Game {
 
   async boot() {
     try {
+      this.setLoading('Loading supplied vehicles · Lastochka · T-90 · DPS', 4);
+      await nextFrame();
+      await preloadVehicleModels((done, total) => {
+        this.setLoading('Loading supplied vehicles · Lastochka · T-90 · DPS', 4 + (done / total) * 4);
+      });
+
       this.setLoading('Surveying the bay · plotting districts', 8);
       await nextFrame(); await nextFrame();
 
       this.city = new City(this.scene);
       this.city.game = this;
+      // City/sun now exist, so apply the quality-specific shadow settings.
+      this.applyRendererSettings();
       this.night = this.city.night;
       this.setLoading('Paving roads · raising the skyline', 34);
       await nextFrame();
@@ -182,6 +251,16 @@ class Game {
       this.player.beginCinematic(170, 96, 210, 250, 0.055);
       this.city.updateLighting(this.hour, this.weather, 0);
 
+      // Warm every shader while the loading screen is still up. Without this,
+      // the first crash / police spawn / night headlights can trigger a
+      // multi-second shader-compile hitch right in the middle of gameplay.
+      this.setLoading('Warming shaders', 97);
+      await nextFrame();
+      try {
+        if (this.renderer.compileAsync) await this.renderer.compileAsync(this.scene, this.camera);
+        else this.renderer.compile(this.scene, this.camera);
+      } catch (err) { console.warn('Shader warm-up skipped', err); }
+
       this.ready = true;
       this.mode = 'menu';
       this.resize();
@@ -217,6 +296,8 @@ class Game {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h, false);
+    this.applyRenderScale();
+    this.renderer.shadowMap.needsUpdate = true;
   }
 
   /* ------------------------------------------------------------------ */
@@ -415,9 +496,22 @@ class Game {
 
   loop() {
     requestAnimationFrame(() => this.loop());
+    const now = performance.now();
+    // Cap the drawing rate at roughly 60-64 fps. On 120/144 Hz screens the
+    // game would otherwise render two to three times more work for no visible
+    // benefit, heating the GPU and stealing headroom from gameplay.
+    if (now < this.frameDue) return;
+    this.frameDue = Math.max(now + 2, (this.frameDue || now) + 15);
     const raw = Math.min(this.clock3.getDelta(), 0.05);
+    const dtMs = this.lastFrameAt ? now - this.lastFrameAt : 16.7;
+    this.lastFrameAt = now;
     try { this.frame(raw); } catch (err) { console.error(err); }
+    if (this.settings.shadows && this.renderer.shadowMap.enabled) {
+      this.shadowTick = (this.shadowTick + 1) % this.shadowEvery;
+      if (this.shadowTick === 0) this.renderer.shadowMap.needsUpdate = true;
+    }
     this.renderer.render(this.scene, this.camera);
+    this.trackPerformance(dtMs);
   }
 
   frame(raw) {
