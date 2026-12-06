@@ -369,20 +369,32 @@ function prepareTank(gltf, type, low = false) {
     }
   }
 
+  // The T-90's main gun sits just below the turret-roof threshold, so it used
+  // to be baked into the hull. Rotating the turret then left a second, fixed
+  // barrel pointing straight ahead (the "phantom" gun). Treat the centred gun
+  // assembly in front of the ring as part of the turret too.
+  const isGunAssembly = (centroid) =>
+    Math.abs(centroid.x) < .55 && centroid.z > 1.1 && centroid.y > 1.12;
+  const isTurret = (centroid) => centroid.y > turretWorldY || isGunAssembly(centroid);
+
   const hullEntries = [];
   const turretEntries = [];
   const turretCenter = new THREE.Vector3();
   let turretWeight = 0;
   holder.traverse(mesh => {
     if (!mesh.isMesh || wheelSet.has(mesh)) return;
-    const isTurret = (centroid) => centroid.y > turretWorldY;
     const hull = bakeTriangles(mesh, c => !isTurret(c));
     const turret = bakeTriangles(mesh, isTurret);
     if (hull) hullEntries.push({ geometry: hull, material: mesh.material, shadow: true });
     if (turret) {
       turretEntries.push({ geometry: turret, material: mesh.material, shadow: true });
-      const count = turret.attributes.position.count;
-      const pos = turret.attributes.position;
+    }
+    // Pivot only on the turret body, not on the forward gun, so the barrel
+    // still sweeps around the ring instead of orbiting a point in front of it.
+    const upper = bakeTriangles(mesh, c => c.y > turretWorldY);
+    if (upper) {
+      const count = upper.attributes.position.count;
+      const pos = upper.attributes.position;
       for (let i = 0; i < count; i += 3) {
         turretCenter.x += (pos.getX(i) + pos.getX(i + 1) + pos.getX(i + 2)) / 3;
         turretCenter.z += (pos.getZ(i) + pos.getZ(i + 1) + pos.getZ(i + 2)) / 3;

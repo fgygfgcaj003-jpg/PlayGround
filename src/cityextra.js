@@ -1214,6 +1214,9 @@ export function buildTransit(city, rng) {
     const base = new THREE.Mesh(new THREE.BoxGeometry(1200, .05, .34), new THREE.MeshStandardMaterial({ color: 0x5a5f63, roughness: .6, metalness: .5 }));
     base.position.set(0, railY + .13, track3Z + side * .75); root.add(base);
   }
+  // Close all three running lines into one continuous circuit so trains never
+  // reach a dead end and vanish at the edge of the map.
+  buildRailLoop(city, root, railSteel, railY);
   // catenary masts and overhead wire
   const mastMat = new THREE.MeshStandardMaterial({ color: 0x59636c, roughness: .5, metalness: .6 });
   for (let x = -600; x <= 600; x += 48) {
@@ -1360,17 +1363,18 @@ export function buildTransit(city, rng) {
     route: 'Nova Central Line', express: false,
   });
   city.rail2 = makeCommuterService(city, express, {
-    stations: railStations, dir: -1, origin: 600, track: 2, z: track2Z, z1: railZ, z2: track2Z,
-    progress: 280, speed: 22, maxSpeed: 22, name: 'NOVA EXPRESS',
+    stations: railStations, dir: 1, origin: -600, track: 2, z: track2Z, z1: railZ, z2: track2Z,
+    progress: 920, speed: 22, maxSpeed: 22, name: 'NOVA EXPRESS',
     route: 'Bay Express · Track 2', express: true,
   });
   // freight service on the dedicated siding
   const freight = buildFreightTrain(rng() > .5 ? 'tanker' : 'boxcar');
   freight.position.set(520, railY + .3, track3Z);
-  freight.rotation.y = -Math.PI / 2;
+  freight.rotation.y = Math.PI / 2;
   root.add(freight);
   city.freightRail = {
-    group: freight, speed: 12, progress: 520, dir: -1, track: 3, z: track3Z,
+    group: freight, speed: 12, progress: 1120, dir: 1, track: 3, z: track3Z,
+    loop: railLoopForTrack(3), loopLength: railLoopForTrack(3).length,
     z1: track3Z, z2: track2Z, trainLength: freight.userData.trainLength || 80, hitCooldown: 0,
     collisionCool: 0, derailed: false, derailTimer: 0,
     update(dt) {
@@ -1381,25 +1385,25 @@ export function buildTransit(city, rng) {
         p.blade.rotation.y = THREE.MathUtils.damp(p.blade.rotation.y, p.routeMain ? .22 : -.22, 4, dt);
       }
 
-      // The turnout is fixed at X = -420. Only change tracks inside a short
-      // approach window; never interpolate z over the length of the line.
-      this.progress = (this.progress + this.speed * dt) % 1200;
-      const x = 600 - this.progress;
-      const junctionX = p?.x ?? -420;
-      const routeMain = !!p?.routeMain;
-      let targetZ = routeMain ? this.z2 : this.z1;
+      this.progress = (this.progress + this.speed * dt) % this.loopLength;
+      const pos = railLoopPoint(this.progress, this.loop);
+      // The freight siding loops like the passenger lines. The player-set
+      // turnout still lets the freight ease across to the main line around
+      // the junction, then it returns to its own siding.
+      let targetZ = pos.z;
+      const junctionProgress = p ? p.x + RAIL_LOOP_HALF : 180;
       const switchWindow = 38;
-      if (this.dir < 0 && routeMain) {
-        if (x > junctionX - switchWindow && x <= junctionX + switchWindow) {
-          const blend = THREE.MathUtils.clamp((x - (junctionX - switchWindow)) / (switchWindow * 2), 0, 1);
+      if (p?.routeMain && this.progress < this.loop.straight) {
+        const d = this.progress - junctionProgress;
+        if (Math.abs(d) <= switchWindow) {
+          const blend = THREE.MathUtils.smoothstep((d + switchWindow) / (switchWindow * 2), 0, 1);
           targetZ = THREE.MathUtils.lerp(this.z1, this.z2, blend);
-        } else if (x > junctionX + switchWindow) targetZ = this.z1;
-      } else if (this.dir < 0 && !routeMain) {
-        targetZ = this.z1;
+        }
       }
       this.z = THREE.MathUtils.damp(this.z, targetZ, 5.5, dt);
-      this.group.position.x = x;
+      this.group.position.x = pos.x;
       this.group.position.z = this.z;
+      this.group.rotation.y = pos.angle;
       this.group.userData.wheels?.forEach(w => w.rotation.x += dt * 7);
       trainImpacts(this, city, dt, 'x');
     },
@@ -1514,25 +1518,28 @@ export function buildTransit(city, rng) {
 }
 
 function makeCommuterService(city, group, opts) {
+  const loop = railLoopForTrack(opts.track || 1);
   return {
     group, city,
-    speed: opts.speed, progress: opts.progress, length: 1200, dwell: 0,
+    speed: opts.speed, progress: opts.progress, length: loop.length, loop, loopLength: loop.length, dwell: 0,
     lineName: opts.name, routeName: opts.route,
     stations: opts.stations, auto: true, currentStation: -1,
-    trainLength: group?.userData?.trainLength || 70, departCool: 0, dir: opts.dir, origin: opts.origin,
-    track: opts.track, z: opts.z, z1: opts.z1 ?? opts.z, z2: opts.z2 ?? opts.z - 5.2, maxSpeed: opts.maxSpeed,
+    trainLength: group?.userData?.trainLength || 70, departCool: 0, dir: 1, origin: opts.origin,
+    track: opts.track, z: loop.southZ, z1: loop.southZ, z2: opts.z2 ?? loop.southZ, maxSpeed: opts.maxSpeed,
     express: !!opts.express, doorOpen: false, hitCooldown: 0, collisionCool: 0,
     blocked: false, blockTimer: 0, creeping: false, creepTimer: 0,
     derailed: false, derailTimer: 0, hornTimer: 0,
     nearestStation() { return this.stations[Math.max(0, this.currentStation)]; },
     stationProgress(st) {
-      return ((this.dir > 0 ? st.x - this.origin : this.origin - st.x) + 2400) % 1200;
+      // Stations sit on the southern straight, whose progress runs from 0 at
+      // west (-600) to 1200 at east (+600).
+      return ((st.x + RAIL_LOOP_HALF) % this.loopLength);
     },
     nextStationDistance() {
       let best = 1e9;
       for (const st of this.stations) {
-        let d = (this.stationProgress(st) - this.progress + 1200) % 1200;
-        if (d < 2) d = 1200;
+        let d = (this.stationProgress(st) - this.progress + this.loopLength) % this.loopLength;
+        if (d < 2) d = this.loopLength;
         best = Math.min(best, d);
       }
       return best;
@@ -1725,25 +1732,31 @@ function updateCommuterService(service, city, dt, elapsed) {
     animateTrainDoors(s, dt);
     return;
   }
-  s.group.position.z = s.z;
+  const loop = s.loop;
+  const posNow = railLoopPoint(s.progress, loop);
+  s.z = posNow.z;
+  s.group.position.x = posNow.x;
+  s.group.position.z = posNow.z;
+  s.group.rotation.y = posNow.angle;
   s.collisionCool = Math.max(0, (s.collisionCool || 0) - dt);
   // Dispatch headway: keep clear of any train sharing this running line.
   // A manual junction setting bypasses the safeguard, so the player can
   // intentionally route two trains into the same block.
   const manualPoints = !!city.railJunction?.manual;
+  const L = s.loopLength;
   let trainAhead = Infinity, trainOverlap = 0, trainOther = null;
   for (const other of [city.rail, city.rail2, city.freightRail]) {
     if (!other || other === s) continue;
-    const oz = other.z ?? other.group.position.z;
-    if (Math.abs(oz - s.z) > 3.2) continue;
-    const dx = (other.group.position.x - s.group.position.x) * s.dir;
+    if ((other.track || 1) !== (s.track || 1)) continue;
     const reach = ((other.trainLength || 70) + (s.trainLength || 70)) * .5;
-    if (dx > 0 && dx < 230) {
-      const gap = dx - reach;
+    const delta = ((other.progress - s.progress) % L + L) % L;
+    if (delta > 0 && delta < 230) {
+      const gap = delta - reach;
       if (gap < trainAhead) { trainAhead = gap; trainOther = other; }
     }
-    if (Math.abs(dx) < reach - .4) {
-      trainOverlap = Math.max(trainOverlap, reach - Math.abs(dx));
+    const overlap = reach - Math.min(delta, L - delta);
+    if (overlap > .4) {
+      trainOverlap = Math.max(trainOverlap, overlap);
       if (!trainOther) trainOther = other;
     }
   }
@@ -1786,18 +1799,22 @@ function updateCommuterService(service, city, dt, elapsed) {
     let target = s.maxSpeed;
     if (trainAhead < 150) target = Math.min(target, Math.max(0, (trainAhead - 7) * .55));
     if (next < 95) target = Math.min(target, clamp(next * .34, 0, s.maxSpeed));
-    if (next < 2.3 && s.speed < 3) {
+    if (next < 1.1 && s.speed < 3) {
       s.speed = 0;
       s.dwell = 6.5;
       let idx = 0, bestD = 1e9;
       for (let i = 0; i < s.stations.length; i++) {
-        const d = Math.abs(((s.stationProgress(s.stations[i]) - s.progress + 1200) % 1200 + 600) % 1200 - 600);
+        const d = Math.abs(((s.stationProgress(s.stations[i]) - s.progress + s.loopLength) % s.loopLength + s.loopLength / 2) % s.loopLength - s.loopLength / 2);
         if (d < bestD) { bestD = d; idx = i; }
       }
       s.currentStation = idx;
-      s.progress = s.stationProgress(s.stations[idx]) % 1200;
+      s.progress = s.stationProgress(s.stations[idx]) % s.loopLength;
+      const snap = railLoopPoint(s.progress, loop);
+      s.z = snap.z;
+      s.group.position.x = snap.x;
+      s.group.position.z = snap.z;
+      s.group.rotation.y = snap.angle;
       s.doorOpen = true;
-      s.group.position.x = s.origin + s.dir * s.progress;
       animateTrainDoors(s, dt);
       return;
     }
@@ -1817,22 +1834,27 @@ function updateCommuterService(service, city, dt, elapsed) {
     s.hornTimer -= dt;
     if (s.hornTimer <= 0) { s.hornTimer = 2.5; city.game?.audio?.trainHorn?.(); }
   }
-  // advance
+  // advance along the closed circuit
   let p = s.progress + s.speed * dt;
-  if (p >= s.length) {
-    p -= s.length;
+  if (p >= s.loopLength) {
+    p -= s.loopLength;
     s.blockTimer = 0; s.creeping = false; s.creepTimer = 0;
+  } else if (p < 0) {
+    p += s.loopLength;
   }
   s.progress = p;
-  s.group.position.x = s.origin + s.dir * s.progress;
-  s.group.rotation.y = s.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
+  const pos = railLoopPoint(p, loop);
+  s.z = pos.z;
+  s.group.position.x = pos.x;
+  s.group.position.z = pos.z;
+  s.group.rotation.y = pos.angle;
   // Articulate the bogies along the actual rail tangent. On the straight
   // running line they stay centred; through a crossover they swing towards
   // the new track instead of the whole body sliding sideways.
   const prevZ = s.prevZ ?? s.z;
   s.prevZ = s.z;
   const vz = (s.z - prevZ) / Math.max(dt, .0001);
-  const bogieYaw = clamp(Math.atan2(-vz * s.dir, Math.max(Math.abs(s.speed), .2)), -.16, .16);
+  const bogieYaw = clamp(Math.atan2(-vz, Math.max(Math.abs(s.speed), .2)), -.16, .16);
   for (const b of s.group.userData.bogies || []) {
     b.rotation.y = THREE.MathUtils.damp(b.rotation.y, bogieYaw, 7, dt);
   }
@@ -1875,6 +1897,131 @@ function loopPoints(progress, perimeter, R) {
   if (p < seg) return { x: R - p, z: R, angle: Math.PI };
   p -= seg;
   return { x: -R, z: R - p, angle: -Math.PI / 2 };
+}
+
+/* The ground railway is a closed circuit rather than a straight dead-end.
+   All three running lines share the same rounded-rectangle plan, nested so
+   they stay exactly 5.2 m apart on the straights and through the turnarounds.
+   Progress 0 starts at the west end of the south (station) straight; it rises
+   to 1200 at the east end, sweeps around the eastern curve, returns west along
+   the back straight, and closes through the western curve. */
+const RAIL_LOOP_HALF = 600;
+const RAIL_LOOP_CENTER_Z = -380;
+function railLoopForTrack(track) {
+  const offset = track === 2 ? 5.2 : track === 3 ? 11.6 : 0;
+  return {
+    track, offset,
+    southZ: -320 - offset,
+    returnZ: -440 + offset,
+    radius: 60 - offset,
+    centerZ: RAIL_LOOP_CENTER_Z,
+    straight: RAIL_LOOP_HALF * 2,
+    get length() { return this.straight * 2 + Math.PI * this.radius * 2; },
+  };
+}
+
+function railLoopPoint(progress, loop) {
+  const L = loop.straight;
+  const arc = Math.PI * loop.radius;
+  const total = loop.length;
+  let p = ((progress % total) + total) % total;
+  if (p < L) {
+    return { x: -RAIL_LOOP_HALF + p, z: loop.southZ, angle: Math.PI / 2 };
+  }
+  p -= L;
+  if (p < arc) {
+    const a = p / loop.radius;
+    return {
+      x: RAIL_LOOP_HALF + loop.radius * Math.sin(a),
+      z: loop.centerZ + loop.radius * Math.cos(a),
+      angle: Math.atan2(Math.cos(a), -Math.sin(a)),
+    };
+  }
+  p -= arc;
+  if (p < L) {
+    return { x: RAIL_LOOP_HALF - p, z: loop.returnZ, angle: -Math.PI / 2 };
+  }
+  p -= L;
+  const b = p / loop.radius;
+  return {
+    x: -RAIL_LOOP_HALF - loop.radius * Math.sin(b),
+    z: loop.centerZ - loop.radius * Math.cos(b),
+    angle: Math.atan2(-Math.cos(b), Math.sin(b)),
+  };
+}
+
+/* Build the visible return straight, both turnaround curves, their ballast
+   and sleepers. The station straight already has rails, so only sample from
+   the east throat (p = straight) through to the west throat (p = loop end). */
+function buildRailLoop(city, root, railSteel, railY) {
+  const ballastMat = new THREE.MeshStandardMaterial({ color: 0x3d3a34, roughness: 1 });
+  const sleeperGeo = new THREE.BoxGeometry(3.1, .12, .26);
+  let sleeperCount = 0;
+  const loops = [1, 2, 3].map(railLoopForTrack);
+  for (const loop of loops) sleeperCount += Math.ceil((loop.length - loop.straight) / 1.7) + 2;
+  const sleepers = new THREE.InstancedMesh(sleeperGeo, city.woodMat, sleeperCount);
+  const tmp = new THREE.Object3D();
+  let si = 0;
+  for (const loop of loops) {
+    const start = loop.straight;
+    const total = loop.length;
+    const step = 2.2;
+    const samples = [];
+    for (let p = start; p <= total + .001; p += step) {
+      const pt = railLoopPoint(Math.min(p, total), loop);
+      samples.push(pt);
+    }
+    // Ballast ribbon (flat strip) under the rails.
+    const positions = [], indices = [];
+    for (let i = 0; i < samples.length; i++) {
+      const a = samples[Math.max(0, i - 1)], b = samples[Math.min(samples.length - 1, i + 1)];
+      const tx = b.x - a.x, tz = b.z - a.z;
+      const len = Math.hypot(tx, tz) || 1;
+      const nx = tz / len, nz = -tx / len;
+      const hw = 2.0;
+      positions.push(samples[i].x + nx * hw, .075, samples[i].z + nz * hw);
+      positions.push(samples[i].x - nx * hw, .075, samples[i].z - nz * hw);
+      if (i > 0) {
+        const k = i * 2;
+        indices.push(k - 2, k - 1, k, k - 1, k + 1, k);
+      }
+    }
+    const ballastGeo = new THREE.BufferGeometry();
+    ballastGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    ballastGeo.setIndex(indices);
+    ballastGeo.computeVertexNormals();
+    const ballast = new THREE.Mesh(ballastGeo, ballastMat);
+    ballast.receiveShadow = true;
+    root.add(ballast);
+
+    // Rails as short straight boxes following the sampled tangent.
+    for (const side of [-1, 1]) {
+      for (let i = 1; i < samples.length; i++) {
+        const a = samples[i - 1], b = samples[i];
+        const dx = b.x - a.x, dz = b.z - a.z;
+        const len = Math.hypot(dx, dz);
+        if (len < .01) continue;
+        const mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2;
+        const nx = dz / len, nz = -dx / len;
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(.14, .12, len + .08), railSteel);
+        rail.position.set(mx + nx * .75, railY + .21, mz + nz * .75);
+        rail.rotation.y = Math.atan2(dx, dz);
+        root.add(rail);
+      }
+    }
+
+    // Sleepers.
+    for (let p = start; p <= total; p += 1.7) {
+      const pt = railLoopPoint(p, loop);
+      tmp.position.set(pt.x, railY + .1, pt.z);
+      tmp.rotation.set(0, pt.angle, 0);
+      tmp.updateMatrix();
+      if (si < sleepers.count) sleepers.setMatrixAt(si++, tmp.matrix);
+    }
+  }
+  sleepers.count = si;
+  sleepers.instanceMatrix.needsUpdate = true;
+  root.add(sleepers);
 }
 
 function buildMonorailTrain() {

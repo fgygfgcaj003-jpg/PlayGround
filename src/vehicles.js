@@ -105,7 +105,10 @@ export class Vehicle {
     this.suspension = 0;
     this.lodTick = Math.random() * 4;
     if (opts.traffic) this.initTraffic(opts.trafficRoute);
-    const serviceBars = this.service === 'police' || this.service === 'fire' || this.service === 'ambulance';
+    // Armour never carries emergency light bars. The supplied T-90 already
+    // has its own lamps, and adding a flashing red/blue bar made it look like
+    // a police cruiser.
+    const serviceBars = !this.cfg.isTank && (this.service === 'police' || this.service === 'fire' || this.service === 'ambulance');
     if (serviceBars) {
       const siren = this.model.sirenMats;
       if (siren?.red && siren?.blue) {
@@ -631,6 +634,10 @@ export class Vehicle {
       best.applyDamage(52, { x: best.pos.x, y: best.pos.y + .8, z: best.pos.z });
       this.game.effects?.sparksAt?.(best.pos.x, best.pos.y + .8, best.pos.z, 14, 0xffd27a);
     }
+    // Firing on the police is the one thing that unlocks their return fire.
+    if (this.isPlayer && (best?.service === 'police' || best?.service === 'army')) {
+      this.game.emergency?.provokePolice?.(this.pos);
+    }
     return bestDist;
   }
 
@@ -742,10 +749,13 @@ export class VehicleManager {
   }
 
   spawnTraffic(count) {
+    // The street fleet is overwhelmingly CIS domestic traffic: Ladas, UAZs,
+    // GAZelles and KAMAZ trucks, with only a rare exotic mixed in.
     const types = [
-      'sedan', 'sedan', 'sedan', 'taxi', 'taxi', 'suv', 'suv', 'sports', 'van', 'van',
-      'pickup', 'bus', 'bus', 'truck', 'truck', 'construction', 'motorcycle', 'motorcycle', 'sedan',
-      'hatchback', 'hatchback', 'coupe', 'muscle', 'wagon', 'wagon', 'limo', 'sports', 'super', 'race',
+      'sedan', 'sedan', 'sedan', 'sedan', 'hatchback', 'hatchback', 'hatchback',
+      'wagon', 'wagon', 'taxi', 'taxi', 'suv', 'suv', 'pickup', 'van', 'van', 'van',
+      'bus', 'bus', 'truck', 'truck', 'construction', 'motorcycle',
+      'coupe', 'muscle', 'limo', 'sports', 'super',
     ];
     const existing = this.vehicles.filter(v => v.mode === 'traffic').length;
     const amount = Math.max(0, Math.min(Math.floor(count), this.trafficLimit - existing));

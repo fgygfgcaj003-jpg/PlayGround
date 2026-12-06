@@ -38,108 +38,108 @@ function rimGeo(r, w) {
 
 export const VEHICLE_TYPES = {
   sedan: {
-    name: 'Nova Sable', klass: 'SEDAN', len: 4.55, wid: 1.84, height: 1.42, wheelbase: 2.75, wheelR: 0.33, wheelW: 0.24,
+    name: 'Lada Vesta', klass: 'SEDAN', len: 4.55, wid: 1.84, height: 1.42, wheelbase: 2.75, wheelR: 0.33, wheelW: 0.24,
     maxSpeed: 47, accel: 9.2, brake: 22, grip: 8.6, mass: 1480, fuel: 55, price: 17500, seats: 5,
   },
   taxi: {
-    name: 'Nova Sable Taxi', klass: 'TAXI', len: 4.55, wid: 1.84, height: 1.46, wheelbase: 2.75, wheelR: 0.33, wheelW: 0.24,
+    name: 'Lada Vesta Taxi', klass: 'TAXI', len: 4.55, wid: 1.84, height: 1.46, wheelbase: 2.75, wheelR: 0.33, wheelW: 0.24,
     maxSpeed: 45, accel: 8.8, brake: 21, grip: 8.4, mass: 1490, fuel: 55, price: 19000, seats: 5, color: 0xe8b52a,
   },
   suv: {
-    name: 'Aster Ridge', klass: 'SUV', len: 4.95, wid: 1.96, height: 1.78, wheelbase: 2.95, wheelR: 0.4, wheelW: 0.28,
+    name: 'UAZ Patriot', klass: 'SUV', len: 4.95, wid: 1.96, height: 1.78, wheelbase: 2.95, wheelR: 0.4, wheelW: 0.28,
     maxSpeed: 42, accel: 7.8, brake: 19, grip: 8.9, mass: 2150, fuel: 70, price: 32000, seats: 5,
   },
   sports: {
-    name: 'Vanta GT', klass: 'SPORTS', len: 4.48, wid: 1.91, height: 1.22, wheelbase: 2.65, wheelR: 0.34, wheelW: 0.3,
+    name: 'Lada Vesta Sport', klass: 'SPORTS', len: 4.48, wid: 1.91, height: 1.22, wheelbase: 2.65, wheelR: 0.34, wheelW: 0.3,
     maxSpeed: 63, accel: 13.5, brake: 27, grip: 10.5, mass: 1360, fuel: 60, price: 86000, seats: 2,
   },
   super: {
-    name: 'Vanta XR', klass: 'SUPERCAR', len: 4.62, wid: 2.02, height: 1.12, wheelbase: 2.72, wheelR: 0.35, wheelW: 0.34,
+    name: 'Marussia B2', klass: 'SUPERCAR', len: 4.62, wid: 2.02, height: 1.12, wheelbase: 2.72, wheelR: 0.35, wheelW: 0.34,
     maxSpeed: 82, accel: 18.5, brake: 32, grip: 12.2, mass: 1290, fuel: 62, price: 268000, seats: 2,
   },
   race: {
-    name: 'Vanta XR-R', klass: 'RACE', len: 4.72, wid: 2.06, height: 1.04, wheelbase: 2.74, wheelR: 0.36, wheelW: 0.36,
+    name: 'Marussia B2R', klass: 'RACE', len: 4.72, wid: 2.06, height: 1.04, wheelbase: 2.74, wheelR: 0.36, wheelW: 0.36,
     maxSpeed: 94, accel: 23, brake: 38, grip: 14.2, mass: 940, fuel: 64, price: 465000, seats: 2,
   },
   hatchback: {
-    name: 'Nova Hatch', klass: 'HATCHBACK', len: 4.0, wid: 1.76, height: 1.52, wheelbase: 2.55, wheelR: 0.32, wheelW: 0.22,
+    name: 'Lada Granta', klass: 'HATCHBACK', len: 4.0, wid: 1.76, height: 1.52, wheelbase: 2.55, wheelR: 0.32, wheelW: 0.22,
     maxSpeed: 45, accel: 9.4, brake: 22, grip: 9.0, mass: 1180, fuel: 50, price: 14900, seats: 5,
   },
   coupe: {
-    name: 'Vanta C2', klass: 'COUPE', len: 4.42, wid: 1.88, height: 1.28, wheelbase: 2.68, wheelR: 0.33, wheelW: 0.28,
+    name: 'Lada Samara', klass: 'COUPE', len: 4.42, wid: 1.88, height: 1.28, wheelbase: 2.68, wheelR: 0.33, wheelW: 0.28,
     maxSpeed: 57, accel: 12.6, brake: 26, grip: 10.2, mass: 1390, fuel: 58, price: 68000, seats: 2,
   },
   muscle: {
-    name: 'Nova Rampart', klass: 'MUSCLE', len: 4.86, wid: 1.98, height: 1.34, wheelbase: 2.9, wheelR: 0.35, wheelW: 0.32,
+    name: 'GAZ-24 Volga', klass: 'MUSCLE', len: 4.86, wid: 1.98, height: 1.34, wheelbase: 2.9, wheelR: 0.35, wheelW: 0.32,
     maxSpeed: 62, accel: 14.2, brake: 24, grip: 9.1, mass: 1610, fuel: 70, price: 74000, seats: 4,
   },
   wagon: {
-    name: 'Aster Ridge Touring', klass: 'WAGON', len: 4.98, wid: 1.88, height: 1.58, wheelbase: 2.95, wheelR: 0.36, wheelW: 0.26,
+    name: 'Lada Largus', klass: 'WAGON', len: 4.98, wid: 1.88, height: 1.58, wheelbase: 2.95, wheelR: 0.36, wheelW: 0.26,
     maxSpeed: 46, accel: 9.2, brake: 22, grip: 8.8, mass: 1620, fuel: 68, price: 27000, seats: 5,
   },
   limo: {
-    name: 'Nova Regent L', klass: 'LIMOUSINE', len: 6.4, wid: 1.98, height: 1.52, wheelbase: 3.9, wheelR: 0.35, wheelW: 0.27,
+    name: 'ZiL-41047', klass: 'LIMOUSINE', len: 6.4, wid: 1.98, height: 1.52, wheelbase: 3.9, wheelR: 0.35, wheelW: 0.27,
     maxSpeed: 41, accel: 7.2, brake: 20, grip: 8.4, mass: 2480, fuel: 90, price: 132000, seats: 6,
   },
   pickup: {
-    name: 'Bison 150', klass: 'PICKUP', len: 5.35, wid: 2.0, height: 1.83, wheelbase: 3.3, wheelR: 0.42, wheelW: 0.3,
+    name: 'UAZ Profi', klass: 'PICKUP', len: 5.35, wid: 2.0, height: 1.83, wheelbase: 3.3, wheelR: 0.42, wheelW: 0.3,
     maxSpeed: 39, accel: 7.4, brake: 18, grip: 8.2, mass: 2280, fuel: 76, price: 38000, seats: 3,
   },
   van: {
-    name: 'Haul-It 300', klass: 'VAN', len: 5.4, wid: 2.0, height: 2.1, wheelbase: 3.2, wheelR: 0.38, wheelW: 0.27,
+    name: 'GAZelle Next', klass: 'VAN', len: 5.4, wid: 2.0, height: 2.1, wheelbase: 3.2, wheelR: 0.38, wheelW: 0.27,
     maxSpeed: 36, accel: 6.4, brake: 16, grip: 7.8, mass: 2400, fuel: 80, price: 41000, seats: 4,
   },
   bus: {
-    name: 'Nova Transit 40', klass: 'BUS', len: 11.6, wid: 2.52, height: 3.15, wheelbase: 6.3, wheelR: 0.53, wheelW: 0.34,
+    name: 'LiAZ-5292', klass: 'BUS', len: 11.6, wid: 2.52, height: 3.15, wheelbase: 6.3, wheelR: 0.53, wheelW: 0.34,
     maxSpeed: 26, accel: 4.2, brake: 12, grip: 7.2, mass: 12800, fuel: 220, price: 320000, seats: 32,
   },
   truck: {
-    name: 'Atlas Hauler', klass: 'TRUCK', len: 10.8, wid: 2.48, height: 3.4, wheelbase: 5.4, wheelR: 0.5, wheelW: 0.36,
+    name: 'KAMAZ-5490', klass: 'TRUCK', len: 10.8, wid: 2.48, height: 3.4, wheelbase: 5.4, wheelR: 0.5, wheelW: 0.36,
     maxSpeed: 24, accel: 3.8, brake: 11, grip: 6.9, mass: 15600, fuel: 260, price: 210000, seats: 2,
   },
   army: {
-    name: 'Atlas Command', klass: 'MILITARY', len: 6.4, wid: 2.5, height: 2.8, wheelbase: 3.8, wheelR: 0.5, wheelW: 0.38,
+    name: 'Ural-4320', klass: 'MILITARY', len: 6.4, wid: 2.5, height: 2.8, wheelbase: 3.8, wheelR: 0.5, wheelW: 0.38,
     maxSpeed: 33, accel: 6.8, brake: 16, grip: 7.8, mass: 9800, fuel: 300, price: 0, seats: 4, color: 0x4b5638,
   },
   tank: {
-    name: 'Nova MBT', klass: 'TANK', len: 8.8, wid: 3.7, height: 2.9, wheelbase: 5.2, wheelR: 0.52, wheelW: 0.5,
+    name: 'T-90M', klass: 'TANK', len: 8.8, wid: 3.7, height: 2.9, wheelbase: 5.2, wheelR: 0.52, wheelW: 0.5,
     maxSpeed: 17, accel: 3.4, brake: 13, grip: 9.8, mass: 42000, fuel: 420, price: 0, seats: 2, color: 0x4b5638, isTank: true,
   },
   fastTank: {
-    name: 'Nova Riptide', klass: 'TANK', len: 8.8, wid: 3.7, height: 2.9, wheelbase: 5.2, wheelR: 0.52, wheelW: 0.5,
+    name: 'T-90M Riptide', klass: 'TANK', len: 8.8, wid: 3.7, height: 2.9, wheelbase: 5.2, wheelR: 0.52, wheelW: 0.5,
     maxSpeed: 90, accel: 19, brake: 34, grip: 13.5, mass: 5200, fuel: 420, price: 0, seats: 2, color: 0x4b5638, isTank: true,
   },
   construction: {
-    name: 'Vulcan 8M', klass: 'CONSTRUCTION', len: 8.6, wid: 2.55, height: 3.25, wheelbase: 4.6, wheelR: 0.58, wheelW: 0.4,
+    name: 'KAMAZ-6520', klass: 'CONSTRUCTION', len: 8.6, wid: 2.55, height: 3.25, wheelbase: 4.6, wheelR: 0.58, wheelW: 0.4,
     maxSpeed: 21, accel: 3.2, brake: 10, grip: 7.4, mass: 18500, fuel: 240, price: 195000, seats: 2,
   },
   police: {
-    name: 'NCPD Interceptor', klass: 'POLICE', len: 4.7, wid: 1.9, height: 1.46, wheelbase: 2.82, wheelR: 0.34, wheelW: 0.26,
+    name: 'DPS Interceptor', klass: 'POLICE', len: 4.7, wid: 1.9, height: 1.46, wheelbase: 2.82, wheelR: 0.34, wheelW: 0.26,
     maxSpeed: 56, accel: 11.5, brake: 25, grip: 9.8, mass: 1580, fuel: 62, price: 56000, seats: 4, color: 0xe8edf0,
   },
   fire: {
-    name: 'Nova Fire Engine', klass: 'FIRE', len: 9.6, wid: 2.52, height: 3.3, wheelbase: 5.2, wheelR: 0.52, wheelW: 0.36,
+    name: 'KAMAZ Fire', klass: 'FIRE', len: 9.6, wid: 2.52, height: 3.3, wheelbase: 5.2, wheelR: 0.52, wheelW: 0.36,
     maxSpeed: 29, accel: 4.6, brake: 13, grip: 7.4, mass: 14200, fuel: 240, price: 380000, seats: 6, color: 0xb8242e,
   },
   ambulance: {
-    name: 'LifeLine Med 2', klass: 'AMBULANCE', len: 5.7, wid: 2.1, height: 2.65, wheelbase: 3.4, wheelR: 0.4, wheelW: 0.28,
+    name: 'GAZelle Med', klass: 'AMBULANCE', len: 5.7, wid: 2.1, height: 2.65, wheelbase: 3.4, wheelR: 0.4, wheelW: 0.28,
     maxSpeed: 40, accel: 7.2, brake: 18, grip: 8.1, mass: 3100, fuel: 85, price: 120000, seats: 4, color: 0xe8ecee,
   },
   motorcycle: {
-    name: 'Wasp R', klass: 'MOTORCYCLE', len: 2.25, wid: 0.82, height: 1.18, wheelbase: 1.55, wheelR: 0.32, wheelW: 0.14,
+    name: 'Ural Wolf', klass: 'MOTORCYCLE', len: 2.25, wid: 0.82, height: 1.18, wheelbase: 1.55, wheelR: 0.32, wheelW: 0.14,
     maxSpeed: 58, accel: 14, brake: 24, grip: 9.4, mass: 210, fuel: 18, price: 22000, seats: 1,
   },
   boat: {
-    name: 'Harborrunner 24', klass: 'SPEEDBOAT', len: 6.2, wid: 2.2, height: 1.4, wheelbase: 0, wheelR: 0, wheelW: 0,
+    name: 'Kater 24', klass: 'SPEEDBOAT', len: 6.2, wid: 2.2, height: 1.4, wheelbase: 0, wheelR: 0, wheelW: 0,
     maxSpeed: 28, accel: 6.0, brake: 8, grip: 4.4, mass: 1600, fuel: 90, price: 74000, seats: 6, isBoat: true,
   },
   helicopter: {
-    name: 'Skyline H4', klass: 'HELICOPTER', len: 5.2, wid: 2.0, height: 2.4, wheelbase: 0, wheelR: 0, wheelW: 0,
+    name: 'Mil Mi-8', klass: 'HELICOPTER', len: 5.2, wid: 2.0, height: 2.4, wheelbase: 0, wheelR: 0, wheelW: 0,
     maxSpeed: 58, accel: 8, brake: 10, grip: 5, mass: 2200, fuel: 120, price: 640000, seats: 4, isAir: true,
   },
 };
 
-const COLORS = [0xcfd3d6, 0x1c2229, 0x8c1f2c, 0x214a72, 0x4b5d4e, 0xb8b1a1, 0x6a3b2c, 0x2f3640, 0x8b7b3b, 0x5a6f88, 0x9a2f46, 0xdedad0];
+const COLORS = [0xd8d2c4, 0x2b2f33, 0x7a1f28, 0x1f3b5c, 0x4a5a3f, 0xb7b3a6, 0x6e4a2f, 0x3a3f44, 0xb08f3e, 0x6a7a86, 0x8a2b3c, 0xe4e1d8, 0x36556e, 0x8d8f8a];
 
 function addMesh(parent, geo, mat, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, shadow = true) {
   const m = new THREE.Mesh(geo, mat);
@@ -251,8 +251,14 @@ function buildCarLike(type, color) {
   const len = cfg.len, wid = cfg.wid, wb = cfg.wheelbase;
   const bodyH = cfg.height * .42;
   const y0 = cfg.wheelR + bodyH / 2 + .04;
+  // CIS-market cars (Lada/UAZ/GAZ/ZiL) read as squarer and more utilitarian
+  // than the rounded exotics. Keep the shared chassis but harden the edges
+  // and add the chrome rub strips and wide grille these cars are known for.
+  const cis = !['sports', 'super', 'race'].includes(type);
+  const bodyEdge = cis ? .055 : .12;
+  const cabEdge = cis ? .045 : .09;
 
-  const body = addMesh(group, roundedBox(wid * .96, bodyH, len * .97, .12, 2), bodyMat, 0, y0, 0);
+  const body = addMesh(group, roundedBox(wid * .96, bodyH, len * .97, bodyEdge, 2), bodyMat, 0, y0, 0);
   body.userData.panel = true;
   // hood / trunk step
   addMesh(group, roundedBox(wid * .92, bodyH * .55, len * .23, .08), bodyMat, 0, y0 + bodyH * .25, len * .33);
@@ -272,9 +278,9 @@ function buildCarLike(type, color) {
     : type === 'wagon' ? -len * .09
     : type === 'limo' ? -len * .02
     : -len * .06;
-  const glassCab = addMesh(group, roundedBox(cabW, cabH, cabLen, .09), glassMat, 0, y0 + bodyH / 2 + cabH / 2, cabZ);
+  const glassCab = addMesh(group, roundedBox(cabW, cabH, cabLen, cabEdge), glassMat, 0, y0 + bodyH / 2 + cabH / 2, cabZ);
   glassCab.userData.panel = true;
-  const roof = addMesh(group, roundedBox(cabW * .94, .12, cabLen * .86, .06), bodyMat, 0, y0 + bodyH / 2 + cabH - .02, cabZ - .05);
+  const roof = addMesh(group, roundedBox(cabW * .94, .12, cabLen * .86, cis ? .035 : .06), bodyMat, 0, y0 + bodyH / 2 + cabH - .02, cabZ - .05);
   // pillars
   for (const s of [-1, 1]) {
     addMesh(group, box(.06, cabH, .08), bodyMat, s * cabW / 2, y0 + bodyH / 2 + cabH / 2, cabZ + cabLen / 2, 0, 0, 0);
@@ -357,6 +363,21 @@ function buildCarLike(type, color) {
   if (type === 'pickup') {
     addMesh(group, box(wid * .92, .14, len * .38), bodyMat, 0, y0 + bodyH * .55, -len * .28);
     addMesh(group, box(wid * .8, .4, len * .34), trimMat, 0, y0 + bodyH * .35, -len * .28);
+  }
+  if (cis) {
+    // Wide black grille, chrome slats, side rub strips and a front plate.
+    addMesh(group, box(wid * .46, .19, .055), trimMat, 0, y0 - bodyH * .06, len / 2 + .035);
+    for (let i = -1; i <= 1; i++) {
+      addMesh(group, box(wid * .42, .018, .05), chromeMat, 0, y0 - bodyH * .06 + i * .058, len / 2 + .065, 0, 0, 0, false);
+    }
+    for (const s of [-1, 1]) {
+      addMesh(group, box(.032, .055, len * .6), chromeMat, s * (wid / 2 + .012), y0 - bodyH * .02, cabZ - .1, 0, 0, 0, false);
+    }
+    addMesh(group, box(.52, .12, .018), whiteMat, 0, y0 - bodyH * .27, len / 2 + .075, 0, 0, 0, false);
+    // Square headlamp bezels around the shared light rig.
+    for (const s of [-1, 1]) {
+      addMesh(group, box(.4, .17, .025), chromeMat, s * wid * .32, y0 + bodyH * .18, len / 2 + .045, 0, 0, 0, false);
+    }
   }
 
   const wheels = makeWheels(group, cfg, 2, 2);

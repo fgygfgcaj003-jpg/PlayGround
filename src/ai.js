@@ -82,6 +82,12 @@ export class WantedSystem {
 
   clear() {
     this.heat = 0; this.level = 0; this.alerted = false;
+    this.game.emergency?.cancelDriverOut?.();
+    for (const unit of this.game.emergency?.units || []) {
+      unit.footDeployed = false;
+      unit.demandTimer = 0;
+      unit.demandWarned = false;
+    }
     this.game.ui?.updateWanted();
   }
 }
@@ -102,6 +108,7 @@ export class EmergencySystem {
       this.units.push({
         vehicle: v, type: 'police', state: 'patrol', path: [], target: new THREE.Vector3(), speed: 0,
         siren: false, timer: 0, onScene: 0, home: new THREE.Vector3(v.pos.x, 0, v.pos.z),
+        provoked: false, demandTimer: 0, footDeployed: false, fireTimer: rand(.6, 1.4),
       });
       v.mode = 'service';
       v.lightsOn = true;
@@ -181,15 +188,97 @@ export class EmergencySystem {
     }
     while (spawned < count && room > 0) {
       const station = this.game.city.pois.find(p => p.type === 'police');
-      const v = this.game.vehicles.spawn('police', station.x + 10 + Math.random() * 8, station.z + 24, rand(0, TAU), { service: 'police' });
+      const spawn = this.policeSpawnPoint(pos, station);
+      const heading = Math.atan2(pos.x - spawn.x, pos.z - spawn.z);
+      const v = this.game.vehicles.spawn('police', spawn.x, spawn.z, heading, { service: 'police' });
       v.mode = 'service';
-      const u = { vehicle: v, type: 'police', state: 'responding', path: [], target: new THREE.Vector3(), speed: 0, siren: true, timer: 0, onScene: 0, home: new THREE.Vector3(v.pos.x, 0, v.pos.z), level };
+      v.lightsOn = true;
+      const u = {
+        vehicle: v, type: 'police', state: 'responding', path: [], target: new THREE.Vector3(),
+        speed: 0, siren: true, timer: 0, onScene: 0, level, provoked: false,
+        demandTimer: 0, footDeployed: false, fireTimer: rand(.6, 1.4),
+        home: new THREE.Vector3(spawn.x, 0, spawn.z),
+      };
       this.units.push(u); this.extraUnits.push(v);
       this.setDestination(u, pos);
       spawned++;
       room--;
     }
     this.game.notify('Dispatch: NCPD units en route', 'warn');
+  }
+
+  /* Cruisers enter the pursuit from the road network, never from a point
+     right in front of the player. Prefer a police-district node that is a
+     believable drive away. */
+  policeSpawnPoint(target, station) {
+    const px = this.game.player?.pos?.x ?? target.x;
+    const pz = this.game.player?.pos?.z ?? target.z;
+    let best = null, bestScore = Infinity;
+    for (const n of this.game.city.nodes || []) {
+      const dTarget = Math.hypot(n.x - px, n.z - pz);
+      if (dTarget < 210 || dTarget > 520) continue;
+      const dStation = station ? Math.hypot(n.x - station.x, n.z - station.z) : 0;
+      const score = dStation + Math.abs(dTarget - 300) * .25;
+      if (score < bestScore) { bestScore = score; best = n; }
+    }
+    if (best) return { x: best.x, z: best.z };
+    const a = station ? Math.atan2(station.z - pz, station.x - px) : rand(0, TAU);
+    return { x: (station?.x ?? px) + Math.cos(a) * 40, z: (station?.z ?? pz) + Math.sin(a) * 40 };
+  }
+
+  /* Police only use firearms after the player has attacked them. */
+  provokePolice(pos, radius = 140) {
+    let changed = false;
+    for (const u of this.units) {
+      if (u.vehicle?.service !== 'police') continue;
+      if (pos && Math.hypot(u.vehicle.pos.x - pos.x, u.vehicle.pos.z - pos.z) > radius) continue;
+      if (!u.provoked) { u.provoked = true; changed = true; }
+    }
+    if (changed) {
+      this.game.notify?.('NCPD is returning fire — you are armed and dangerous', 'bad');
+      this.game.audio?.beep?.(160, .18, 'square', .08);
+    }
+  }
+
+  orderDriverOut(vehicle) {
+    if (!vehicle || this.game.player.vehicle !== vehicle) return;
+    if (!this.game.wanted || this.game.wanted.level === 0) return;
+    if (this._demandVehicle === vehicle) return;
+    this._demandVehicle = vehicle;
+    this.game.notify?.('NCPD: step out of the vehicle now', 'warn');
+    this.game.audio?.beep?.(330, .14, 'square', .06);
+  }
+
+  cancelDriverOut(vehicle) {
+    if (!vehicle || this._demandVehicle === vehicle) this._demandVehicle = null;
+  }
+
+  policeShoot(u, dt) {
+    const game = this.game;
+    const v = u.vehicle;
+    const p = game.player;
+    const target = p.vehicle ? p.vehicle.pos : p.pos;
+    const d = Math.hypot(target.x - v.pos.x, target.z - v.pos.z);
+    if (d > 62) return;
+    u.fireTimer -= dt;
+    if (u.fireTimer > 0) return;
+    u.fireTimer = rand(.75, 1.55);
+    const hitChance = clamp(1 - d / 90, .18, .8);
+    game.effects?.tracer?.(
+      v.pos.x + Math.sin(v.heading) * 1.4, v.pos.y + 1.2, v.pos.z + Math.cos(v.heading) * 1.4,
+      target.x, target.y + 1, target.z
+    );
+    if (Math.random() < hitChance) {
+      if (p.vehicle) {
+        p.vehicle.applyDamage(rand(3.5, 7), { x: target.x, y: target.y + .8, z: target.z }, { noBlast: true });
+        game.ui?.damageFlash?.();
+      } else {
+        game.damagePlayer?.(rand(4, 9), 'police');
+        game.ui?.damageFlash?.();
+      }
+      game.camShake = Math.max(game.camShake || 0, .35);
+    }
+    if (Math.random() < .18) game.notify?.('Shots fired — police have you in their sights', 'bad');
   }
 
   dispatchArmy(pos, count = 2) {
@@ -276,16 +365,26 @@ export class EmergencySystem {
     if (v.isPlayer || v.mode === 'player') return;
     let target = u.target;
     const wanted = this.game.wanted.level;
+    const player = this.game.player;
+    const playerVehicle = player.vehicle;
+    const dPlayer = Math.hypot(v.pos.x - player.pos.x, v.pos.z - player.pos.z);
     if ((u.type === 'police' || u.type === 'army') && wanted > 0) {
-      const dPlayer = Math.hypot(v.pos.x - this.game.player.pos.x, v.pos.z - this.game.player.pos.z);
-      const reach = u.type === 'army' ? 150 : 60;
-      if (dPlayer < reach && (!this.game.player.vehicle || wanted >= 4 || u.type === 'army')) {
-        target = this.game.player.pos;
-        u.state = 'chase';
+      if (u.type === 'police' && !playerVehicle && u.footDeployed) {
+        // Park the cruiser once officers have deployed; the foot units carry
+        // the pursuit from here instead of the car trying to run the player down.
+        target = { x: v.pos.x, z: v.pos.z };
+        u.state = 'onScene';
         u.path = [];
-      } else if (u.state === 'chase' && dPlayer > reach + 40) {
-        u.state = 'responding';
-        u.target.set(this.game.wanted.lastKnown.x, 0, this.game.wanted.lastKnown.z);
+      } else {
+        const reach = u.type === 'army' ? 150 : (playerVehicle ? 95 : 70);
+        if (dPlayer < reach) {
+          target = player.pos;
+          u.state = 'chase';
+          u.path = [];
+        } else if (u.state === 'chase' && dPlayer > reach + 55) {
+          u.state = 'responding';
+          u.target.set(this.game.wanted.lastKnown.x, 0, this.game.wanted.lastKnown.z);
+        }
       }
     }
     if (u.path && u.path.length) {
@@ -343,10 +442,38 @@ export class EmergencySystem {
         this.setDestination(u, u.home, 'return');
       }
     }
-    // police arrest
+    // Police arrest / vehicle extraction.
     if (u.type === 'police' && this.game.wanted.level > 0) {
-      const dp = Math.hypot(v.pos.x - this.game.player.pos.x, v.pos.z - this.game.player.pos.z);
-      if (dp < 4.4 && this.game.player.vehicle === null) this.game.busted();
+      const dp = Math.hypot(v.pos.x - player.pos.x, v.pos.z - player.pos.z);
+      if (playerVehicle) {
+        const pvSpeed = Math.abs(playerVehicle.speed || 0);
+        if (dp < 26 && pvSpeed < 7) {
+          u.demandTimer = (u.demandTimer || 0) + dt;
+          if (u.demandTimer > 1.6 && !u.demandWarned) {
+            u.demandWarned = true;
+            this.orderDriverOut(playerVehicle);
+          }
+        } else {
+          // A demand only remains active while the cruiser is close and the
+          // player is stopped. Driving away cancels it; refusing alone is not arrest.
+          u.demandTimer = 0;
+          u.demandWarned = false;
+          this.cancelDriverOut(playerVehicle);
+        }
+      } else {
+        // The driver has bailed out: officers leave the cruiser and continue
+        this.cancelDriverOut();
+        u.demandTimer = 0;
+        u.demandWarned = false;
+        // the pursuit on foot.
+        if (!u.footDeployed && dp < 70 && u.state !== 'patrol') {
+          u.footDeployed = true;
+          this.game.npcs?.deployCops?.(player.pos, u.level >= 4 ? 3 : 2);
+        }
+      }
+      if (u.provoked) this.policeShoot(u, dt);
+    } else if (u.type === 'army' && u.provoked && wanted > 0) {
+      this.policeShoot(u, dt);
     }
   }
 
@@ -389,6 +516,15 @@ export class EmergencySystem {
     this.spawnTimer -= dt;
     if (this.spawnTimer <= 0) {
       this.spawnTimer = 5;
+      if (this.game.wanted.level > 0) {
+        const p = this.game.player;
+        const pv = p.vehicle;
+        const stopped = !pv || Math.abs(pv.speed || 0) < 3.5;
+        const copsActive = this.game.npcs?.cops?.some(c => c.active);
+        if (stopped && !copsActive && this.isPoliceNear(p.pos, 55)) {
+          this.game.npcs.deployCops(p.pos, this.game.wanted.level >= 4 ? 3 : 2);
+        }
+      }
       if (this.game.wanted.level === 0) {
         for (let i = this.extraUnits.length - 1; i >= 0; i--) {
           const v = this.extraUnits[i];
@@ -598,7 +734,7 @@ export class CityEvents {
   }
 
   startLostPedestrian(ev) {
-    const ped = pick(this.game.npcs.peds);
+    const ped = pick(this.game.npcs.peds.filter(p => !p.isCop && !p.hidden));
     ev.pos.set(ped.x, .2, ped.z);
     ev.title = 'Lost visitor needs directions';
     ev.duration = 90;

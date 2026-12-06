@@ -1020,6 +1020,7 @@ class Game {
     if (!force && v.isAir && v.pos.y > 4) { this.notify('Land the helicopter before exiting', 'warn'); return; }
     if (!force && v.isBoat && v.pos.z > 515) { this.notify('Bring the boat closer to shore', 'warn'); return; }
     this.vehicles.stopDriving(v);
+    this.emergency?.cancelDriverOut?.(v);
     this.player.exitVehicle(v);
     this.lastVehicle = v;
     if (!this.interiors?.current) this.mode = 'playing';
@@ -1082,6 +1083,7 @@ class Game {
     if (this.crimeCooldown > 0) return;
     this.crimeCooldown = 2.5;
     this.wanted.commit(1.2, pv.pos, true);
+    if (other?.service === 'police' || other?.service === 'army') this.emergency.provokePolice(pv.pos);
     this.ui.damageFlash();
     this.notify('Collision witnessed — NCPD notified', 'warn');
   }

@@ -11,7 +11,12 @@ export class PedestrianSystem {
   constructor(game) {
     this.game = game;
     this.count = 160;
+    // A small pool of uniformed officers rides in the cruisers and continues
+    // the chase on foot once the player leaves a vehicle.
+    this.copCount = 12;
+    this.capacity = this.count + this.copCount;
     this.peds = [];
+    this.cops = [];
     this.parts = {};
     this.dummy = new THREE.Object3D();
     this.local = new THREE.Object3D();
@@ -19,10 +24,11 @@ export class PedestrianSystem {
     this.initMeshes();
     this.spawn();
     this.scanTimer = 0;
+    this.copNoticeAt = -99;
   }
 
   initMeshes() {
-    const capacity = this.count;
+    const capacity = this.capacity;
     const geo = {
       torso: new THREE.CapsuleGeometry(.21, .3, 4, 8),
       hips: new THREE.BoxGeometry(.34, .2, .24),
@@ -66,7 +72,7 @@ export class PedestrianSystem {
   }
 
   colorFor(ped) {
-    for (let i = 0; i < this.count; i++) {
+    for (let i = 0; i < this.capacity; i++) {
       const p = this.peds[i];
       if (!p) continue;
       const jacket = new THREE.Color(p.colors.jacket);
@@ -105,7 +111,119 @@ export class PedestrianSystem {
       ped.heading = rand(0, TAU);
       this.peds.push(ped);
     }
+    // Reserve the tail of the instance pool for patrol officers. They stay
+    // hidden until a cruiser drops them off.
+    const station = c.pois.find(p => p.type === 'police') || { x: 132, z: 44 };
+    for (let i = 0; i < this.copCount; i++) {
+      const cop = {
+        type: 'cop', isCop: true, active: false, hidden: true,
+        index: this.count + i, x: station.x + rand(-8, 8), z: station.z + rand(10, 28),
+        heading: rand(0, TAU), state: 'idle', scale: rand(.98, 1.06),
+        phase: rand(0, TAU), speed: 0, wait: 0, downTimer: 0, copTimer: 0,
+        colors: {
+          jacket: 0x18263d, pants: 0x202a38, skin: pick(SKIN), hair: 0x151515,
+        },
+      };
+      this.cops.push(cop);
+      this.peds.push(cop);
+    }
     this.colorFor();
+    for (const cop of this.cops) this.hidePed(cop);
+  }
+
+  hidePed(p) {
+    const idx = p.index;
+    const tiny = new THREE.Matrix4().makeScale(0.0001, 0.0001, 0.0001);
+    for (const mesh of Object.values(this.parts)) mesh.setMatrixAt(idx, tiny);
+    for (const mesh of Object.values(this.parts)) mesh.instanceMatrix.needsUpdate = true;
+    p.hidden = true;
+    p.active = false;
+  }
+
+  deployCops(pos, count = 2) {
+    let spawned = 0;
+    for (const cop of this.cops) {
+      if (cop.active) continue;
+      const a = rand(0, TAU);
+      const r = rand(16, 32);
+      let x = pos.x + Math.cos(a) * r;
+      let z = pos.z + Math.sin(a) * r;
+      if (this.game.city.isLand && !this.game.city.isLand(x, z)) {
+        x = pos.x + rand(-10, 10);
+        z = pos.z + rand(12, 24);
+      }
+      cop.x = x; cop.z = z;
+      cop.heading = Math.atan2(pos.x - x, pos.z - z);
+      cop.state = 'chase';
+      cop.active = true;
+      cop.hidden = false;
+      cop.phase = rand(0, TAU);
+      cop.copTimer = 0;
+      cop.downTimer = 0;
+      spawned++;
+      if (spawned >= count) break;
+    }
+    if (spawned && this.game.elapsed - this.copNoticeAt > 8) {
+      this.copNoticeAt = this.game.elapsed;
+      this.game.notify?.('Officers are moving in on foot', 'warn');
+    }
+    return spawned;
+  }
+
+  updateCops(dt, elapsed, player) {
+    const wanted = this.game.wanted?.level || 0;
+    const pv = player.vehicle;
+    for (const cop of this.cops) {
+      if (!cop.active) continue;
+      if (wanted === 0) {
+        this.hidePed(cop);
+        cop.x = 132 + rand(-8, 8); cop.z = 44 + rand(10, 28);
+        continue;
+      }
+      if (cop.state === 'down') {
+        cop.downTimer -= dt;
+        if (cop.downTimer <= 0) { cop.state = 'chase'; cop.phase = 0; }
+        this.writePed(cop, elapsed, dt, true);
+        continue;
+      }
+      const dx = player.pos.x - cop.x;
+      const dz = player.pos.z - cop.z;
+      const d = Math.hypot(dx, dz);
+      if (d > 230) {
+        // Do not teleport beside the player; move the officer back to the
+        // nearest patrol car so the chase has to re-acquire the target.
+        const car = this.game.vehicles?.vehicles.find(v => v.service === 'police' && !v.disposed);
+        if (car) { cop.x = car.pos.x + rand(-3, 3); cop.z = car.pos.z + rand(3, 6); }
+        continue;
+      }
+      const closeEnough = pv ? 5.2 : 2.2;
+      const canChase = !pv || Math.abs(pv.speed) < 9;
+      const targetSpeed = d > closeEnough ? (canChase ? 5.2 : 2.4) : .15;
+      if (d > .2) {
+        const h = Math.atan2(dx, dz);
+        cop.heading = lerpAngle(cop.heading, h, clamp(dt * (canChase ? 7 : 3.5), 0, 1));
+      }
+      if (targetSpeed > .4) {
+        cop.x += Math.sin(cop.heading) * targetSpeed * dt;
+        cop.z += Math.cos(cop.heading) * targetSpeed * dt;
+        cop.phase += dt * (targetSpeed > 3 ? 11 : 6);
+      } else {
+        cop.phase += dt * 1.2;
+      }
+      cop.state = targetSpeed > .4 ? 'chase' : 'idle';
+      // Standing beside a driver who has stopped is an arrest, not a ram.
+      if (!pv && d < 2.1) {
+        this.game.busted?.();
+        continue;
+      }
+      // If the player sits in a stopped car, officers surround it and wait
+      // for the vehicle AI to issue the order to step out.
+      if (pv && Math.abs(pv.speed) < 1.2 && d < 4.2) {
+        cop.copTimer += dt;
+        if (cop.copTimer > 7) this.game.emergency?.orderDriverOut?.(pv);
+      } else cop.copTimer = 0;
+      this.writePed(cop, elapsed, dt);
+    }
   }
 
   randomSidewalkPoint() {
@@ -198,7 +316,9 @@ export class PedestrianSystem {
   update(dt, elapsed, player) {
     const px = player.pos.x, pz = player.pos.z;
     const pv = player.vehicle;
+    this.updateCops(dt, elapsed, player);
     for (const p of this.peds) {
+      if (p.isCop) continue;
       const dx = p.x - px, dz = p.z - pz;
       const distToPlayer = Math.hypot(dx, dz);
       if (p.state === 'down') {
@@ -396,7 +516,7 @@ export class PedestrianSystem {
     const len = pv.cfg.len;
     const f = { x: Math.sin(pv.heading), z: Math.cos(pv.heading) };
     for (const p of this.peds) {
-      if (p.state === 'down') continue;
+      if (p.hidden || p.state === 'down') continue;
       const rx = p.x - pv.pos.x, rz = p.z - pv.pos.z;
       const along = rx * f.x + rz * f.z;
       const side = Math.abs(rx * f.z - rz * f.x);
@@ -411,7 +531,7 @@ export class PedestrianSystem {
   anyInFront(x, z, heading, dist) {
     const fx = Math.sin(heading), fz = Math.cos(heading);
     for (const p of this.peds) {
-      if (p.state === 'down') continue;
+      if (p.hidden || p.state === 'down' || p.isCop) continue;
       const dx = p.x - x, dz = p.z - z;
       if (Math.abs(dx) > dist || Math.abs(dz) > dist) continue;
       const d = Math.hypot(dx, dz);
@@ -423,7 +543,7 @@ export class PedestrianSystem {
   nearest(x, z, radius = 3) {
     let best = null, bd = radius;
     for (const p of this.peds) {
-      if (p.state === 'down') continue;
+      if (p.hidden || p.state === 'down') continue;
       const d = Math.hypot(p.x - x, p.z - z);
       if (d < bd) { bd = d; best = p; }
     }
@@ -432,6 +552,7 @@ export class PedestrianSystem {
 
   panic(x, z, radius = 25) {
     for (const p of this.peds) {
+      if (p.hidden || p.isCop) continue;
       if (Math.hypot(p.x - x, p.z - z) < radius) {
         p.fleeTimer = rand(2, 4);
         p.heading = Math.atan2(p.x - x, p.z - z);
@@ -441,6 +562,7 @@ export class PedestrianSystem {
 
   gather(x, z, radius = 18) {
     for (const p of this.peds) {
+      if (p.hidden || p.isCop) continue;
       if (this.peds.indexOf(p) % 5 !== 0) continue;
       if (Math.hypot(p.x - x, p.z - z) < radius) {
         const a = rand(0, TAU), r = rand(4, 12);

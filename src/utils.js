@@ -144,6 +144,11 @@ export class SpatialHash {
 export const RAIL_BANDS = [
   // mainland triple-track corridor (commuter, express and freight sidings)
   { minX: -622, maxX: 622, minZ: -341, maxZ: -309 },
+  // return half of the continuous commuter loop
+  { minX: -622, maxX: 622, minZ: -444, maxZ: -424 },
+  // loop turnaround curves east and west of the city
+  { minX: 598, maxX: 664, minZ: -444, maxZ: -316 },
+  { minX: -664, maxX: -598, minZ: -444, maxZ: -316 },
   // Palm Island shore terminal
   { minX: 191, maxX: 209, minZ: 444, maxZ: 690 },
   // Fort Nova military branch
