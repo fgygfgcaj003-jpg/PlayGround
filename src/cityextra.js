@@ -439,7 +439,9 @@ function addRoadBridge(city, x0, z0, x1, z1, width, railBridge = false) {
   const count = Math.max(1, Math.floor(len / 22));
   for (let i = 1; i <= count; i++) {
     const p = new THREE.Mesh(pillarGeo, new THREE.MeshStandardMaterial({ color: 0x6a7076, roughness: .8 }));
-    p.position.set(0, -4.2, -len / 2 + i * len / (count + 1)); g.add(p);
+    // Keep the pier head below the bridge deck so it cannot poke up between
+    // the running rails on the military and island rail bridges.
+    p.position.set(0, -4.5, -len / 2 + i * len / (count + 1)); g.add(p);
   }
   if (railBridge) {
     for (const side of [-1, 1]) {
@@ -482,8 +484,13 @@ export function buildIslands(city, rng) {
     // rocky shoreline accents
     for (let i = 0; i < 16; i++) {
       const a = rng() * TAU;
+      const rx = d.x + Math.cos(a) * d.rx * .97;
+      const rz = d.z + Math.sin(a) * d.rz * .97;
+      // Shoreline boulders used to land on the Fort Nova / island rail
+      // corridor; keep the running lines clear.
+      if (nearRail(rx, rz, 3)) continue;
       const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(.8 + rng() * 1.7, 0), new THREE.MeshStandardMaterial({ color: 0x7a7468, roughness: 1, flatShading: true }));
-      rock.position.set(d.x + Math.cos(a) * d.rx * .97, .2, d.z + Math.sin(a) * d.rz * .97);
+      rock.position.set(rx, .2, rz);
       rock.rotation.set(rng(), rng() * TAU, rng()); root.add(rock);
     }
   }
@@ -1334,11 +1341,11 @@ export function buildTransit(city, rng) {
   // own running line; the express only changes tracks through dispatch.
   const commuterLiveries = ['nova', 'coast', 'metro', 'heritage'];
   const commuterLivery = commuterLiveries[Math.floor(rng() * commuterLiveries.length) % commuterLiveries.length];
-  const commuter = buildCommuterTrain(commuterLivery);
+  const commuter = buildPassengerTrain(commuterLivery);
   commuter.position.set(-420, railY + .3, railZ);
   commuter.rotation.y = Math.PI / 2;
   root.add(commuter);
-  const express = buildCommuterTrain('express');
+  const express = buildPassengerTrain('express');
   express.position.set(320, railY + .3, track2Z);
   express.rotation.y = -Math.PI / 2;
   root.add(express);
@@ -1512,7 +1519,7 @@ function makeCommuterService(city, group, opts) {
     speed: opts.speed, progress: opts.progress, length: 1200, dwell: 0,
     lineName: opts.name, routeName: opts.route,
     stations: opts.stations, auto: true, currentStation: -1,
-    trainLength: group.userData.trainLength || 70, departCool: 0, dir: opts.dir, origin: opts.origin,
+    trainLength: group?.userData?.trainLength || 70, departCool: 0, dir: opts.dir, origin: opts.origin,
     track: opts.track, z: opts.z, z1: opts.z1 ?? opts.z, z2: opts.z2 ?? opts.z - 5.2, maxSpeed: opts.maxSpeed,
     express: !!opts.express, doorOpen: false, hitCooldown: 0, collisionCool: 0,
     blocked: false, blockTimer: 0, creeping: false, creepTimer: 0,
@@ -1580,20 +1587,22 @@ function trainImpacts(service, city, dt, axis = 'x') {
   service.hitCooldown = Math.max(0, (service.hitCooldown || 0) - dt);
   const speed = Math.abs(service.speed || 0);
   if (speed < .9 || service.hitCooldown > 0 || service.derailed) return;
-  const len = service.trainLength || service.group?.userData?.trainLength || 70;
-  const dir = service.dir || 1;
   const c = service.group.position;
   const box = new THREE.Box3().setFromObject(service.group);
-  const front = dir > 0 ? (axis === 'x' ? box.max.x : box.max.z) : (axis === 'x' ? box.min.x : box.min.z);
-  const rear = front - dir * len;
   const lat = axis === 'x' ? c.z : c.x;
-  const aheadOf = (x) => { const d = (x - front) * dir; return d > 0 && d < len + 3; };
+  // Hit anything the train body actually covers (plus the small distance it
+  // will travel this frame). The old check looked a full train length ahead,
+  // so vehicles exploded far in front of the locomotive.
+  const lead = Math.abs(service.speed || 0) * dt + 1.6;
+  const lo = (axis === 'x' ? box.min.x : box.min.z) - lead;
+  const hi = (axis === 'x' ? box.max.x : box.max.z) + lead;
+  const inPath = (x) => x >= lo && x <= hi;
   const sideOf = (v) => (v < lat ? -1 : 1);
   let hit = false;
 
   // player on foot
   const playerAlong = axis === 'x' ? player.pos.x : player.pos.z;
-  const playerAhead = aheadOf(playerAlong);
+  const playerAhead = inPath(playerAlong);
   const playerLat = axis === 'x' ? player.pos.z : player.pos.x;
   if (!player.riding && !player.vehicle && playerAhead && Math.abs(playerLat - lat) < 3.1 + .5) {
     const ox = player.pos.x, oz = player.pos.z;
@@ -1615,7 +1624,7 @@ function trainImpacts(service, city, dt, axis = 'x') {
   for (const v of [...(game.vehicles?.vehicles || [])]) {
     if (v.isAir && v.pos.y > 4) continue;
     const vLat = axis === 'x' ? v.pos.z : v.pos.x;
-    const vAhead = aheadOf(axis === 'x' ? v.pos.x : v.pos.z);
+    const vAhead = inPath(axis === 'x' ? v.pos.x : v.pos.z);
     if (!vAhead || Math.abs(vLat - lat) > 3.1 + (v === pv ? 1.2 : .6)) continue;
     const isPlayer = v === pv;
     const side = sideOf(vLat);
@@ -1638,8 +1647,7 @@ function trainImpacts(service, city, dt, axis = 'x') {
     if (p.state === 'down') continue;
     const pAlong = axis === 'x' ? p.x : p.z;
     const pLat = axis === 'x' ? p.z : p.x;
-    const pd = Math.abs((pAlong - front) * dir);
-    if (pd > len + 2 || Math.abs(pLat - lat) > 3.1 + .35) continue;
+    if (!inPath(pAlong) || Math.abs(pLat - lat) > 3.1 + .35) continue;
     const side = sideOf(pLat);
     if (axis === 'x') p.z = lat + side * 5;
     else p.x = lat + side * 5;
@@ -1818,26 +1826,19 @@ function updateCommuterService(service, city, dt, elapsed) {
   s.progress = p;
   s.group.position.x = s.origin + s.dir * s.progress;
   s.group.rotation.y = s.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
+  // Articulate the bogies along the actual rail tangent. On the straight
+  // running line they stay centred; through a crossover they swing towards
+  // the new track instead of the whole body sliding sideways.
+  const prevZ = s.prevZ ?? s.z;
+  s.prevZ = s.z;
+  const vz = (s.z - prevZ) / Math.max(dt, .0001);
+  const bogieYaw = clamp(Math.atan2(-vz * s.dir, Math.max(Math.abs(s.speed), .2)), -.16, .16);
+  for (const b of s.group.userData.bogies || []) {
+    b.rotation.y = THREE.MathUtils.damp(b.rotation.y, bogieYaw, 7, dt);
+  }
   if (s.speed > .01) s.group.userData.wheels?.forEach(w => w.rotation.x += s.speed * dt / .55);
   if (s.speed > .6) trainImpacts(s, city, dt, 'x');
   animateTrainDoors(s, dt);
-  animateTrainBogies(s, dt);
-}
-
-/* Articulated bogies: every bogie yaws toward the local track tangent. The
-   corridor is mostly straight, but the turnout blend and the island link both
-   introduce a lateral component that the bogies should follow instead of
-   staying locked to the carbody. */
-function animateTrainBogies(service, dt) {
-  const bogies = service.group.userData.bogies;
-  if (!bogies || !bogies.length) return;
-  const z = service.z ?? service.group.position.z;
-  const dz = service._bogieZ === undefined ? 0 : (z - service._bogieZ) / Math.max(dt, 1e-4);
-  service._bogieZ = z;
-  const dir = service.dir || 1;
-  const speed = Math.max(Math.abs(service.speed || 0), 2);
-  const target = clamp(Math.atan2(-dir * dz, speed), -.38, .38);
-  for (const b of bogies) b.rotation.y = THREE.MathUtils.damp(b.rotation.y, target, 6, dt);
 }
 
 function animateTrainDoors(service, dt) {
@@ -1927,9 +1928,13 @@ function buildMonorailTrain() {
   return g;
 }
 
+/* Use the supplied Lastochka when it loaded successfully, otherwise keep the
+   procedural commuter train so the railway always has a service. */
+function buildPassengerTrain(livery = 'nova') {
+  return createTrainModel() || buildCommuterTrain(livery);
+}
+
 function buildCommuterTrain(livery = 'nova') {
-  const supplied = createTrainModel();
-  if (supplied) return supplied;
   const g = new THREE.Group();
   const express = livery === 'express';
   const metro = livery === 'metro';

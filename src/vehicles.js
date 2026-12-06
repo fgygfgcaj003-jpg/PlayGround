@@ -17,12 +17,11 @@ export class Vehicle {
     this.brakeMats = this.model.brakeMats || [];
     this.turnMats = this.model.turnMats || [];
     this.bodyMat = this.model.bodyMat;
-    this.trackMat = this.model.trackMat || null;
-    this.trackScroll = 0;
     this.rotor = this.model.rotor;
     this.tailRotor = this.model.tailRotor;
     this.rider = this.model.rider;
     this.turret = this.model.turret || null;
+    this.trackMat = this.model.trackMat || null;
     // Body rig keeps the wheels planted while the shell leans under load.
     const keepOutsideRig = new Set(this.wheels.map((w) => w.mesh));
     if (this.rotor) keepOutsideRig.add(this.rotor);
@@ -106,7 +105,17 @@ export class Vehicle {
     this.suspension = 0;
     this.lodTick = Math.random() * 4;
     if (opts.traffic) this.initTraffic(opts.trafficRoute);
-    if (this.service) this.addServiceLights();
+    const serviceBars = this.service === 'police' || this.service === 'fire' || this.service === 'ambulance';
+    if (serviceBars) {
+      const siren = this.model.sirenMats;
+      if (siren?.red && siren?.blue) {
+        // The supplied police car already has red/blue light lenses; drive
+        // those materials instead of adding a second set of light bars.
+        this.serviceLights = { redM: siren.red, blueM: siren.blue, light: null, group: null };
+      } else {
+        this.addServiceLights();
+      }
+    }
   }
 
   get isBoat() { return !!this.cfg.isBoat; }
@@ -557,6 +566,9 @@ export class Vehicle {
   animateWheels(dt) {
     const roll = this.speed * dt / (this.cfg.wheelR || .35);
     const t = performance.now() * .001;
+    // Scroll the track-link pattern at the same rate the wheels roll.
+    const trackShader = this.trackMat?.userData?.shader;
+    if (trackShader?.uniforms?.uTrackTime) trackShader.uniforms.uTrackTime.value += roll * (this.cfg.wheelR || .35) * 1.75;
     let i = 0;
     for (const w of this.wheels) {
       if (w.baseY === undefined) w.baseY = w.mesh.position.y;
@@ -565,11 +577,6 @@ export class Vehicle {
       w.mesh.rotation.x += roll;
       if (w.front) w.mesh.rotation.y = this.steer * .46;
       i++;
-    }
-    if (this.trackMat) {
-      this.trackScroll += roll * (this.cfg.wheelR || .35) * 1.75;
-      const shader = this.trackMat.userData?.shader;
-      if (shader) shader.uniforms.uTrackTime.value = this.trackScroll;
     }
   }
 
@@ -665,7 +672,7 @@ export class Vehicle {
       }
       this.game.notify?.('Vehicle destroyed — catastrophic failure', 'bad');
     }
-    if (this.serviceLights) this.serviceLights.group.visible = this.health > 30;
+    if (this.serviceLights?.group) this.serviceLights.group.visible = this.health > 30;
   }
 
   deform(amount, hitPos) {

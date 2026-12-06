@@ -17,12 +17,22 @@
 - 🌍 [Create with OMGithub](https://go.ondev.store/).
 <!-- omgithub:readme:end -->
 
-## 3D model credits
+## Supplied vehicle models
 
-The following vehicle models are used under the [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) license:
+The following Sketchfab models are used in-game under the
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) licence. Their
+original attribution metadata is preserved in the GLB files.
 
-- **Lastochka electric train** — tiunov.se, [Sketchfab](https://sketchfab.com/3d-models/lastochka-electric-train-1e2e86e317164b5983a000f79c6fe7a2)
-- **T-90** — alexxx_xarchenko, [Sketchfab](https://sketchfab.com/3d-models/t-90-9bb8af8876a6478aa92089eff058d4db)
-- **Russian Police Car** — Guso, [Sketchfab](https://sketchfab.com/3d-models/russian-police-car-efaf89790d4f42debdd055595e4c1e39)
+- **Lastochka electric train** — author
+  [tiunov.se](https://sketchfab.com/tiunov.se),
+  [source](https://sketchfab.com/3d-models/lastochka-electric-train-1e2e86e317164b5983a000f79c6fe7a2).
+- **T-90** — author
+  [alexxx_xarchenko](https://sketchfab.com/alexxx_xarchenko),
+  [source](https://sketchfab.com/3d-models/t-90-9bb8af8876a6478aa92089eff058d4db).
+- **Russian Police Car** — author
+  [Guso](https://sketchfab.com/Guso),
+  [source](https://sketchfab.com/3d-models/russian-police-car-efaf89790d4f42debdd055595e4c1e39).
 
-Model geometry was decimated and recoloured for real-time use; no authorship is claimed over the original assets.
+The attribution and licence metadata embedded in each GLB is preserved as
+supplied. The models are loaded at runtime and adapted in code for driving,
+firing, rail movement, and animation.
