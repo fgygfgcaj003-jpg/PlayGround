@@ -32,7 +32,7 @@ export class Player {
     this.footTimer = 0;
     this.animT = 0;
     this.idleT = 0;
-    this.clothing = { jacket: 0x27384d, pants: 0x222a33, shoes: 0x14181c, skin: 0xc08a63, hair: 0x2b211b };
+    this.clothing = { jacket: 0xeceae2, pants: 0x2f5a86, shoes: 0x24201c, skin: 0x8a5a3b, hair: 0x17110d };
     this.buildModel();
     this.cj = null;
     this.cjRoot = null;
@@ -152,7 +152,7 @@ export class Player {
   loadCharacter() {
     const loader = new GLTFLoader();
     const base = import.meta.env?.BASE_URL || '/';
-    const url = `${base}models/cj_tpose.glb`.replace(/\/{2,}/g, '/');
+    const url = `${base}models/cj_tpose_v3.glb`.replace(/\/{2,}/g, '/');
     loader.load(url, (gltf) => {
       try {
         this.rigCharacter(gltf);
