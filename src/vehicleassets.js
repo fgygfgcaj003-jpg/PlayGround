@@ -179,6 +179,41 @@ function mergeByMaterial(entries) {
   return out;
 }
 
+/* The supplied models use one flat material per painted panel, so an imported
+   mesh can cost a draw call for every colour. Bake each material colour into a
+   vertex-colour attribute and merge those parts into one mesh. Shadows and
+   silhouette do not change; the draw-call count collapses. */
+function paintWithMaterialColor(geometry, material) {
+  const color = material?.color || new THREE.Color(0xffffff);
+  const count = geometry.attributes.position.count;
+  const colors = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) {
+    colors[i * 3] = color.r;
+    colors[i * 3 + 1] = color.g;
+    colors[i * 3 + 2] = color.b;
+  }
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  return geometry;
+}
+
+function mergeColored(entries, material) {
+  const geos = [];
+  let shadow = false;
+  for (const entry of entries) {
+    if (!entry.geometry) continue;
+    paintWithMaterialColor(entry.geometry, entry.material);
+    geos.push(entry.geometry);
+    shadow = shadow || entry.shadow;
+  }
+  if (!geos.length) return null;
+  const merged = geos.length === 1 ? geos[0] : mergeGeometries(geos, false);
+  if (geos.length > 1) for (const g of geos) g.dispose();
+  if (!merged) return null;
+  const mesh = new THREE.Mesh(merged, material);
+  mesh.castShadow = shadow;
+  return mesh;
+}
+
 /* Build a final-space transform. All supplied models are authored at very
    different scales, so everything is baked into metres once at load time. */
 function makeTransform(root, axis, targetLen, rotateY = 0) {
@@ -239,7 +274,7 @@ function preparePolice(gltf) {
   const { matrix, scale } = makeTransform(src, 'z', 4.7, 0);
   const holder = attachToHolder(src, matrix);
   const wheelNodes = [];
-  holder.traverse(o => { if (/^Wheel_/.test(o.name)) wheelNodes.push(o); });
+  holder.traverse(o => { if (/^Wheel_[LR]_[FB]$/.test(o.name)) wheelNodes.push(o); });
   const wheelMeshes = new Set();
   const wheelGroups = [];
   for (const node of wheelNodes) {
@@ -264,8 +299,14 @@ function preparePolice(gltf) {
     bodyEntries.push({ geometry: bakeTriangles(mesh), material: mesh.material, shadow: true });
   });
   const body = new THREE.Group();
-  const bodyMeshes = mergeByMaterial(bodyEntries);
-  for (const mesh of bodyMeshes) {
+  const lightNames = new Set(['Base_Color', 'Siren_Red', 'Siren_Blue', 'Lights', 'Lights_red', 'Lights_Yellow']);
+  const lightEntries = [];
+  const detailEntries = [];
+  for (const entry of bodyEntries) {
+    if (lightNames.has(entry.material?.name)) lightEntries.push(entry);
+    else detailEntries.push(entry);
+  }
+  for (const mesh of mergeByMaterial(lightEntries)) {
     const name = mesh.material.name;
     if (name === 'Base_Color') mesh.userData.bodyMaterial = true;
     if (name === 'Siren_Red') mesh.userData.sirenRed = true;
@@ -275,6 +316,9 @@ function preparePolice(gltf) {
     if (name === 'Lights_Yellow') mesh.userData.turnLight = true;
     body.add(mesh);
   }
+  const policeDetailMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .55, metalness: .4 });
+  const policeDetail = mergeColored(detailEntries, policeDetailMat);
+  if (policeDetail) { policeDetail.userData.policeDetail = true; body.add(policeDetail); }
   const group = new THREE.Group();
   group.add(body);
   for (const wheel of wheelGroups) group.add(wheel);
@@ -337,7 +381,7 @@ function prepareTank(gltf, type, low = false) {
     const comps = componentTriangles(mesh);
     const bins = new Map();
     for (const comp of comps) {
-      const key = `${Math.round(comp.center.x * 2) / 2}|${Math.sign(comp.center.z)}`;
+      const key = `${Math.round(comp.center.z * 2) / 2}|${Math.sign(comp.center.x)}`;
       let bin = bins.get(key);
       if (!bin) { bin = { tris: [], center: new THREE.Vector3(), weight: 0 }; bins.set(key, bin); }
       bin.tris.push(...comp.tris);
@@ -352,7 +396,7 @@ function prepareTank(gltf, type, low = false) {
       geo.translate(-bin.center.x, -bin.center.y, -bin.center.z);
       const group = new THREE.Group();
       group.position.copy(bin.center);
-      group.userData.wheel = { front: false, side: Math.sign(bin.center.z) || 1 };
+      group.userData.wheel = { front: false, side: Math.sign(bin.center.x) || 1 };
       const wheel = new THREE.Mesh(geo, mesh.material);
       wheel.castShadow = false;
       group.add(wheel);
@@ -383,18 +427,28 @@ function prepareTank(gltf, type, low = false) {
   });
   if (turretWeight) turretCenter.multiplyScalar(1 / turretWeight);
   const body = new THREE.Group();
-  const hullMeshes = mergeByMaterial(hullEntries);
-  for (const mesh of hullMeshes) {
-    if (/lambert4/i.test(mesh.material.name || '')) mesh.userData.trackMaterial = true;
-    if (/lambert3/i.test(mesh.material.name || '')) mesh.userData.bodyMaterial = true;
+  const bodyTintEntries = hullEntries.filter(e => /lambert3/i.test(e.material?.name || ''));
+  const trackEntries = hullEntries.filter(e => /lambert4/i.test(e.material?.name || ''));
+  const hullDetailEntries = hullEntries.filter(e => !/lambert3|lambert4/i.test(e.material?.name || ''));
+  for (const mesh of mergeByMaterial(bodyTintEntries)) {
+    mesh.userData.bodyMaterial = true;
     body.add(mesh);
   }
+  for (const mesh of mergeByMaterial(trackEntries)) {
+    mesh.userData.trackMaterial = true;
+    body.add(mesh);
+  }
+  const tankDetailMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .68, metalness: .32 });
+  const hullDetail = mergeColored(hullDetailEntries, tankDetailMat);
+  if (hullDetail) body.add(hullDetail);
   const turretGroup = new THREE.Group();
   turretGroup.name = 'turret';
   turretGroup.position.set(turretCenter.x, 0, turretCenter.z);
-  for (const mesh of mergeByMaterial(turretEntries)) {
-    mesh.geometry.translate(-turretCenter.x, 0, -turretCenter.z);
-    turretGroup.add(mesh);
+  const turretMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .62, metalness: .38 });
+  const turretMesh = mergeColored(turretEntries, turretMat);
+  if (turretMesh) {
+    turretMesh.geometry.translate(-turretCenter.x, 0, -turretCenter.z);
+    turretGroup.add(turretMesh);
   }
   body.add(turretGroup);
   const group = new THREE.Group();
@@ -448,7 +502,7 @@ function prepareTank(gltf, type, low = false) {
 
 function prepareTrain(gltf) {
   const src = gltf.scene;
-  const { matrix } = makeTransform(src, 'x', 58, Math.PI);
+  const { matrix } = makeTransform(src, 'x', 58, Math.PI / 2);
   const holder = attachToHolder(src, matrix);
   const bogieNames = ['tel_p', 'tel_z', 'tel_z001', 'tel_z002'];
   const bogieNodes = [];
@@ -466,13 +520,14 @@ function prepareTrain(gltf) {
   });
   const body = new THREE.Group();
   body.name = 'trainBody';
-  const bodyMeshes = mergeByMaterial(bodyEntries);
-  bodyMeshes.sort((a, b) => (b.geometry.attributes.position.count || 0) - (a.geometry.attributes.position.count || 0));
-  bodyMeshes.forEach((mesh, i) => { mesh.castShadow = i < 2; body.add(mesh); });
+  const trainBodyMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .45, metalness: .45 });
+  const bodyMesh = mergeColored(bodyEntries.map(e => ({ ...e, shadow: true })), trainBodyMat);
+  if (bodyMesh) body.add(bodyMesh);
 
   const group = new THREE.Group();
   group.add(body);
 
+  const trainBogieMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .6, metalness: .55 });
   const makeBogie = (entries, name) => {
     const box = new THREE.Box3();
     for (const e of entries) {
@@ -484,13 +539,11 @@ function prepareTrain(gltf) {
     bogie.name = name;
     bogie.position.copy(pivot);
     bogie.userData.bogie = true;
-    const meshes = mergeByMaterial(entries);
-    meshes.sort((a, b) => (b.geometry.attributes.position.count || 0) - (a.geometry.attributes.position.count || 0));
-    meshes.forEach((mesh, i) => {
+    const mesh = mergeColored(entries.map(e => ({ ...e, shadow: true })), trainBogieMat);
+    if (mesh) {
       mesh.geometry.translate(-pivot.x, -pivot.y, -pivot.z);
-      mesh.castShadow = i < 1;
       bogie.add(mesh);
-    });
+    }
     group.add(bogie);
   };
 
@@ -517,19 +570,19 @@ function prepareTrain(gltf) {
     if (leftEntries.length) makeBogie(leftEntries, `bogie_${bogieIndex++}`);
     if (rightEntries.length) makeBogie(rightEntries, `bogie_${bogieIndex++}`);
   }
-  group.userData.modelAxisX = true;
+  group.userData.modelAxisZ = true;
   group.userData.lastochka = true;
   group.userData.trainLength = 58;
   group.userData.suppliedModel = 'lastochka';
   prepared.train = group;
 }
 
-function createTrainModel() {
+export function createTrainModel() {
   if (!prepared.train) return null;
   const group = prepared.train.clone(true);
   group.userData.bogies = group.children.filter(o => o.userData?.bogie);
   group.userData.lastochka = true;
-  group.userData.modelAxisX = true;
+  group.userData.modelAxisZ = true;
   group.userData.trainLength = 58;
   return group;
 }
@@ -538,7 +591,6 @@ export async function preloadVehicleModels(onProgress) {
   const jobs = [
     { key: 'police', file: 'police_car.glb', prepare: preparePolice },
     { key: 'tank', file: 't90.glb', prepare: (g) => prepareTank(g, 'tank', false) },
-    { key: 'tankLow', file: 't90_low.glb', prepare: (g) => prepareTank(g, 'tankLow', true) },
     { key: 'train', file: 'lastochka.glb', prepare: prepareTrain },
   ];
   let done = 0;

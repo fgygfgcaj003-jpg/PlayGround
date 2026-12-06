@@ -17,6 +17,8 @@ export class Vehicle {
     this.brakeMats = this.model.brakeMats || [];
     this.turnMats = this.model.turnMats || [];
     this.bodyMat = this.model.bodyMat;
+    this.trackMat = this.model.trackMat || null;
+    this.trackScroll = 0;
     this.rotor = this.model.rotor;
     this.tailRotor = this.model.tailRotor;
     this.rider = this.model.rider;
@@ -563,6 +565,11 @@ export class Vehicle {
       w.mesh.rotation.x += roll;
       if (w.front) w.mesh.rotation.y = this.steer * .46;
       i++;
+    }
+    if (this.trackMat) {
+      this.trackScroll += roll * (this.cfg.wheelR || .35) * 1.75;
+      const shader = this.trackMat.userData?.shader;
+      if (shader) shader.uniforms.uTrackTime.value = this.trackScroll;
     }
   }
 

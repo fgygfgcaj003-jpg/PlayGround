@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clamp, rand, pick, chance, TAU, makeRng, nearRail, clampPointSprite } from './utils.js';
 import { glowTexture as glowTex, smokeTexture as smokeTex, starTexture as starTex, billboardTexture, signTexture } from './textures.js';
 import { NODE_POS, SPACING, HALF_ROAD, CITY_EXTENT, GRID } from './city.js';
-import { buildVehicleModel, hasVehicleFactory } from './models.js';
+import { buildVehicleModel } from './models.js';
 import { createTrainModel } from './vehicleassets.js';
 
 export function buildSky(city) {
@@ -1512,7 +1512,7 @@ function makeCommuterService(city, group, opts) {
     speed: opts.speed, progress: opts.progress, length: 1200, dwell: 0,
     lineName: opts.name, routeName: opts.route,
     stations: opts.stations, auto: true, currentStation: -1,
-    trainLength: 70, departCool: 0, dir: opts.dir, origin: opts.origin,
+    trainLength: group.userData.trainLength || 70, departCool: 0, dir: opts.dir, origin: opts.origin,
     track: opts.track, z: opts.z, z1: opts.z1 ?? opts.z, z2: opts.z2 ?? opts.z - 5.2, maxSpeed: opts.maxSpeed,
     express: !!opts.express, doorOpen: false, hitCooldown: 0, collisionCool: 0,
     blocked: false, blockTimer: 0, creeping: false, creepTimer: 0,
@@ -1821,6 +1821,23 @@ function updateCommuterService(service, city, dt, elapsed) {
   if (s.speed > .01) s.group.userData.wheels?.forEach(w => w.rotation.x += s.speed * dt / .55);
   if (s.speed > .6) trainImpacts(s, city, dt, 'x');
   animateTrainDoors(s, dt);
+  animateTrainBogies(s, dt);
+}
+
+/* Articulated bogies: every bogie yaws toward the local track tangent. The
+   corridor is mostly straight, but the turnout blend and the island link both
+   introduce a lateral component that the bogies should follow instead of
+   staying locked to the carbody. */
+function animateTrainBogies(service, dt) {
+  const bogies = service.group.userData.bogies;
+  if (!bogies || !bogies.length) return;
+  const z = service.z ?? service.group.position.z;
+  const dz = service._bogieZ === undefined ? 0 : (z - service._bogieZ) / Math.max(dt, 1e-4);
+  service._bogieZ = z;
+  const dir = service.dir || 1;
+  const speed = Math.max(Math.abs(service.speed || 0), 2);
+  const target = clamp(Math.atan2(-dir * dz, speed), -.38, .38);
+  for (const b of bogies) b.rotation.y = THREE.MathUtils.damp(b.rotation.y, target, 6, dt);
 }
 
 function animateTrainDoors(service, dt) {
@@ -1911,6 +1928,8 @@ function buildMonorailTrain() {
 }
 
 function buildCommuterTrain(livery = 'nova') {
+  const supplied = createTrainModel();
+  if (supplied) return supplied;
   const g = new THREE.Group();
   const express = livery === 'express';
   const metro = livery === 'metro';
