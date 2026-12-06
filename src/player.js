@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clamp, lerp, lerpAngle, normAngle, TAU, formatMoney } from './utils.js';
 
 export class Player {
@@ -32,6 +34,10 @@ export class Player {
     this.idleT = 0;
     this.clothing = { jacket: 0x27384d, pants: 0x222a33, shoes: 0x14181c, skin: 0xc08a63, hair: 0x2b211b };
     this.buildModel();
+    this.cj = null;
+    this.cjRoot = null;
+    this.cjPose = null;
+    this.loadCharacter();
     this.group.position.copy(this.pos);
     this.group.rotation.y = this.heading;
     this.camera = game.camera;
@@ -137,6 +143,213 @@ export class Player {
     const shadow = new THREE.Mesh(new THREE.CircleGeometry(.44, 18), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: .24, depthWrite: false }));
     shadow.rotation.x = -Math.PI / 2; shadow.position.y = .012; g.add(shadow);
     this.shadow = shadow;
+  }
+
+  /* The uploaded CJ asset is a static, unrigged T-pose scan. We bake its
+     node transforms, build a lightweight humanoid skeleton and generate
+     smooth skin weights from the rest pose, so the same mesh can idle,
+     walk, sprint, jump and crouch without any pre-baked animation clips. */
+  loadCharacter() {
+    const loader = new GLTFLoader();
+    const base = import.meta.env?.BASE_URL || '/';
+    const url = `${base}models/cj_tpose.glb`.replace(/\/{2,}/g, '/');
+    loader.load(url, (gltf) => {
+      try {
+        this.rigCharacter(gltf);
+      } catch (err) {
+        console.warn('CJ model could not be rigged, keeping fallback body.', err);
+      }
+    }, undefined, (err) => {
+      console.warn('CJ model failed to load, keeping fallback body.', err);
+    });
+  }
+
+  rigCharacter(gltf) {
+    const src = gltf.scene;
+    src.updateMatrixWorld(true);
+
+    const geos = [];
+    let material = null;
+    src.traverse((o) => {
+      if (!o.isMesh || !o.geometry?.attributes?.position) return;
+      const g = o.geometry.clone();
+      // Bake Sketchfab's FBX conversion nodes into the geometry.
+      g.applyMatrix4(o.matrixWorld);
+      if (!material) material = o.material;
+      geos.push(g);
+    });
+    if (!geos.length) throw new Error('empty CJ scene');
+    const geometry = geos.length > 1 ? mergeGeometries(geos, false) : geos[0];
+    if (!geometry) throw new Error('CJ geometry merge failed');
+
+    geometry.computeBoundingBox();
+    const bb = geometry.boundingBox;
+    const rawH = Math.max(0.001, bb.max.y - bb.min.y);
+    const H = 1.84;
+    const K = H / rawH;
+    const cx = (bb.min.x + bb.max.x) * .5;
+    const cz = (bb.min.z + bb.max.z) * .5;
+    const minY = bb.min.y;
+    geometry.scale(K, K, K);
+    geometry.translate(-cx * K, -minY * K, -cz * K);
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
+
+    // Rest skeleton in metres, feet on the ground, facing +Z (the asset's front).
+    const bones = [];
+    const byName = {};
+    const addBone = (name, x, y, z, parent) => {
+      const b = new THREE.Bone();
+      b.name = name;
+      b.position.set(
+        x - (parent ? parent.userData.worldX : 0),
+        y - (parent ? parent.userData.worldY : 0),
+        z - (parent ? parent.userData.worldZ : 0)
+      );
+      b.userData.worldX = x; b.userData.worldY = y; b.userData.worldZ = z;
+      b.userData.rest = b.position.clone();
+      if (parent) parent.add(b);
+      bones.push(b); byName[name] = b;
+      return b;
+    };
+
+    const hips = addBone('hips', 0, H * .50, 0, null);
+    const spine = addBone('spine', 0, H * .60, 0, hips);
+    const chest = addBone('chest', 0, H * .71, 0, spine);
+    addBone('neck', 0, H * .86, 0, chest);
+    addBone('head', 0, H * .92, 0, chest);
+    const shoulderY = H * .78;
+    const sx = H * .168, ex = H * .325, hx = H * .46;
+    const shL = addBone('shoulderL', sx, shoulderY, 0, chest);
+    const uaL = addBone('upperArmL', sx, shoulderY, 0, shL);
+    const faL = addBone('forearmL', ex, shoulderY, 0, uaL);
+    const haL = addBone('handL', hx, shoulderY, 0, faL);
+    const shR = addBone('shoulderR', -sx, shoulderY, 0, chest);
+    const uaR = addBone('upperArmR', -sx, shoulderY, 0, shR);
+    const faR = addBone('forearmR', -ex, shoulderY, 0, uaR);
+    const haR = addBone('handR', -hx, shoulderY, 0, faR);
+    const hipX = H * .079;
+    const thL = addBone('thighL', hipX, H * .48, 0, hips);
+    const snL = addBone('shinL', hipX, H * .247, 0, thL);
+    addBone('footL', hipX, H * .025, 0, snL);
+    const thR = addBone('thighR', -hipX, H * .48, 0, hips);
+    const snR = addBone('shinR', -hipX, H * .247, 0, thR);
+    addBone('footR', -hipX, H * .025, 0, snR);
+
+    // Bone index order has to match the skinning attributes below.
+    const boneIndex = new Map(bones.map((b, i) => [b.name, i]));
+
+    const smooth = (a, b, v) => {
+      const t = clamp((v - a) / Math.max(1e-5, b - a), 0, 1);
+      return t * t * (3 - 2 * t);
+    };
+    const push = (list, name, w) => { if (w > 0) list.push([boneIndex.get(name), w]); };
+
+    const pos = geometry.attributes.position;
+    const count = pos.count;
+    const idx = new Uint16Array(count * 4);
+    const wt = new Float32Array(count * 4);
+
+    for (let i = 0; i < count; i++) {
+      const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+      const ax = Math.abs(x);
+      const out = [];
+
+      const armBlend = smooth(H * .12, H * .18, ax) * smooth(H * .69, H * .74, y);
+      const legBlend = (1 - smooth(H * .43, H * .49, y)) * smooth(H * .004, H * .028, ax);
+
+      if (armBlend > .001) {
+        const side = x >= 0 ? 'L' : 'R';
+        const t = ax / H;
+        const kernels = [
+          [`upperArm${side}`, .22, .095],
+          [`forearm${side}`, .355, .095],
+          [`hand${side}`, .46, .085],
+        ];
+        let sum = 0;
+        const arm = [];
+        for (const [name, center, width] of kernels) {
+          const w = Math.max(0, 1 - Math.abs(t - center) / width);
+          if (w > 0) { arm.push([name, w]); sum += w; }
+        }
+        for (const [name, w] of arm) push(out, name, sum > 0 ? (w / sum) * armBlend : 0);
+        push(out, 'chest', 1 - armBlend);
+      } else if (legBlend > .001) {
+        const side = x >= 0 ? 'L' : 'R';
+        const t = y / H;
+        const kernels = [
+          [`thigh${side}`, .36, .105],
+          [`shin${side}`, .185, .10],
+          [`foot${side}`, .02, .075],
+        ];
+        let sum = 0;
+        const leg = [];
+        for (const [name, center, width] of kernels) {
+          const w = Math.max(0, 1 - Math.abs(t - center) / width);
+          if (w > 0) { leg.push([name, w]); sum += w; }
+        }
+        for (const [name, w] of leg) push(out, name, sum > 0 ? (w / sum) * legBlend : 0);
+        push(out, 'hips', 1 - legBlend);
+      } else {
+        const t = y / H;
+        const kernels = [
+          ['hips', .50, .105],
+          ['spine', .60, .10],
+          ['chest', .715, .11],
+          ['neck', .855, .075],
+          ['head', .92, .065],
+        ];
+        let sum = 0;
+        for (const [name, center, width] of kernels) {
+          const w = Math.max(0, 1 - Math.abs(t - center) / width);
+          if (w > 0) { push(out, name, w); sum += w; }
+        }
+        if (sum <= 0) push(out, 'hips', 1);
+      }
+
+      out.sort((a, b) => b[1] - a[1]);
+      const norm = out.slice(0, 4).reduce((s, e) => s + e[1], 0) || 1;
+      for (let k = 0; k < 4; k++) {
+        if (k < out.length) {
+          idx[i * 4 + k] = out[k][0];
+          wt[i * 4 + k] = out[k][1] / norm;
+        }
+      }
+    }
+    geometry.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(idx, 4));
+    geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute(wt, 4));
+
+    const material2 = material || new THREE.MeshStandardMaterial({ color: 0xb9845f, roughness: .8 });
+    if (material2) {
+      material2.side = THREE.FrontSide;
+      material2.shadowSide = THREE.DoubleSide;
+    }
+
+    const rootBone = hips;
+    const skeleton = new THREE.Skeleton(bones);
+    const mesh = new THREE.SkinnedMesh(geometry, material2);
+    mesh.name = 'cj-skinned';
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    mesh.frustumCulled = false;
+
+    const rig = new THREE.Group();
+    rig.name = 'cj-rig';
+    // The game's walk plane sits a little above the raw road mesh.
+    rig.position.y = -0.10;
+    rig.add(rootBone);
+    rig.add(mesh);
+    this.group.add(rig);
+    this.group.updateMatrixWorld(true);
+    mesh.bind(skeleton);
+
+    this.cjRoot = rig;
+    this.cj = {
+      mesh, skeleton, bones: byName, H,
+      walkPhase: 0, idleT: 0, blend: 0,
+    };
+    // Fade out the procedural placeholder body but keep its shadow helper.
+    if (this.body) this.body.visible = false;
   }
 
   setClothing(c) {
@@ -389,6 +602,7 @@ export class Player {
   }
 
   animate(dt, speed, sprint) {
+    if (this.cj) { this.animateCJ(dt, speed, sprint); this.updateShadow(); return; }
     this.animT += dt;
     const kneeL = this.kneeL, kneeR = this.kneeR;
     if (speed > .2) {
@@ -436,6 +650,90 @@ export class Player {
     }
     this.shadow.position.y = this.groundY - this.pos.y + .012;
     this.shadow.material.opacity = clamp(.26 - (this.pos.y - this.groundY) * .08, .05, .3);
+  }
+
+  updateShadow() {
+    if (!this.shadow) return;
+    this.shadow.position.y = this.groundY - this.pos.y + .012;
+    this.shadow.material.opacity = clamp(.26 - (this.pos.y - this.groundY) * .08, .05, .3);
+  }
+
+  /* Procedural humanoid animation for the skinned CJ model. Rotations are
+     damped so locomotion states blend without hard snaps. */
+  animateCJ(dt, speed, sprint) {
+    const cj = this.cj;
+    const b = cj.bones;
+    const H = cj.H;
+    const move = speed > .25;
+    const run = !!sprint && move;
+    const air = !this.onGround;
+    const crouch = !!this.crouching;
+    cj.idleT += dt;
+    const t = cj.idleT;
+    let swing = 0;
+    if (move) {
+      cj.walkPhase += dt * (sprint ? 13.5 : 8.5) * clamp(speed / 3.7, .55, 1.45);
+      swing = Math.sin(cj.walkPhase) * (run ? .95 : .55);
+    }
+    const phase = cj.walkPhase;
+    const bob = move ? Math.abs(Math.sin(phase)) * (run ? .045 : .022) : Math.sin(t * 1.6) * .008;
+
+    const setR = (name, x, y, z, rate = 13) => {
+      const bone = b[name];
+      const k = clamp(dt * rate, 0, 1);
+      bone.rotation.x = lerp(bone.rotation.x, x, k);
+      bone.rotation.y = lerp(bone.rotation.y, y, k);
+      bone.rotation.z = lerp(bone.rotation.z, z, k);
+    };
+
+    // Hips: vertical bob, subtle waddle, crouch lowering.
+    const hips = b.hips;
+    const crouchDrop = crouch ? .30 : 0;
+    hips.position.y = lerp(hips.position.y, hips.userData.rest.y - crouchDrop + (air ? .015 : bob), clamp(dt * 12, 0, 1));
+    setR('hips', 0, move ? Math.sin(phase) * .07 : 0, move ? Math.sin(phase) * .03 : Math.sin(t * .7) * .012);
+
+    // Torso lean / breathing.
+    const lean = crouch ? .20 : run ? .17 : move ? .05 : Math.sin(t * 1.6) * .018;
+    setR('spine', lean * .45, 0, 0);
+    setR('chest', lean * .55, move ? Math.sin(phase) * .05 : 0, 0);
+    setR('neck', -lean * .35, 0, 0);
+    setR('head', -lean * .25, move ? -Math.sin(phase) * .04 : Math.sin(t * .45) * .07, 0);
+
+    // Arms: shoulder Z drops the T-pose arms down, shoulder X swings them
+    // fore/aft (Euler XYZ applies the drop before the world-X swing).
+    const drop = crouch ? 1.32 : 1.24;
+    const armSwing = swing * .68;
+    const elbow = (run ? .95 : move ? .38 : .22) + (crouch ? .35 : 0);
+    if (air) {
+      setR('shoulderL', -.55, 0, -.70);
+      setR('shoulderR', -.55, 0, .70);
+      setR('upperArmL', 0, 0, 0); setR('upperArmR', 0, 0, 0);
+      setR('forearmL', 0, -.55, 0); setR('forearmR', 0, .55, 0);
+    } else {
+      setR('shoulderL', armSwing, 0, -drop);
+      setR('shoulderR', -armSwing, 0, drop);
+      setR('forearmL', 0, -elbow, 0);
+      setR('forearmR', 0, elbow, 0);
+      setR('handL', 0, -elbow * .25, 0);
+      setR('handR', 0, elbow * .25, 0);
+    }
+
+    // Legs: thigh swing, knee bend and ankle compensation.
+    if (air) {
+      setR('thighL', -.55, 0, 0); setR('thighR', .28, 0, 0);
+      setR('shinL', 1.05, 0, 0); setR('shinR', .45, 0, 0);
+      setR('footL', -.35, 0, 0); setR('footR', -.20, 0, 0);
+    } else if (crouch) {
+      setR('thighL', -.95, 0, .04); setR('thighR', -.95, 0, -.04);
+      setR('shinL', 1.55, 0, 0); setR('shinR', 1.55, 0, 0);
+      setR('footL', -.55, 0, 0); setR('footR', -.55, 0, 0);
+    } else {
+      const tL = -swing, tR = swing;
+      setR('thighL', tL, 0, .015); setR('thighR', tR, 0, -.015);
+      setR('shinL', Math.max(0, -swing) * 1.15 + (move ? .06 : .02), 0, 0);
+      setR('shinR', Math.max(0, swing) * 1.15 + (move ? .06 : .02), 0, 0);
+      setR('footL', -tL * .28, 0, 0); setR('footR', -tR * .28, 0, 0);
+    }
   }
 
   beginCinematic(cx, cy, cz, radius, speed) {

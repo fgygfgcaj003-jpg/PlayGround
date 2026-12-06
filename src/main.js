@@ -903,12 +903,12 @@ class Game {
     this.mode = 'driving';
     this.ui.setPrompt(null);
     if (!v.owned && military) {
-      this.wanted.commit(9.5, this.player.pos, true);
-      this.emergency.dispatchArmy(this.player.pos, 3);
+      this.wanted.commit(12, this.player.pos, true);
+      this.emergency.dispatchArmy(this.player.pos, 4);
       this.npcs.panic(v.pos.x, v.pos.z, 60);
       this.ui.damageFlash?.();
       this.audio?.trainHorn?.();
-      this.notify('MILITARY VEHICLE STOLEN — 5 stars, Fort Nova armour deployed', 'bad');
+      this.notify('MILITARY VEHICLE STOLEN — 6 stars, Fort Nova armour deployed', 'bad');
     } else if (!v.owned && (wasService || wasTraffic)) {
       const severity = wasService ? 2.2 : 1.2;
       this.wanted.commit(severity, this.player.pos, true);

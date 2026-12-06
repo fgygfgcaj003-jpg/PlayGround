@@ -321,7 +321,7 @@ export class Vehicle {
     const bounceTarget = this.offroad ? Math.sin(performance.now() * .019) * Math.min(.05, Math.abs(vf) * .0025) : 0;
     this.updateBodyRig(dt, rollTarget, pitchTarget, bounceTarget);
     if (this.turret) {
-      const aim = normAngle(this.game.player.cameraYaw - this.heading);
+      const aim = this.aimAngle();
       const delta = normAngle(aim - this.turret.rotation.y);
       this.turret.rotation.y = normAngle(this.turret.rotation.y + clamp(delta, -dt * 1.9, dt * 1.9));
       const canFire = (this.isPlayer || this.service === 'army') && this.engineOn && this.fuel > 0.1 && this.health > 0;
@@ -522,25 +522,38 @@ export class Vehicle {
     }
   }
 
+  aimAngle() {
+    const pv = this.game.vehicles?.playerVehicle;
+    if (!this.isPlayer && pv && pv !== this) {
+      return normAngle(Math.atan2(pv.pos.x - this.pos.x, pv.pos.z - this.pos.z) - this.heading);
+    }
+    return normAngle(this.game.player.cameraYaw - this.heading);
+  }
+
   fireTurret() {
     const t = this.turret;
-    const aim = normAngle(this.game.player.cameraYaw - this.heading);
-    const dir = new THREE.Vector2(Math.sin(aim), Math.cos(aim));
-    const len = Math.hypot(dir.x, dir.y) || 1;
-    dir.multiplyScalar(1 / len);
+    const aim = this.aimAngle();
+    const dir = new THREE.Vector3(Math.sin(aim), 0, Math.cos(aim)).normalize();
     const origin = new THREE.Vector3();
     t.getWorldPosition(origin);
+    const muzzle = origin.clone();
+    // Fire along the hull centreline rather than the tall muzzle so the
+    // shell actually connects with cars instead of sailing over their roofs.
+    origin.y = this.pos.y + 1.05;
     const ray = new THREE.Raycaster();
     ray.set(origin, dir);
     let best = null, bestDist = Infinity;
     for (const v of this.game.vehicles?.vehicles || []) {
-      if (v === this || v.dead || v.mode === 'traffic') continue;
+      if (v === this || v.dead) continue;
       const hit = ray.intersectObject(v.group, true);
-      if (hit && hit.distance < bestDist) { bestDist = hit.distance; best = v; }
+      if (hit.length && hit[0].distance < bestDist) { bestDist = hit[0].distance; best = v; }
     }
+    const range = Math.min(bestDist, 70);
+    const ex = origin.x + dir.x * range, ez = origin.z + dir.z * range;
+    this.game.effects?.tracer?.(muzzle.x, muzzle.y, muzzle.z, ex, this.pos.y + 1.05, ez);
     if (best && bestDist < 70) {
-      best.applyDamage(18, { x: best.pos.x, y: best.pos.y + .8, z: best.pos.z });
-      this.game.effects?.sparksAt?.(best.pos.x, best.pos.y + .8, best.pos.z, 8);
+      best.applyDamage(52, { x: best.pos.x, y: best.pos.y + .8, z: best.pos.z });
+      this.game.effects?.sparksAt?.(best.pos.x, best.pos.y + .8, best.pos.z, 14, 0xffd27a);
     }
     return bestDist;
   }

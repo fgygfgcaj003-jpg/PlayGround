@@ -4,7 +4,7 @@ import {
   clamp, lerp, rand, pick, chance, TAU, makeRng, SpatialHash, formatClock
 } from './utils.js';
 import { facadeTextures, roadMaterialSet, signTexture, billboardTexture, glowTexture } from './textures.js';
-import { buildSky, buildWaterfront, buildProps, buildTransit, buildAirport, buildOutskirts, buildIslands } from './cityextra.js';
+import { buildSky, buildWaterfront, buildProps, buildTransit, buildAirport, buildOutskirts, buildIslands, buildSecondIsland } from './cityextra.js';
 
 export const GRID = 9;
 export const SPACING = 96;
@@ -13,6 +13,16 @@ export const HALF_ROAD = ROAD_W / 2;
 export const NODE_POS = (i) => (i - 4) * SPACING;
 export const BLOCK_CENTER = (i) => (i - 4) * SPACING + SPACING / 2;
 export const CITY_EXTENT = (GRID - 1) / 2 * SPACING;
+
+function addBox(parent, mat, w, h, d, x, y, z, rx = 0, ry = 0, rz = 0, shadow = false) {
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  mesh.position.set(x, y, z);
+  mesh.rotation.set(rx, ry, rz);
+  mesh.castShadow = shadow;
+  mesh.receiveShadow = true;
+  parent.add(mesh);
+  return mesh;
+}
 
 const SPECIAL = {
   '3,3': 'park',
@@ -23,6 +33,8 @@ const SPECIAL = {
   '4,5': 'dealership',
   '3,2': 'apartment',
   '2,5': 'shop',
+  '4,2': 'univermag',
+  '4,3': 'church',
   '6,3': 'office',
   '1,2': 'industrial',
   '7,5': 'hotel',
@@ -64,6 +76,7 @@ export class City {
     this.airTraffic = [];
     this.islands = [];
     this.bridges = [];
+    this.landMasses = [];
     this.islandRoads = [];
     this.highwayCars = [];
     this.factorySmoke = null;
@@ -81,6 +94,7 @@ export class City {
     buildProps(this, rng);
     buildWaterfront(this, rng);
     buildIslands(this, rng);
+    buildSecondIsland(this, rng);
     buildTransit(this, rng);
     buildAirport(this, rng);
     buildOutskirts(this, rng);
@@ -207,6 +221,14 @@ export class City {
         ['#7b7165', '#20262b', '#ffc77e', 'stone'],
         ['#5d666b', '#161d23', '#cfe4ff', 'stone'],
       ]),
+      panel: this.buildPalette([
+        ['#cfc8b8', '#2b3038', '#ffd9a3', 'panel'],
+        ['#c2ccc9', '#23303a', '#ffe0b0', 'panel'],
+        ['#d8d1c3', '#2a2f36', '#ffd79b', 'panel'],
+        ['#b4bcc0', '#1f2a33', '#e8f4ff', 'panel'],
+        ['#c9b7a0', '#282e34', '#ffcf92', 'panel'],
+        ['#aeb6ad', '#222c32', '#ffe5b6', 'panel'],
+      ]),
     };
   }
 
@@ -223,9 +245,12 @@ export class City {
   }
 
   buildGround() {
-    const base = new THREE.Mesh(new THREE.PlaneGeometry(2600, 2600), new THREE.MeshStandardMaterial({ color: 0x39452f, roughness: 1 }));
+    // Continuous land base for both main islands and the surrounding
+    // outskirts. It sits below the road surface so the painted lots, sidewalks
+    // and asphalt always win, while rivers and the bay read as water above it.
+    const base = new THREE.Mesh(new THREE.PlaneGeometry(3600, 3400), new THREE.MeshStandardMaterial({ color: 0x39452f, roughness: 1 }));
     base.rotation.x = -Math.PI / 2;
-    base.position.y = -0.08;
+    base.position.set(0, -0.08, -450);
     base.receiveShadow = true;
     this.root.add(base);
     this.groundBase = base;
@@ -384,12 +409,14 @@ export class City {
     if (special === 'suburb') return 'suburb';
     if (special === 'industrial') return 'industrial';
     if (special === 'airport') return 'airport';
+    if (special === 'church') return 'park';
+    if (special === 'univermag') return 'midtown';
+    // CIS-style layout: a heavy industrial belt along the north rail line,
+    // garden/cottage edges, and prefab panel housing everywhere else.
     if (bj <= 1) return 'industrial';
-    if (bi >= 6 && bj >= 2 && bj <= 5) return 'suburb';
-    if (bj >= 6) return 'waterfront';
-    if (bi <= 2 && bj >= 3) return 'residential';
-    if (bi >= 3 && bi <= 5 && bj >= 2 && bj <= 5) return 'downtown';
-    return 'midtown';
+    if (bi >= 6 && bj >= 5) return 'suburb';
+    if (bi <= 1 && bj >= 5) return 'suburb';
+    return 'panel';
   }
 
   buildBlockContent(block, rng) {
@@ -405,7 +432,10 @@ export class City {
     if (special === 'office') { this.buildOffice(block); return; }
     if (special === 'hotel') { this.buildHotel(block); return; }
     if (special === 'industrial') { this.buildFactory(block, rng); return; }
-    if (district === 'downtown') this.buildDowntown(block, rng);
+    if (special === 'univermag') { this.buildUnivermag(block, rng); return; }
+    if (special === 'church') { this.buildChurchSquare(block, rng); return; }
+    if (district === 'panel') this.buildPanel(block, rng);
+    else if (district === 'downtown') this.buildDowntown(block, rng);
     else if (district === 'industrial') this.buildIndustrial(block, rng);
     else if (district === 'suburb') this.buildSuburb(block, rng);
     else if (district === 'waterfront') this.buildWaterfront(block, rng);
@@ -548,6 +578,194 @@ export class City {
   }
 
   buildResidential(block, rng) { this.buildMidrise(block, rng); }
+
+  /* Prefab panel housing, the dominant look of the reference city. Long
+     5-9 storey slabs frame a green courtyard with playgrounds and trees. */
+  buildPanel(block, rng) {
+    const { x, z } = block;
+    const alongX = rng() > .42;
+    const two = rng() > .35;
+    const floors = pick([5, 5, 5, 9, 9, 9, 12]);
+    const h = floors * 3.0 + 1.2;
+    const variant = Math.floor(rng() * 6);
+    const long = 44 + rng() * 10;
+    const deep = 10.5 + rng() * 2;
+    const rows = two ? [-17.5, 17.5] : [rng() > .5 ? 12 : -12];
+    for (const off of rows) {
+      const w = alongX ? long : deep;
+      const d = alongX ? deep : long;
+      const bx = x + (alongX ? 0 : off);
+      const bz = z + (alongX ? off : 0);
+      const { mesh } = this.addBuilding(bx, bz, w, d, h, 'panel', variant);
+      if (mesh) mesh.castShadow = true;
+      this.addPanelDetails(bx, bz, w, d, h, floors, alongX, rng);
+      this.addRoofDetails(bx, bz, w, d, h + .2, rng);
+    }
+    // courtyard landscaping
+    const cx = x, cz = z;
+    const garden = new THREE.Mesh(new THREE.PlaneGeometry(50, 22), new THREE.MeshStandardMaterial({ color: 0x4b633c, roughness: 1 }));
+    garden.rotation.x = -Math.PI / 2;
+    garden.position.set(cx, .16, cz + (two ? 0 : 18));
+    if (two) garden.position.z = cz;
+    this.root.add(garden);
+    for (let i = 0; i < 7; i++) {
+      const a = rng() * TAU, r = 6 + rng() * 20;
+      this.tree(cx + Math.cos(a) * r * .8, cz + (two ? Math.sin(a) * r * .45 : Math.sin(a) * r * .3 + 16), .65 + rng() * .45);
+    }
+    // playground: sandbox, slide and swing frame
+    const sand = new THREE.Mesh(new THREE.BoxGeometry(7, .3, 5), new THREE.MeshStandardMaterial({ color: 0xb49a6a, roughness: 1 }));
+    sand.position.set(cx - 13, .2, cz + (two ? -2 : 17)); this.root.add(sand);
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0x3f6f8f, roughness: .55, metalness: .5 });
+    for (const s of [-1, 1]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(.14, 2.4, .14), frameMat);
+      post.position.set(cx + 2 + s * 1.6, 1.2, cz + (two ? 3 : 20)); this.root.add(post);
+    }
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(3.4, .12, .12), frameMat);
+    bar.position.set(cx + 2, 2.4, cz + (two ? 3 : 20)); this.root.add(bar);
+    // authentic entrance canopies and shop corner
+    if (rng() > .55) {
+      const shop = new THREE.Mesh(new THREE.BoxGeometry(12, 3.4, 3), new THREE.MeshStandardMaterial({ color: 0xd8cfb9, roughness: .9 }));
+      shop.position.set(cx + (alongX ? 18 : 0), 1.7, cz + (alongX ? (rows[0] > 0 ? 22 : -22) : 22));
+      this.root.add(shop);
+      this.addSign('ПРОДУКТЫ', cx + (alongX ? 18 : 0), 3.4, cz + (alongX ? (rows[0] > 0 ? 23.6 : -23.6) : 23.6), 0, '#5a1e1e');
+    }
+  }
+
+  addPanelDetails(x, z, w, d, h, floors, alongX, rng) {
+    const balconyMat = new THREE.MeshStandardMaterial({ color: 0x7e8a8a, roughness: .82, metalness: .25 });
+    const railMat = new THREE.MeshStandardMaterial({ color: 0x40505a, roughness: .6, metalness: .5 });
+    const entries = 3;
+    for (let f = 1; f < floors; f++) {
+      const y = .9 + f * 3.0;
+      if (y > h - 1) break;
+      for (let e = 0; e < entries; e++) {
+        const t = (e - (entries - 1) / 2) / entries;
+        const off = t * (alongX ? w : d) * .7;
+        const len = (alongX ? w : d) * .18;
+        if (alongX) {
+          addBox(this.root, balconyMat, len, .12, 1.05, x + off, y, z + d / 2 + .55);
+          addBox(this.root, railMat, len, .62, .06, x + off, y + .36, z + d / 2 + 1.06);
+        } else {
+          addBox(this.root, balconyMat, 1.05, .12, len, x + d / 2 + .55, y, z + off);
+          addBox(this.root, railMat, .06, .62, len, x + d / 2 + 1.06, y + .36, z + off);
+        }
+      }
+    }
+    // panel seams and ground-floor entrances on the courtyard facade
+    for (let i = 0; i < 3; i++) {
+      const t = (i - 1) * .28;
+      if (alongX) {
+        addBox(this.root, this.darkMat, 2.0, 2.5, .18, x + t * w, 1.3, z + d / 2 + .1);
+        addBox(this.root, this.concreteMat, 3.0, .16, 1.8, x + t * w, 2.7, z + d / 2 + .8);
+      } else {
+        addBox(this.root, this.darkMat, .18, 2.5, 2.0, x + d / 2 + .1, 1.3, z + t * d);
+        addBox(this.root, this.concreteMat, 1.8, .16, 3.0, x + d / 2 + .8, 2.7, z + t * d);
+      }
+    }
+  }
+
+  /* Orthodox church, memorial and obelisk on a landscaped central square. */
+  buildChurchSquare(block, rng) {
+    const { x, z } = block;
+    const grass = new THREE.Mesh(new THREE.PlaneGeometry(66, 66), new THREE.MeshStandardMaterial({ color: 0x4f6a3d, roughness: 1 }));
+    grass.rotation.x = -Math.PI / 2; grass.position.set(x, .16, z); grass.receiveShadow = true; this.root.add(grass);
+    const pathMat = new THREE.MeshStandardMaterial({ color: 0xa89c86, roughness: 1 });
+    const path = new THREE.Mesh(new THREE.PlaneGeometry(7, 66), pathMat);
+    path.rotation.x = -Math.PI / 2; path.position.set(x + 6, .17, z); this.root.add(path);
+    const path2 = new THREE.Mesh(new THREE.PlaneGeometry(66, 6), pathMat);
+    path2.rotation.x = -Math.PI / 2; path2.position.set(x, .171, z + 6); this.root.add(path2);
+
+    const white = new THREE.MeshStandardMaterial({ color: 0xf0ece0, roughness: .85 });
+    const cream = new THREE.MeshStandardMaterial({ color: 0xe4dccb, roughness: .9 });
+    const gold = new THREE.MeshStandardMaterial({ color: 0xd9a92f, roughness: .22, metalness: .95, emissive: 0x2a1a00, emissiveIntensity: .25 });
+    const roof = new THREE.MeshStandardMaterial({ color: 0x4a5a58, roughness: .75, metalness: .2 });
+
+    const cx = x - 12, cz = z - 9;
+    addBox(this.root, cream, 22, .7, 26, cx, .35, cz, 0, 0, 0, true);
+    addBox(this.root, white, 14, 10.5, 19, cx, 5.9, cz, 0, 0, 0, true);
+    // gable roof as two sloped slabs
+    const slopeL = addBox(this.root, roof, 8.4, .5, 20.5, cx - 4.1, 12.0, cz, 0, 0, .62, true);
+    const slopeR = addBox(this.root, roof, 8.4, .5, 20.5, cx + 4.1, 12.0, cz, 0, 0, -.62, true);
+    // arched window band
+    for (const s of [-1, 1]) {
+      addBox(this.root, this.glassMat, .12, 4.4, 2.6, cx + s * 7.06, 6.2, cz + 3.6);
+      addBox(this.root, this.glassMat, .12, 4.4, 2.6, cx + s * 7.06, 6.2, cz - 3.6);
+    }
+    // drum + onion dome over the nave
+    const drum = new THREE.Mesh(new THREE.CylinderGeometry(3.3, 3.6, 3.2, 16), white);
+    drum.position.set(cx, 15.1, cz); drum.castShadow = true; this.root.add(drum);
+    this.onionDome(cx, 16.7, cz, 4.3, 6.8, gold);
+    // bell tower
+    const tx = cx + 11.5, tz = cz + 6;
+    addBox(this.root, white, 6.2, 18, 6.2, tx, 9.0, tz, 0, 0, 0, true);
+    addBox(this.root, cream, 6.8, 1.2, 6.8, tx, 18.2, tz, 0, 0, 0, true);
+    for (const s of [-1, 1]) addBox(this.root, this.glassMat, .12, 3.4, 2.2, tx + s * 3.12, 14.6, tz);
+    addBox(this.root, roof, 6.6, .5, 6.6, tx, 19.0, tz);
+    this.onionDome(tx, 19.2, tz, 2.5, 4.2, gold);
+
+    // memorial statue on a stone pedestal
+    const px = x + 20, pz = z - 18;
+    addBox(this.root, this.concreteMat, 7, 1.0, 7, px, .5, pz);
+    addBox(this.root, this.concreteMat, 5.2, 3.4, 5.2, px, 2.7, pz);
+    const bronze = new THREE.MeshStandardMaterial({ color: 0x4a4a42, roughness: .5, metalness: .6 });
+    addBox(this.root, bronze, 1.5, 2.3, 1.0, px, 5.4, pz);
+    addBox(this.root, bronze, .55, 2.0, .55, px - .45, 3.7, pz);
+    addBox(this.root, bronze, .55, 2.0, .55, px + .45, 3.7, pz);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(.45, 10, 8), bronze); head.position.set(px, 6.9, pz); this.root.add(head);
+    addBox(this.root, bronze, .4, 2.2, .4, px + 1.1, 6.0, pz, 0, 0, -.35);
+
+    // obelisk with a small gold star
+    const ox = x - 22, oz = z + 22;
+    addBox(this.root, this.concreteMat, 4.2, 1.0, 4.2, ox, .5, oz);
+    const obelisk = new THREE.Mesh(new THREE.CylinderGeometry(.25, 1.4, 18, 4), this.whiteMat);
+    obelisk.position.set(ox, 10, oz); obelisk.rotation.y = Math.PI / 4; obelisk.castShadow = true; this.root.add(obelisk);
+    const star = new THREE.Mesh(new THREE.OctahedronGeometry(.7, 0), gold); star.position.set(ox, 19.6, oz); this.root.add(star);
+
+    for (let i = 0; i < 14; i++) {
+      const a = rng() * TAU, r = 22 + rng() * 9;
+      if (Math.abs(Math.cos(a) * r) < 8 || Math.abs(Math.sin(a) * r) < 8) continue;
+      this.tree(x + Math.cos(a) * r, z + Math.sin(a) * r, .7 + rng() * .5);
+    }
+    this.addPOI('park', 'Соборная площадь', x, z, 30, { icon: 'park', landmark: true });
+  }
+
+  onionDome(x, y, z, radius, height, mat) {
+    const pts = [];
+    const n = 12;
+    for (let i = 0; i <= n; i++) {
+      const t = i / n;
+      const r = Math.sin(t * Math.PI) * radius * (1 - t * .28) + (t > .55 ? radius * .18 : 0);
+      pts.push(new THREE.Vector2(Math.max(.001, r), t * height));
+    }
+    pts.push(new THREE.Vector2(.001, height * 1.02));
+    const geo = new THREE.LatheGeometry(pts, 18);
+    const dome = new THREE.Mesh(geo, mat);
+    dome.position.set(x, y, z); dome.castShadow = true; this.root.add(dome);
+    const crossV = addBox(this.root, mat, .12, 2.2, .12, x, y + height + 1.0, z);
+    addBox(this.root, mat, 1.1, .12, .12, x, y + height + 1.45, z);
+    return dome;
+  }
+
+  /* Soviet department store with a big Cyrillic roof sign. */
+  buildUnivermag(block, rng) {
+    const { x, z } = block;
+    const body = this.addBuilding(x, z - 2, 54, 28, 12, 'panel', 2);
+    if (body.mesh) body.mesh.castShadow = true;
+    // glazed ground floor and entrance columns
+    addBox(this.root, this.glassMat, 50, 3.6, 1.0, x, 2.0, z + 12.2);
+    for (let i = -4; i <= 4; i++) {
+      addBox(this.root, this.whiteMat, .7, 4.2, 1.1, x + i * 5.6, 2.1, z + 12.9);
+    }
+    const canopy = addBox(this.root, this.concreteMat, 40, .35, 4.4, x, 4.6, z + 13.6);
+    // roof sign
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(30, 4.2), new THREE.MeshBasicMaterial({ map: signTexture('УНИВЕРМАГ', '#7a1c22', '#ffe9c4', 'ЦЕНТРАЛЬНЫЙ'), transparent: true }));
+    sign.position.set(x, 14.0, z + 12.6); this.root.add(sign);
+    // parking and trolleybus stop in front
+    const lot = new THREE.Mesh(new THREE.PlaneGeometry(58, 18), new THREE.MeshStandardMaterial({ color: 0x2f3338, roughness: .95 }));
+    lot.rotation.x = -Math.PI / 2; lot.position.set(x, .18, z + 26); this.root.add(lot);
+    for (let i = -2; i <= 2; i++) addBox(this.root, this.whiteMat, .18, .06, 4.2, x + i * 8, .22, z + 26);
+    this.addPOI('shop', 'Центральный универмаг', x, z + 12, 22, { icon: 'shop' });
+  }
 
   buildSuburb(block, rng) {
     const { x, z } = block;
@@ -1016,6 +1234,15 @@ export class City {
   }
 
   isLand(x, z) {
+    // The two big islands are split by a navigable river channel to the north.
+    // Bridges are the only dry crossing; vehicles and the player are blocked by
+    // the water everywhere else.
+    if (z <= -488 && z >= -632 && x > -1400 && x < 1400) {
+      for (const b of this.bridges || []) {
+        if (x >= b.minX && x <= b.maxX && z >= b.minZ && z <= b.maxZ) return true;
+      }
+      return false;
+    }
     if (z < 486) return true;
     for (const d of this.islands || []) {
       const dx = (x - d.x) / d.rx, dz = (z - d.z) / d.rz;
@@ -1035,6 +1262,7 @@ export class City {
     return {
       downtown: 'DOWNTOWN', midtown: 'MIDTOWN', industrial: 'INDUSTRIAL', suburb: 'PINE HILLS',
       waterfront: 'HARBORFRONT', residential: 'WEST END', park: 'AURORA PARK', airport: 'AIRFIELD',
+      panel: 'PANEL DISTRICT',
     }[d] || 'NOVA CITY';
   }
 

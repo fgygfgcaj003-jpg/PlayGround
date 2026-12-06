@@ -222,7 +222,7 @@ export function buildProps(city, rng) {
   for (let bi = 0; bi < 8; bi++) {
     for (let bj = 0; bj < 8; bj++) {
       const d = city.blocks.find(b => b.bi === bi && b.bj === bj);
-      if (!d || !['suburb', 'residential', 'waterfront', 'park'].includes(d.district)) continue;
+      if (!d || !['suburb', 'residential', 'waterfront', 'park', 'panel'].includes(d.district)) continue;
       for (let k = 0; k < 4; k++) {
         const edge = Math.floor(Math.random() * 4);
         const off = rand(-30, 30);
@@ -626,6 +626,113 @@ export function buildIslands(city, rng) {
   city.addPOI('park', 'Seaglass Lagoon', 40, 1120, 34, { icon: 'park' });
   city.addPOI('military', 'Fort Nova Military Base', 860, 900, 44, { icon: 'military' });
   city.addPOI('shop', 'Seaglass Market', 112, 1120, 15, { icon: 'shop' });
+}
+
+export function buildSecondIsland(city, rng) {
+  const root = city.root;
+  const channelZ = -560;
+  const bankN = -632, bankS = -488;
+
+  // Navigable river channel separating the two big islands.
+  const riverMat = new THREE.MeshStandardMaterial({
+    color: 0x1c5f7a, roughness: .28, metalness: .35, transparent: true, opacity: .94,
+  });
+  const river = new THREE.Mesh(new THREE.PlaneGeometry(2800, bankS - bankN), riverMat);
+  river.rotation.x = -Math.PI / 2;
+  river.position.set(0, 0.035, channelZ);
+  river.receiveShadow = true;
+  root.add(river);
+  city.northRiver = river;
+
+  // Stone embankments keep the channel readable from the bridges.
+  const quayMat = new THREE.MeshStandardMaterial({ color: 0x7d7c72, roughness: .94 });
+  for (const bz of [bankN, bankS]) {
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(2800, 2.2, 3), quayMat);
+    wall.position.set(0, .1, bz + (bz === bankN ? -1.5 : 1.5));
+    wall.receiveShadow = true;
+    root.add(wall);
+  }
+
+  const asphalt = new THREE.MeshStandardMaterial({ color: 0x2a2e33, roughness: .95 });
+  const curbMat = new THREE.MeshStandardMaterial({ color: 0x9a9a92, roughness: .9 });
+  const road = (x, z, w, d) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, .06, d), asphalt);
+    m.position.set(x, .12, z); m.receiveShadow = true; root.add(m);
+    if (d >= w) {
+      for (const s of [-1, 1]) {
+        const c = new THREE.Mesh(new THREE.BoxGeometry(w + 1.2, .16, 1.1), curbMat);
+        c.position.set(x + s * (w / 2 + .5), .16, z); root.add(c);
+      }
+    } else {
+      for (const s of [-1, 1]) {
+        const c = new THREE.Mesh(new THREE.BoxGeometry(1.1, .16, d + 1.2), curbMat);
+        c.position.set(x, .16, z + s * (d / 2 + .5)); root.add(c);
+      }
+    }
+  };
+
+  // Road spine aligned with the two bridges, plus cross streets.
+  road(-300, -910, 16, 560);
+  road(300, -910, 16, 560);
+  road(0, -760, 616, 16);
+  road(0, -1080, 616, 16);
+  road(-620, -910, 14, 380);
+  road(620, -910, 14, 380);
+
+  // Crossings between the city island and the northern island.
+  addRoadBridge(city, -300, bankS + 18, -300, bankN - 18, 18);
+  addRoadBridge(city, 300, bankS + 18, 300, bankN - 18, 18);
+  addRoadBridge(city, 0, bankS + 18, 0, bankN - 18, 9, true);
+
+  // --- prefab panel housing -----------------------------------------
+  const panels = [
+    [-470, -700, 46, 12, 9], [-170, -700, 44, 11, 5], [130, -700, 46, 12, 9], [470, -700, 44, 11, 5],
+    [-470, -1010, 44, 11, 9], [-160, -1010, 46, 12, 12], [170, -1010, 44, 11, 5], [470, -1010, 46, 12, 9],
+    [-440, -1210, 40, 11, 5], [0, -1230, 44, 12, 9], [440, -1210, 40, 11, 5],
+  ];
+  for (const [x, z, w, d, floors] of panels) {
+    const h = floors * 3 + 1.2;
+    city.addBuilding(x, z, w, d, h, 'panel', Math.floor(rng() * 6));
+    city.addRoofDetails(x, z, w, d, h + .2, rng);
+    for (let i = 0; i < 4; i++) city.tree(x + (rng() - .5) * 42, z + (rng() - .5) * 30, .6 + rng() * .5);
+  }
+
+  // --- landmarks -----------------------------------------------------
+  city.buildChurchSquare({ x: -720, z: -1120 }, rng);
+  city.buildUnivermag({ x: 0, z: -880 }, rng);
+
+  // --- industry and river port --------------------------------------
+  const factoryPalette = Math.floor(rng() * 3);
+  for (const [x, z, w, d, h] of [[690, -760, 46, 30, 16], [760, -1000, 52, 34, 20], [-760, -760, 44, 28, 15]]) {
+    city.addBuilding(x, z, w, d, h, 'industrial', factoryPalette, { roofMat: city.roofMatDark });
+    city.addRoofDetails(x, z, w, d, h + .2, rng, 'normal');
+    const stackH = 26 + rng() * 16;
+    const stack = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 2.1, stackH, 10), new THREE.MeshStandardMaterial({ color: 0x9a948a, roughness: .9 }));
+    stack.position.set(x + w * .3, stackH / 2, z - d * .3);
+    stack.castShadow = true;
+    root.add(stack);
+  }
+  // riverside cranes on the north bank
+  const craneMat = new THREE.MeshStandardMaterial({ color: 0xc7a13a, roughness: .6, metalness: .4 });
+  for (let i = 0; i < 4; i++) {
+    const x = -180 + i * 55, z = bankN - 14;
+    const mast = new THREE.Mesh(new THREE.BoxGeometry(.7, 18, .7), craneMat);
+    mast.position.set(x, 9, z); root.add(mast);
+    const jib = new THREE.Mesh(new THREE.BoxGeometry(.5, .5, 16), craneMat);
+    jib.position.set(x, 18, z - 7); root.add(jib);
+  }
+  city.addPOI('marina', 'Северный речной порт', 0, bankN - 34, 34, { icon: 'marina' });
+
+  // --- nature --------------------------------------------------------
+  for (let i = 0; i < 150; i++) {
+    const x = -1150 + rng() * 2300;
+    const z = -1370 + rng() * 760;
+    if (Math.abs(z - -760) < 12 || Math.abs(z - -1080) < 12) continue;
+    if (Math.abs(x - -300) < 10 || Math.abs(x - 300) < 10 || Math.abs(x - -620) < 10 || Math.abs(x - 620) < 10) continue;
+    city.tree(x, z, .8 + rng() * 1.1);
+  }
+  city.addPOI('park', 'Северный лесопарк', -980, -980, 40, { icon: 'park' });
+  city.addPOI('train', 'Северный вокзал', 0, bankS - 40, 16, { icon: 'transit' });
 }
 
 function addMilitaryBase(city, rng) {
@@ -2323,6 +2430,7 @@ export function buildOutskirts(city, rng) {
     const r = 470 + rng() * 220;
     let x = Math.cos(a) * r, z = Math.sin(a) * r;
     if (z > 400 || (x > 430 && z > -300 && z < 200)) continue;
+    if (city.isWater?.(x, z)) continue;
     city.tree(x, z, 1.2 + rng() * 1.4);
   }
   // low hills — keep them off the bay and the island chain
@@ -2350,6 +2458,7 @@ export function buildOutskirts(city, rng) {
     const x = Math.cos(a) * r, z = Math.sin(a) * r;
     if (z > 400) continue;
     if (x > 440 && x < 800 && z > -250 && z < 200) continue;
+    if (city.isWater?.(x, z)) continue;
     const s = .8 + rng() * 1.2;
     tmp.position.set(x, 3 * s, z); tmp.scale.setScalar(s); tmp.rotation.set(0, rng() * TAU, 0); tmp.updateMatrix(); trunks.setMatrixAt(idx, tmp.matrix);
     tmp.position.set(x, 7 * s, z); tmp.scale.set(s, s * (1 + rng() * .5), s); tmp.updateMatrix(); leaves.setMatrixAt(idx, tmp.matrix);

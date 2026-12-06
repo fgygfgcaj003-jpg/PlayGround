@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { rand, pick, TAU } from './utils.js';
+import { rand, pick, TAU, lerp } from './utils.js';
 
 class ParticlePool {
   constructor(scene, capacity, additive) {
@@ -116,6 +116,18 @@ export class Effects {
         vx: rand(-4, 4), vy: rand(1, 5), vz: rand(-4, 4), gravity: 9, drag: .98,
       });
     }
+  }
+  tracer(x0, y0, z0, x1, y1, z1, color = 0xffe08a) {
+    const n = 16;
+    for (let i = 0; i < n; i++) {
+      const t = i / (n - 1);
+      this.sparks.spawn(lerp(x0, x1, t), lerp(y0, y1, t), lerp(z0, z1, t), {
+        color: i > n * .7 ? 0xfff6cf : color,
+        size: rand(.6, 1.5) * (1 - t * .35),
+        life: .10 + t * .12, grow: -.5, vx: 0, vy: 0, vz: 0, gravity: 0, drag: 1,
+      });
+    }
+    this.fireAt(x0, y0, z0, .3);
   }
   fireAt(x, y, z, scale = 1) {
     this.fire.spawn(x + rand(-1, 1) * scale, y + rand(0, 1.5) * scale, z + rand(-1, 1) * scale, {

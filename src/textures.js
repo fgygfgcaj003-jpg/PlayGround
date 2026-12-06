@@ -105,6 +105,25 @@ export function facadeTextures(baseHex, winHex, litHex, seed, style = 'glass') {
       ctx.fillStyle = 'rgba(0,0,0,.23)';
       ctx.fillRect(0, fy * 64 + 59, w, 5);
     }
+    if (style === 'panel') {
+      // Soviet prefab panel joints: strong horizontal seams and narrow
+      // vertical joints between the window bays.
+      for (let y = 0; y <= h; y += 64) {
+        ctx.fillStyle = 'rgba(0,0,0,.18)';
+        ctx.fillRect(0, y, w, 3);
+        ctx.fillStyle = 'rgba(255,255,255,.10)';
+        ctx.fillRect(0, y + 3, w, 1);
+      }
+      for (let x = 0; x <= w; x += 32) {
+        ctx.fillStyle = 'rgba(0,0,0,.09)';
+        ctx.fillRect(x, 0, 1, h);
+      }
+      // pale plaster variation between panels
+      for (let i = 0; i < 26; i++) {
+        ctx.fillStyle = `rgba(255,255,255,${0.02 + rng() * 0.035})`;
+        ctx.fillRect(rng() * w, rng() * h, 24 + rng() * 38, 20 + rng() * 30);
+      }
+    }
   });
   const emissive = canvasTexture(256, 256, (ctx, w, h) => {
     ctx.fillStyle = '#000';

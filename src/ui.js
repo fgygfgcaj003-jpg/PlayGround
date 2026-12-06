@@ -52,6 +52,7 @@ const TEXT = {
 const DISTRICT_COLORS = {
   downtown: '#26333f', midtown: '#34373a', industrial: '#3a3b36', suburb: '#2f3c2f',
   waterfront: '#2f4048', residential: '#333a3a', park: '#243d29', airport: '#39382f',
+  panel: '#353b3d',
 };
 
 export class UI {
@@ -76,7 +77,7 @@ export class UI {
     this.overlay = null;
     this.mapCache = null;
     this.mapOpen = false;
-    this.wantedStars = ['☆☆☆☆☆', '★☆☆☆☆', '★★☆☆☆', '★★★☆☆', '★★★★☆', '★★★★★'];
+    this.wantedStars = ['☆☆☆☆☆☆', '★☆☆☆☆☆', '★★☆☆☆☆', '★★★☆☆☆', '★★★★☆☆', '★★★★★☆', '★★★★★★'];
     this.transit = null;
     this.gps = null;
     this.binding();

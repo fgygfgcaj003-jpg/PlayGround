@@ -28,7 +28,7 @@ export class WantedSystem {
       this.game.notify(`WANTED LEVEL ${level} — ${this.levelDesc(level)}`, 'bad');
       this.game.audio?.beep(220, .12, 'square', .06);
       if (level >= 1) this.game.emergency.dispatchPolice(pos, Math.min(4, level), level);
-      if (level >= 5) this.game.emergency.dispatchArmy(pos, 3);
+      if (level >= 5) this.game.emergency.dispatchArmy(pos, Math.min(6, level));
     } else {
       this.level = level;
     }
@@ -37,6 +37,7 @@ export class WantedSystem {
   }
 
   levelFor(heat) {
+    if (heat >= 11) return 6;
     if (heat >= 8.5) return 5;
     if (heat >= 6) return 4;
     if (heat >= 4) return 3;
@@ -46,7 +47,7 @@ export class WantedSystem {
   }
 
   levelDesc(l) {
-    return ['', 'Patrol attention', 'Units responding', 'Search perimeter', 'Tactical response', 'Citywide alert'][l] || '';
+    return ['', 'Patrol attention', 'Units responding', 'Search perimeter', 'Tactical response', 'Citywide alert', 'Military lockdown'][l] || '';
   }
 
   reportPosition(pos) {
@@ -75,7 +76,7 @@ export class WantedSystem {
     if (this.level > 0 && this.searchTimer <= 0) {
       this.searchTimer = 12;
       this.game.emergency.dispatchPolice(this.lastKnown, this.level >= 3 ? 2 : 1, this.level);
-      if (this.level >= 5) this.game.emergency.dispatchArmy(this.lastKnown, 3);
+      if (this.level >= 5) this.game.emergency.dispatchArmy(this.lastKnown, this.level >= 6 ? 4 : 3);
     }
   }
 
