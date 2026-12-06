@@ -54,6 +54,11 @@ export class Vehicle {
     this.handbrake = false;
     this.health = 100;
     this.fuel = this.cfg.fuel;
+    this.dead = false;
+    this.burning = false;
+    this.exploded = false;
+    this.explodeTimer = 0;
+    this.wreckAge = 0;
     this.engineOn = true;
     this.lightsOn = false;
     this.indicator = 0;
@@ -102,10 +107,11 @@ export class Vehicle {
     const r = new THREE.Mesh(geo, redM); r.position.set(-.3, y, this.type === 'sedan' ? 0 : 0);
     const b = new THREE.Mesh(geo, blueM); b.position.set(.3, y, 0);
     g.add(r, b);
-    const l = new THREE.PointLight(0xff3333, 0, 18, 2); l.position.set(0, y, 0);
-    g.add(l);
+    // No real PointLight per service vehicle: hundreds of moving lights would
+    // force shader recompiles and murder the frame rate. Flashing emissive
+    // bars read just as well and cost nothing.
     this.group.add(g);
-    this.serviceLights = { redM, blueM, light: l, group: g };
+    this.serviceLights = { redM, blueM, light: null, group: g };
   }
 
   initTraffic(route = null) {
@@ -239,8 +245,6 @@ export class Vehicle {
       const on = Math.floor(elapsed * 5) % 2 === 0;
       this.serviceLights.redM.color.setHex(on ? 0xff2020 : 0x300808);
       this.serviceLights.blueM.color.setHex(on ? 0x0a0a30 : 0x2a5bff);
-      this.serviceLights.light.color.setHex(on ? 0xff2020 : 0x2a5bff);
-      this.serviceLights.light.intensity = on ? 2.6 : 2.2;
     }
   }
 
@@ -477,6 +481,44 @@ export class Vehicle {
     }
   }
 
+  updateWreck(dt, elapsed) {
+    this.wreckAge += dt;
+    // Slide out of the impact with the knock impulse, then coast.
+    if (this.knockTimer > 0) {
+      this.knockTimer -= dt;
+      this.pos.x += this.knock.x * dt;
+      this.pos.z += this.knock.y * dt;
+      this.knock.multiplyScalar(Math.exp(-dt * 3.2));
+    }
+    this.speed *= Math.exp(-dt * 2.6);
+    if (Math.abs(this.speed) > .05) {
+      const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
+      this.pos.x += fx * this.speed * dt;
+      this.pos.z += fz * this.speed * dt;
+    }
+    this.group.rotation.y = this.heading;
+    this.animateWheels(dt);
+    this.updateBodyRig(dt, 0, .05, -.03);
+    setLightState(this.headMats, this.brakeMats, this.turnMats, { lightsOn: false, braking: true });
+    // Burning fuse: fire and smoke build up, then the tank goes up once.
+    if (this.explodeTimer > 0) {
+      this.explodeTimer -= dt;
+      if (Math.random() < dt * 10) this.game.effects.fireAt(this.pos.x, this.pos.y + .7, this.pos.z, .75);
+      this.game.effects.spawnSmoke(this.pos.x, this.pos.y + 1, this.pos.z, 1, 0x2a2a2a, 2.4);
+      if (this.explodeTimer <= 0 && !this.exploded) {
+        this.exploded = true;
+        this.burning = false;
+        this.speed = 0;
+        this.game.effects?.explosion?.(this.pos.x, this.pos.y + .8, this.pos.z);
+        this.game.camShake = Math.max(this.game.camShake || 0, .55);
+        this.game.audio?.crash?.(9);
+      }
+    } else if (this.wreckAge < 14 && Math.random() < dt * 2) {
+      this.game.effects.smokeAtVehicle(this, dt);
+    }
+    this.speedKmh = 0;
+  }
+
   updateBodyRig(dt, rollTarget, pitchTarget, bounceTarget = 0) {
     if (!this.bodyRig) return;
     const k = clamp(dt * 7, 0, 1);
@@ -517,8 +559,6 @@ export class Vehicle {
       const on = Math.floor(elapsed * 6) % 2 === 0;
       this.serviceLights.redM.color.setHex(on ? 0xff2020 : 0x280606);
       this.serviceLights.blueM.color.setHex(on ? 0x1b3fff : 0x080820);
-      this.serviceLights.light.color.setHex(on ? 0xff2020 : 0x2a5bff);
-      this.serviceLights.light.intensity = 3;
     }
   }
 
@@ -558,7 +598,7 @@ export class Vehicle {
     return bestDist;
   }
 
-  applyDamage(amount, hitPos = null) {
+  applyDamage(amount, hitPos = null, opts = {}) {
     this.health = clamp(this.health - amount, 0, 100);
     this.damageFlash = 1;
     if (hitPos) {
@@ -567,12 +607,27 @@ export class Vehicle {
         this.deform(amount, hitPos);
         this.game.effects.debris(hitPos.x, hitPos.y, hitPos.z, Math.min(12, amount / 2));
       }
-      if (amount > 22) this.game.effects.explosion(hitPos.x, hitPos.y, hitPos.z);
+      if (amount > 22 && !opts.noBlast) this.game.effects.explosion(hitPos.x, hitPos.y, hitPos.z);
     }
     if (this.health <= 0 && !this.dead) {
       this.dead = true;
       this.engineOn = false;
-      this.game.effects?.explosion?.(this.pos.x, this.pos.y + .8, this.pos.z, 0.9);
+      const playerCar = this.isPlayer || this.game.vehicles?.playerVehicle === this;
+      // Collision damage asks for a fuse so the wreck can bounce away before
+      // it goes up. Direct hits (gunfire, walls, trains) detonate at once.
+      const delayed = !playerCar && opts.noBlast;
+      if (delayed) {
+        this.burning = true;
+        this.exploded = false;
+        this.explodeTimer = rand(.55, 1.25);
+        this.game.effects?.sparksAt?.(this.pos.x, this.pos.y + .8, this.pos.z, 18, 0xff8a3a);
+        this.game.effects?.fireAt?.(this.pos.x, this.pos.y + .8, this.pos.z, 1.1);
+      } else {
+        this.burning = false;
+        this.exploded = true;
+        const alreadyBlasted = !!hitPos && amount > 22 && !opts.noBlast;
+        if (!alreadyBlasted) this.game.effects?.explosion?.(this.pos.x, this.pos.y + .8, this.pos.z);
+      }
       this.game.notify?.('Vehicle destroyed — catastrophic failure', 'bad');
     }
     if (this.serviceLights) this.serviceLights.group.visible = this.health > 30;
@@ -606,6 +661,8 @@ export class Vehicle {
 
   repair() {
     this.health = 100; this.fuel = this.cfg.fuel; this.engineOn = true; this.dead = false; this.visible = true;
+    this.burning = false; this.exploded = false; this.explodeTimer = 0; this.wreckAge = 0;
+    this.knock.set(0, 0); this.knockTimer = 0;
     this.group.visible = true;
   }
 
@@ -619,6 +676,14 @@ export class VehicleManager {
     this.game = game;
     this.vehicles = [];
     this.playerVehicle = null;
+    // A single shared headlight for the car the player is driving. One stable
+    // light keeps night driving readable without triggering shader rebuilds.
+    this.playerLight = new THREE.SpotLight(0xfff3c7, 0, 46, Math.PI * .24, .62, 1.15);
+    this.playerLight.castShadow = false;
+    this.playerLight.visible = true;
+    this.playerLightTarget = new THREE.Object3D();
+    this.playerLight.target = this.playerLightTarget;
+    game.scene.add(this.playerLight, this.playerLightTarget);
     this.trafficLimit = 165;
     this.spawnedTraffic = false;
     this.pendingTraffic = [];
@@ -787,8 +852,11 @@ export class VehicleManager {
     if (player) {
       player.velocity && player.updatePlayer(dt, this.game.controls.vehicle, weather, elapsed, night);
     }
+    this.updatePlayerLight(player, night, weather);
     for (const v of this.vehicles) {
       if (v === player) continue;
+      // A fatally damaged car first bounces/skids away, then detonates.
+      if (v.dead) { v.updateWreck(dt, elapsed); continue; }
       if (v.mode === 'traffic') v.updateTraffic(dt, elapsed, night, weather);
       else {
         // keep service lights / smoke alive on parked damaged cars
@@ -797,16 +865,25 @@ export class VehicleManager {
           const on = Math.floor(elapsed * 5) % 2 === 0;
           v.serviceLights.redM.color.setHex(on ? 0xff2020 : 0x280606);
           v.serviceLights.blueM.color.setHex(on ? 0x0b0b30 : 0x2a5bff);
-          v.serviceLights.light.intensity = on ? 2.4 : 1.8;
         }
       }
     }
     if (player) this.handleTrafficCollisions(player);
   }
 
+  updatePlayerLight(player, night, weather) {
+    if (!player) { this.playerLight.intensity = 0; return; }
+    const on = (night > .5 || (weather && weather !== 'clear')) && player.engineOn && player.health > 6;
+    const fx = Math.sin(player.heading), fz = Math.cos(player.heading);
+    const front = (player.cfg.len || 4) * .42;
+    this.playerLight.position.set(player.pos.x + fx * front, player.pos.y + 1.15, player.pos.z + fz * front);
+    this.playerLightTarget.position.set(player.pos.x + fx * 24, .35, player.pos.z + fz * 24);
+    this.playerLight.intensity = on ? 34 : 0;
+  }
+
   handleTrafficCollisions(player) {
     for (const v of this.vehicles) {
-      if (v === player || v.mode !== 'traffic') continue;
+      if (v === player || v.mode !== 'traffic' || v.dead) continue;
       if (v.isAir || v.isBoat) continue;
       const dx = v.pos.x - player.pos.x, dz = v.pos.z - player.pos.z;
       const d = Math.hypot(dx, dz);
@@ -818,25 +895,35 @@ export class VehicleManager {
         const vMass = v.cfg.mass || 1500;
         const playerPush = vMass / (pMass + vMass);
         const otherPush = pMass / (pMass + vMass);
-        v.knock.set(nx * (3 + speed * .5) * otherPush, nz * (3 + speed * .5) * otherPush);
-        v.knockTimer = 1.1;
-        v.pos.x += nx * (minD - d) * otherPush;
-        v.pos.z += nz * (minD - d) * otherPush;
-        player.pos.x -= nx * (minD - d) * playerPush * .8;
-        player.pos.z -= nz * (minD - d) * playerPush * .8;
-        if (speed > 3.5) {
-          player.velocity.multiplyScalar(clamp(1 - otherPush * .3, .55, .96));
-          this.game.effects.sparksAt(v.pos.x, v.pos.y + .8, v.pos.z, 10 + Math.min(16, speed | 0));
-          const transfer = clamp(speed * .9, 0, 48) * (pMass / vMass) * (player.cfg.isTank ? 2.2 : 1);
-          v.health = clamp(v.health - transfer, 0, 100);
-          v.heading += (Math.random() - .5) * clamp(speed * .012, 0, .35);
+        // Soft body separation: neither car is launched across the map.
+        const overlap = minD - d;
+        v.pos.x += nx * overlap * otherPush;
+        v.pos.z += nz * overlap * otherPush;
+        player.pos.x -= nx * overlap * playerPush * .55;
+        player.pos.z -= nz * overlap * playerPush * .55;
+        if (speed > 2.5) {
+          // Momentum transfer capped to a believable bounce. A heavy tank
+          // shifts a light car a couple of metres; two sedans nudge each
+          // other. The car never turns into a projectile.
+          const ratio = pMass / (pMass + vMass);
+          const bounce = Math.min(6.5, speed * .24 * (ratio / .45));
+          const side = (nx * Math.cos(player.heading) - nz * Math.sin(player.heading)) >= 0 ? 1 : -1;
+          const tx = Math.cos(player.heading), tz = -Math.sin(player.heading);
+          v.knock.set((nx * .72 + tx * side * .45) * bounce, (nz * .72 + tz * side * .45) * bounce);
+          v.knockTimer = .8;
+          v.heading = normAngle(v.heading + side * clamp(speed * .006, 0, .16));
           v.group.rotation.y = v.heading;
+          v.speed *= .35;
+          player.velocity.multiplyScalar(clamp(1 - otherPush * .16, .82, .99));
+          this.game.effects.sparksAt(v.pos.x, v.pos.y + .8, v.pos.z, 10 + Math.min(16, speed | 0));
+          const transfer = clamp(speed * 1.35 * (pMass / vMass) * (player.cfg.isTank ? 1.45 : 1), 0, 100);
+          v.applyDamage(transfer, { x: v.pos.x, y: v.pos.y + .8, z: v.pos.z }, { noBlast: true });
           if (!player.cfg.isTank) {
-            const selfDamage = clamp((speed - 3.5) * .7 * playerPush, 0, 14);
+            const selfDamage = clamp((speed - 2.5) * .6 * playerPush, 0, 12);
             if (selfDamage > 1) player.applyDamage(selfDamage, { x: player.pos.x, y: player.pos.y + .7, z: player.pos.z });
           }
           this.game.audio?.crash(speed);
-          this.game.camShake = Math.max(this.game.camShake, Math.min(.9, speed / 30 + playerPush * .2));
+          this.game.camShake = Math.max(this.game.camShake, Math.min(.9, speed / 32 + playerPush * .16));
           this.game.onTrafficCollision?.(player, v);
         }
       }

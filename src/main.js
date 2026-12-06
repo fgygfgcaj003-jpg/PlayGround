@@ -67,6 +67,7 @@ class Game {
     this.gps = null;
     this.bustedCooldown = 0;
     this.crimeCooldown = 0;
+    this.pedHitCooldown = 0;
     this.metroPass = 0;
     this.lastVehicle = null;
     this.interaction = null;
@@ -450,6 +451,7 @@ class Game {
     this.elapsed += dt;
     if (this.bustedCooldown > 0) this.bustedCooldown -= dt;
     if (this.crimeCooldown > 0) this.crimeCooldown -= dt;
+    if (this.pedHitCooldown > 0) this.pedHitCooldown -= dt;
 
     this.readInput(dt);
     this.applyTouchLook(dt);
@@ -991,6 +993,10 @@ class Game {
   }
 
   handlePedHit(ped, pv) {
+    // Plowing through a crowd used to fire a separate dispatch (and light
+    // rebuild) for every body. Throttle it to one report per impact burst.
+    if (this.pedHitCooldown > 0) return;
+    this.pedHitCooldown = 1.1;
     this.wanted.commit(4.5, pv.pos, true);
     this.emergency.dispatchMedical(new THREE.Vector3(ped.x, 0.2, ped.z));
     this.npcs.panic(ped.x, ped.z, 34);

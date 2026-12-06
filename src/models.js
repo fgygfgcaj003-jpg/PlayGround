@@ -218,15 +218,10 @@ function addHeadlightRig(parent, x, y, z, w = .34, h = .13, opts = {}) {
   beam.visible = false;
   parent.add(beam);
 
-  const light = new THREE.SpotLight(0xfff3c7, 0, beamLength * 1.8, Math.PI * .22, .55, 1.4);
-  light.position.set(x, y, z + .06);
-  light.target.position.set(x, y - .18, z + beamLength);
-  light.visible = false;
-  parent.add(light);
-  parent.add(light.target);
-
+  // The cone above is the visible headlight. We deliberately do not attach a
+  // real SpotLight to every car: with ~170 cars that means 340 dynamic lights,
+  // which stalls shader compilation and drops the frame rate to single digits.
   lens.userData.beam = beam;
-  lens.userData.spot = light;
   return lens;
 }
 

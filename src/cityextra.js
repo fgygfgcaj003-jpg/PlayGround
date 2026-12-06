@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { clamp, rand, pick, chance, TAU, makeRng } from './utils.js';
+import { clamp, rand, pick, chance, TAU, makeRng, nearRail } from './utils.js';
 import { glowTexture as glowTex, smokeTexture as smokeTex, starTexture as starTex, billboardTexture, signTexture } from './textures.js';
 import { NODE_POS, SPACING, HALF_ROAD, CITY_EXTENT, GRID } from './city.js';
 import { buildVehicleModel } from './models.js';
@@ -365,6 +365,7 @@ export function buildWaterfront(city, rng) {
 /* ------------------------------------------------------------------ */
 
 function addPalm(root, x, z, s = 1, rng = Math.random) {
+  if (nearRail(x, z, 4)) return;
   const g = new THREE.Group();
   const trunk = new THREE.Mesh(new THREE.CylinderGeometry(.16 * s, .3 * s, 6.2 * s, 7), new THREE.MeshStandardMaterial({ color: 0x7a6247, roughness: 1 }));
   trunk.position.y = 3.1 * s; trunk.rotation.z = (rng() - .5) * .08; g.add(trunk);
@@ -380,6 +381,7 @@ function addPalm(root, x, z, s = 1, rng = Math.random) {
 }
 
 function addCottage(city, x, z, rot, color) {
+  if (nearRail(x, z, 4)) return;
   const root = city.root;
   const g = new THREE.Group();
   g.position.set(x, .12, z); g.rotation.y = rot;
@@ -554,8 +556,8 @@ export function buildIslands(city, rng) {
   ];
   for (let i = 0; i < houses.length; i++) {
     const hz = houses[i][1];
-    const nearRail = [-320, -325.2, -331.6].some(tz => Math.abs(hz - tz) < 30);
-    if (nearRail) continue; // railway corridor stays clear of houses
+    const onMainTrack = [-320, -325.2, -331.6].some(tz => Math.abs(hz - tz) < 30);
+    if (onMainTrack) continue; // railway corridor stays clear of houses
     addCottage(city, houses[i][0], houses[i][1], houses[i][2], houseColors[i % houseColors.length]);
   }
   for (let i = 0; i < 64; i++) {
@@ -2431,6 +2433,7 @@ export function buildOutskirts(city, rng) {
     let x = Math.cos(a) * r, z = Math.sin(a) * r;
     if (z > 400 || (x > 430 && z > -300 && z < 200)) continue;
     if (city.isWater?.(x, z)) continue;
+    if (nearRail(x, z, 5)) continue;
     city.tree(x, z, 1.2 + rng() * 1.4);
   }
   // low hills — keep them off the bay and the island chain
@@ -2440,7 +2443,10 @@ export function buildOutskirts(city, rng) {
     const hx = Math.cos(a) * r, hz = Math.sin(a) * r;
     if (hz > 420) continue;
     if (city.isWater?.(hx, hz)) continue;
-    const h = new THREE.Mesh(new THREE.ConeGeometry(70 + rng() * 90, 40 + rng() * 70, 7), hillMat);
+    const rad = 70 + rng() * 90;
+    // Hills are tens of metres wide: keep their whole footprint off the rails.
+    if (nearRail(hx, hz, rad)) continue;
+    const h = new THREE.Mesh(new THREE.ConeGeometry(rad, 40 + rng() * 70, 7), hillMat);
     h.position.set(hx, 10, hz); root.add(h);
   }
   // forest cleanup uses trees built earlier finalize? We already finalized props, so add direct instanced forest here
@@ -2459,6 +2465,7 @@ export function buildOutskirts(city, rng) {
     if (z > 400) continue;
     if (x > 440 && x < 800 && z > -250 && z < 200) continue;
     if (city.isWater?.(x, z)) continue;
+    if (nearRail(x, z, 5)) continue;
     const s = .8 + rng() * 1.2;
     tmp.position.set(x, 3 * s, z); tmp.scale.setScalar(s); tmp.rotation.set(0, rng() * TAU, 0); tmp.updateMatrix(); trunks.setMatrixAt(idx, tmp.matrix);
     tmp.position.set(x, 7 * s, z); tmp.scale.set(s, s * (1 + rng() * .5), s); tmp.updateMatrix(); leaves.setMatrixAt(idx, tmp.matrix);

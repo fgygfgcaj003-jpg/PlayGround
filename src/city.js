@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
-  clamp, lerp, rand, pick, chance, TAU, makeRng, SpatialHash, formatClock
+  clamp, lerp, rand, pick, chance, TAU, makeRng, SpatialHash, formatClock,
+  nearRail, rectHitsRail
 } from './utils.js';
 import { facadeTextures, roadMaterialSet, signTexture, billboardTexture, glowTexture } from './textures.js';
 import { buildSky, buildWaterfront, buildProps, buildTransit, buildAirport, buildOutskirts, buildIslands, buildSecondIsland } from './cityextra.js';
@@ -468,10 +469,10 @@ export class City {
     const roof = opts.roofMat || this.roofMat;
     const geo = this.facadeGeometry(w, h, d);
     const mesh = new THREE.Mesh(geo, [mat, mat, roof, roof, mat, mat]);
-    // Railway corridor stays clear of buildings.
-    const railTracks = [-320, -325.2, -331.6];
-    if (railTracks.some(tz => Math.abs(z - tz) < d / 2 + 2.6)) {
-      return { mesh, collider: { minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2, height: h, type: 'building', mesh } };
+    // Railway corridors stay completely clear of buildings, including the
+    // rail bridges and the island/military branches.
+    if (rectHitsRail(x, z, w / 2, d / 2, 2.6)) {
+      return { mesh: null, collider: null, skipped: true };
     }
     mesh.position.set(x, h / 2 + 0.15 + (opts.base || 0), z);
     mesh.castShadow = h > 14;
@@ -486,6 +487,9 @@ export class City {
   }
 
   addRoofDetails(x, z, w, d, topY, rng, kind = 'normal') {
+    // A building on the rail corridor was skipped, so its roof clutter must
+    // be skipped too instead of floating in mid-air.
+    if (rectHitsRail(x, z, w / 2, d / 2, 1.5)) return null;
     const g = new THREE.Group();
     g.position.set(x, topY, z);
     const boxCount = 1 + Math.floor(rng() * 3);
@@ -522,6 +526,7 @@ export class City {
     const bx = x + offX, bz = z + offZ;
     const variant = Math.floor(rng() * 4);
     const { mesh } = this.addBuilding(bx, bz, w, d, h, 'downtown', variant, { roofMat: this.roofMatDark });
+    if (!mesh) return; // footprint cleared for the railway corridor
     // podium
     const podH = 7 + rng() * 9;
     if (rng() > 0.35) {
@@ -564,6 +569,7 @@ export class City {
   }
 
   addBalconies(x, z, w, d, h, rng) {
+    if (rectHitsRail(x, z, w / 2, d / 2, 1.5)) return;
     const mat = new THREE.MeshStandardMaterial({ color: 0x5b5b58, roughness: .9 });
     const count = Math.floor((h - 4) / 4);
     const geo = new THREE.BoxGeometry(w * .55, .18, .9);
@@ -632,6 +638,7 @@ export class City {
   }
 
   addPanelDetails(x, z, w, d, h, floors, alongX, rng) {
+    if (rectHitsRail(x, z, w / 2, d / 2, 1.5)) return;
     const balconyMat = new THREE.MeshStandardMaterial({ color: 0x7e8a8a, roughness: .82, metalness: .25 });
     const railMat = new THREE.MeshStandardMaterial({ color: 0x40505a, roughness: .6, metalness: .5 });
     const entries = 3;
@@ -774,7 +781,8 @@ export class City {
       const w = 12 + rng() * 4, d = 10 + rng() * 4;
       const h = 3.6 + rng() * 2.4;
       const pal = Math.floor(rng() * 4);
-      this.addBuilding(hx, hz, w, d, h, 'suburb', pal);
+      const built = this.addBuilding(hx, hz, w, d, h, 'suburb', pal);
+      if (!built.mesh) continue; // railway corridor stays clear
       // roof
       const roof = new THREE.Mesh(new THREE.ConeGeometry(1, 1, 4), new THREE.MeshStandardMaterial({ color: [0x5b4237, 0x4a4a4a, 0x6b3d36, 0x454b48][pal], roughness: .92 }));
       roof.rotation.y = Math.PI / 4;
@@ -805,7 +813,10 @@ export class City {
     const { x, z } = block;
     const w = 44 + rng() * 12, d = 30 + rng() * 16, h = 8 + rng() * 6;
     const bx = x + (rng() - .5) * 8, bz = z + (rng() - .5) * 8;
-    this.addBuilding(bx, bz, w, d, h, 'industrial', Math.floor(rng() * 3), { roofMat: this.roofMatDark });
+    const built = this.addBuilding(bx, bz, w, d, h, 'industrial', Math.floor(rng() * 3), { roofMat: this.roofMatDark });
+    // The northern industrial belt borders the main line: leave the whole
+    // factory plot empty rather than scattering dock/container props on it.
+    if (!built.mesh) return;
     this.addRoofDetails(bx, bz, w, d, h + .2, rng);
     // loading dock
     const dock = new THREE.Mesh(new THREE.BoxGeometry(w * .7, 1.4, 3.2), this.concreteMat);
@@ -864,6 +875,8 @@ export class City {
   }
 
   tree(x, z, scale = 1) {
+    // Keep the complete railway route free of trees.
+    if (nearRail(x, z, 4)) return;
     if (!this._treeGeo) {
       this._treeGeo = {
         trunk: new THREE.CylinderGeometry(.22, .32, 3.2, 6),
@@ -1074,14 +1087,18 @@ export class City {
   }
 
   buildParkingSpots(rng) {
+    const addSpot = (x, z, heading) => {
+      if (nearRail(x, z, 3)) return;
+      this.parkingSpots.push({ x, z, heading });
+    };
     for (let i = 0; i < GRID; i++) {
       for (let j = 0; j < 8; j++) {
         const z1 = NODE_POS(j) + 18 + rng() * 50;
-        this.parkingSpots.push({ x: NODE_POS(i) + HALF_ROAD + 2.8, z: z1, heading: -Math.PI / 2 });
-        this.parkingSpots.push({ x: NODE_POS(i) - HALF_ROAD - 2.8, z: z1, heading: Math.PI / 2 });
+        addSpot(NODE_POS(i) + HALF_ROAD + 2.8, z1, -Math.PI / 2);
+        addSpot(NODE_POS(i) - HALF_ROAD - 2.8, z1, Math.PI / 2);
         const x1 = NODE_POS(j) + 18 + rng() * 50;
-        this.parkingSpots.push({ x: x1, z: NODE_POS(i) + HALF_ROAD + 2.8, heading: Math.PI });
-        this.parkingSpots.push({ x: x1, z: NODE_POS(i) - HALF_ROAD - 2.8, heading: 0 });
+        addSpot(x1, NODE_POS(i) + HALF_ROAD + 2.8, Math.PI);
+        addSpot(x1, NODE_POS(i) - HALF_ROAD - 2.8, 0);
       }
     }
   }

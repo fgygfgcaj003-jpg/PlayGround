@@ -123,6 +123,40 @@ export class SpatialHash {
   }
 }
 
+/* Rectangular keep-out bands around every railway line in Nova City.
+   Props, trees and houses must never be generated inside these bands so the
+   full track route stays drivable for the trains. */
+export const RAIL_BANDS = [
+  // mainland triple-track corridor (commuter, express and freight sidings)
+  { minX: -622, maxX: 622, minZ: -341, maxZ: -309 },
+  // Palm Island shore terminal
+  { minX: 191, maxX: 209, minZ: 444, maxZ: 690 },
+  // Fort Nova military branch
+  { minX: 691, maxX: 709, minZ: 366, maxZ: 1024 },
+  // rail bridges across the bay
+  { minX: 191, maxX: 209, minZ: 456, maxZ: 626 },
+  { minX: 691, maxX: 709, minZ: 456, maxZ: 790 },
+  { minX: -829, maxX: -811, minZ: 456, maxZ: 560 },
+  // northern river crossing
+  { minX: -9, maxX: 9, minZ: -626, maxZ: -496 },
+];
+
+export function nearRail(x, z, margin = 0) {
+  for (const b of RAIL_BANDS) {
+    if (x >= b.minX - margin && x <= b.maxX + margin &&
+        z >= b.minZ - margin && z <= b.maxZ + margin) return true;
+  }
+  return false;
+}
+
+export function rectHitsRail(x, z, halfW, halfD, margin = 0) {
+  for (const b of RAIL_BANDS) {
+    if (x + halfW >= b.minX - margin && x - halfW <= b.maxX + margin &&
+        z + halfD >= b.minZ - margin && z - halfD <= b.maxZ + margin) return true;
+  }
+  return false;
+}
+
 export function makeBeacon(color = 0xffb457) {
   const g = new THREE.Group();
   const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending });

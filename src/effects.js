@@ -24,7 +24,10 @@ class ParticlePool {
         void main(){
           vColor = aColor; vAlpha = aAlpha;
           vec4 mv = modelViewMatrix * vec4(position,1.0);
-          gl_PointSize = aSize * (260.0 / max(1.0, -mv.z));
+          // Clamp the point sprite size. A crash happens right next to the
+          // camera, and an unclamped 2000px blended, discarding sprite can
+          // stall software/weak GPUs for tens of seconds.
+          gl_PointSize = clamp(aSize * (260.0 / max(1.0, -mv.z)), 1.0, 140.0);
           gl_Position = projectionMatrix * mv;
         }`,
       fragmentShader: `
