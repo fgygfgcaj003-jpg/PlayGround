@@ -195,24 +195,25 @@ export class Vehicle {
     const stall = this.def.stall || 34;
     let pitchIn = 0, rollIn = 0, throttle = 0, yawIn = 0;
     if (ctrl) {
-      pitchIn = ctrl.pitch || 0; rollIn = ctrl.roll || 0; throttle = ctrl.throttle || 0;
+      pitchIn = ctrl.pitch || 0; rollIn = ctrl.roll || 0;
+      throttle = Math.max(ctrl.throttle || 0, ctrl.forward > 0 ? 1 : 0, this.onGround ? 0 : .3);
       yawIn = ctrl.yaw || 0;
       if (this.onGround) {
         throttle = ctrl.forward || 0;
         rollIn = 0; yawIn = ctrl.strafe || 0;
-        if (this.speed > 0 && (ctrl.pitch < -.25 || ctrl.forward > .5) && this.speed > 52) { this.onGround = false; this.pitch = .05; }
+        if (this.speed > 42 && ctrl.forward > .5) { this.onGround = false; this.pitch = .16; this.vertVel = 4.5; }
       }
       if (ctrl.gearToggle) { this.gearDown = !this.gearDown; ctrl.gearToggle = false; if (this.def.gear) this.def.gear.visible = this.gearDown; }
     } else if (this.ai) {
-      if (this.onGround) { throttle = 1; if (this.speed > 58) { this.onGround = false; this.pitch = .12; } }
+      if (this.onGround) { throttle = 1; if (this.speed > 50) { this.onGround = false; this.pitch = .14; this.vertVel = 3; } }
       else {
         const r = this.aiFly(dt);
         pitchIn = r.pitch; rollIn = r.roll; throttle = r.throttle; yawIn = r.yaw;
       }
     }
     if (this.onGround) {
-      this.speed += (throttle > 0 ? 14 : throttle < 0 ? -8 : 0) * dt;
-      this.speed *= (1 - dt * .25);
+      this.speed += (throttle > 0 ? 22 : throttle < 0 ? -10 : 0) * dt;
+      this.speed *= (1 - dt * .2);
       this.speed = clamp(this.speed, 0, maxSpeed);
       this.yaw += yawIn * dt * .6 * clamp(this.speed / 20, 0, 1);
       // roll along runway
@@ -232,11 +233,17 @@ export class Vehicle {
       this.speed *= (1 - dt * .08);
       this.speed = clamp(this.speed, 12, maxSpeed);
       const authority = clamp(this.speed / stall, .18, 1.3);
-      this.roll += rollIn * dt * 1.7 * authority;
-      this.roll = clamp(this.roll, -1.55, 1.55);
-      if (!ctrl && !this.ai) this.roll *= (1 - dt * .5);
-      this.pitch += pitchIn * dt * 1.15 * authority;
-      this.pitch = clamp(this.pitch, -1.25, 1.25);
+      if (this.ai && !this.controlled) {
+        // AI inputs are desired attitude, not rates — prevents runaway dives
+        this.roll = lerp(this.roll, clamp(rollIn, -1.1, 1.1), dt * 2.4);
+        this.pitch = lerp(this.pitch, clamp(pitchIn, -.45, .55), dt * 2.2);
+      } else {
+        this.roll += rollIn * dt * 1.7 * authority;
+        this.roll = clamp(this.roll, -1.55, 1.55);
+        if (!ctrl && !this.ai) this.roll *= (1 - dt * .5);
+        this.pitch += pitchIn * dt * 1.15 * authority;
+        this.pitch = clamp(this.pitch, -1.25, 1.25);
+      }
       // banking turns
       const bankTurn = -Math.sin(this.roll) * 1.15 * authority;
       this.yaw += (bankTurn + yawIn * .55) * dt;
@@ -391,18 +398,28 @@ export class Vehicle {
       if (this.transport && this.transport.length && dist < 30) { lift = clamp((this.groundY(this.pos.x, this.pos.z) + 1.5 - this.pos.y) * .1, -1, .4); }
       return { lift, pitch: fwd * .55 - altErr * .002, roll: 0, yaw: headingErr, forward: fwd };
     }
-    // jets
-    const targetAlt = 90 + Math.sin(this.game.time * .7 + this.warp) * 18;
+    // jets — keep a healthy altitude above the terrain and never dive into it
+    const gy = this.groundY(this.pos.x, this.pos.z);
+    const targetAlt = Math.max(gy + 70, 90 + Math.sin(this.game.time * .7 + this.warp) * 18);
     const altErr = targetAlt - this.pos.y;
-    let pitch = clamp(altErr * .012, -.35, .35);
+    let pitch = clamp(altErr * .02, -.35, .45);
     let roll = clamp(diff * -.9, -1, 1);
     let yaw = 0;
-    if (dist < 140) { roll = clamp(diff, -.8, .8); pitch = clamp(altErr * .006, -.2, .2); }
+    if (dist < 140) { roll = clamp(diff, -.8, .8); pitch = clamp(altErr * .015, -.2, .3); }
     if (this.aiEnemy) {
       const et = this.aiEnemy.pos;
       const ed = this.pos.distanceTo(et);
-      if (ed < 350) { const aimYaw = Math.atan2(-(et.x - this.pos.x), -(et.z - this.pos.z)); diff = ((aimYaw - this.yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI; roll = clamp(diff * -1.2, -1, 1); pitch = clamp((et.y - this.pos.y) * .01, -.4, .4); }
+      // ground targets are only engaged from a safe altitude; otherwise keep flying the route
+      if (ed < 350 && et.y > this.pos.y - 30) {
+        const aimYaw = Math.atan2(-(et.x - this.pos.x), -(et.z - this.pos.z));
+        diff = ((aimYaw - this.yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+        roll = clamp(diff * -1.2, -1, 1);
+        pitch = clamp((et.y - this.pos.y) * .01, -.2, .35);
+      }
     }
+    const minAlt = gy + 40;
+    if (this.pos.y < minAlt) pitch = Math.max(pitch, .3);
+    else if (this.pos.y < minAlt + 20) pitch = Math.max(pitch, .12);
     return { pitch, roll, throttle: 1, yaw };
   }
 
@@ -413,6 +430,14 @@ export class Vehicle {
     const d = Math.hypot(dx, dz);
     const want = Math.atan2(-dx, -dz);
     let diff = ((want - this.yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+    // avoid beaching: probe ahead and steer toward the deeper side
+    const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw);
+    if (this.groundY(this.pos.x + fx * 24, this.pos.z + fz * 24) > -1.2) {
+      const la = this.yaw + 1.1, ra = this.yaw - 1.1;
+      const dl = this.groundY(this.pos.x - Math.sin(la) * 28, this.pos.z - Math.cos(la) * 28);
+      const dr = this.groundY(this.pos.x - Math.sin(ra) * 28, this.pos.z - Math.cos(ra) * 28);
+      return { throttle: .55, steer: dl > dr ? -1 : 1 };
+    }
     return { throttle: d > 30 ? 1 : 0, steer: clamp(diff * 1.6, -1, 1) };
   }
 

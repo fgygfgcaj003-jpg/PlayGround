@@ -102,7 +102,7 @@ export class Game {
       this.settings.resolutionScale = this.device.mobile ? .88 : 1;
       this.settings.shadows = this.device.preset === 'low' ? 'off' : 'high';
       this.settings.fpsLimit = this.device.mobile ? 60 : 60;
-      this.settings.botCount = this.device.mobile ? 46 : 80;
+      this.settings.botCount = this.device.mobile ? 50 : 80;
     }
     this.quality = this.settings.quality;
 
@@ -172,9 +172,12 @@ export class Game {
 
   applyQuality(q) {
     this.settings.quality = q;
+    const sh = { low: 'off', medium: 'low', high: 'high', ultra: 'high' }[q];
+    if (sh) this.settings.shadows = sh;
     this.world?.setQuality(q);
     this.applyRendererSettings(true);
     this.ui?._applyDeviceLabels();
+    this.ui?.syncSettings();
     if (this.inMatch) this.hud?.notify('GRAPHICS PRESET — ' + q.toUpperCase());
   }
 
@@ -397,7 +400,7 @@ export class Game {
     const team = 'blue';
     const owned = this.capturePoints.filter(c => this.captureState[c.id].owner === team);
     let spawnId = owned[0]?.id || 'B';
-    const bots = mode === 'instant' ? (this.device.mobile ? 40 : 64) : mode === 'sandbox' ? 12 : 0;
+    const bots = mode === 'instant' ? (this.device.mobile ? 50 : 64) : mode === 'sandbox' ? 12 : 0;
     const tickets = mode === 'instant' ? 220 : 999;
     if (mode === 'testing') spawnId = 'A';
     this.deploy({ mode, team, spawnId, bots, tickets, difficulty: this.settings.difficulty });

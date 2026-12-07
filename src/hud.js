@@ -125,7 +125,9 @@ export class HUD {
         const alt = Math.max(0, Math.round(v.pos.y));
         this.el['v-alt'].textContent = alt;
         this.el['v-alt-wrap'].style.display = (v.type === 'jet' || v.type === 'heli') ? 'flex' : 'none';
-        this.el['v-hint'].textContent = v.type === 'jet' ? 'W/S PITCH · A/D ROLL · SHIFT THROTTLE · L GEAR' : v.type === 'heli' ? 'SPACE/CTRL COLLECTIVE · W/S FORWARD · A/D TURN' : v.type === 'boat' ? 'W/S THROTTLE · A/D STEER · LMB FIRE' : 'W/S THROTTLE · A/D STEER · MOUSE AIM · LMB FIRE';
+        this.el['v-hint'].textContent = g.touchEnabled
+          ? (v.type === 'jet' ? 'STICK PITCH/ROLL · THR UP/DOWN · GEAR' : v.type === 'heli' ? 'THR UP/DOWN · STICK STEER · CAM' : v.type === 'boat' ? 'STICK THROTTLE · FIRE BUTTON' : 'STICK THROTTLE · FIRE BUTTON · CAM')
+          : (v.type === 'jet' ? 'W/S PITCH · A/D ROLL · SHIFT THROTTLE · L GEAR' : v.type === 'heli' ? 'SPACE/CTRL COLLECTIVE · W/S FORWARD · A/D TURN' : v.type === 'boat' ? 'W/S THROTTLE · A/D STEER · LMB FIRE' : 'W/S THROTTLE · A/D STEER · MOUSE AIM · LMB FIRE');
       }
       this.el.spectate.classList.toggle('hidden', !p.dead && !g.spectating);
       if (g.replay) {
@@ -135,6 +137,11 @@ export class HUD {
       } else this.el['replay-banner'].classList.add('hidden');
 
       // interaction prompt
+      const interactKey = this.el.interact.querySelector('kbd');
+      if (interactKey) {
+        const want = g.touchEnabled ? 'USE' : 'E';
+        if (interactKey.textContent !== want) interactKey.textContent = want;
+      }
       if (g.interactVehicle && !inVeh) {
         this.el.interact.classList.remove('hidden');
         this.el['interact-text'].textContent = `ENTER ${g.interactVehicle.name}`;

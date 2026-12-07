@@ -122,7 +122,7 @@ export class PlayerController {
       const v = this.inVehicle;
       const air = v.type === 'jet';
       if (air) {
-        g.input.pitch = (this.key('KeyS', 'ArrowDown') ? 1 : 0) - (this.key('KeyW', 'ArrowUp') ? 1 : 0) + (this.touchUp ? 1 : 0) - (this.touchDown ? 1 : 0);
+        g.input.pitch = (this.key('KeyW', 'ArrowUp') ? 1 : 0) - (this.key('KeyS', 'ArrowDown') ? 1 : 0) + (this.touchUp ? 1 : 0) - (this.touchDown ? 1 : 0);
         g.input.roll = (this.key('KeyD', 'ArrowRight') ? 1 : 0) - (this.key('KeyA', 'ArrowLeft') ? 1 : 0) + (this.touchMove.x || 0);
         g.input.yaw = 0;
       } else if (v.type === 'heli') {

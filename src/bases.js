@@ -13,7 +13,8 @@ function seaPoint(cx, cz, angle, minDepth = 3.0, maxDist = 600) {
   for (let d = 20; d < maxDist; d += 6) {
     const x = cx + Math.cos(angle) * d, z = cz + Math.sin(angle) * d;
     if (terrainHeight(x, z) < -minDepth) {
-      const yaw = Math.atan2(-(cx - x), -(cz - z));
+      // face away from the shore, out toward open water
+      const yaw = Math.atan2(cx - x, cz - z);
       return { x, z, yaw };
     }
   }

@@ -388,7 +388,6 @@ export class UI {
     seg('weather', 'w', v => { this.game.settings.weather = v; this.game.world.setWeather(v); this._setTimeWeather(); });
     seg('cameraPref', 'cam', v => { this.game.camPref = v; this.game.settings.camera = v; this.game.refreshPlayerVisibility(); });
     seg('layout', 'lay', v => { this.game.settings.layout = v; this.game.updateInputMode(); });
-    seg('quality', 'q', v => { this.game.settings.quality = v; });
 
     $('adaptive').addEventListener('change', e => { this.game.settings.adaptive = e.target.checked; this.game.applyRendererSettings(); });
     $('scale').addEventListener('input', e => {

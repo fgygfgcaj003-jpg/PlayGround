@@ -20,7 +20,7 @@ export function bindInput(game) {
     if (game.resultsShown || game.match?.over) return;
     if (e.code === 'Tab' || e.code === 'KeyM') {
       e.preventDefault();
-      if (!game.paused) game.toggleMap();
+      if (!game.paused || game.mapOpen) game.toggleMap();
       return;
     }
     if (game.paused) return;
@@ -116,9 +116,9 @@ function bindTouch(game) {
       if (stickId !== null) return;
       stickId = e.pointerId;
       const r = zone.getBoundingClientRect();
-      stickRadius = r.width * .36;
+      stickRadius = Math.max(1, r.width * .36);
       stickCenter = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-      zone.setPointerCapture(e.pointerId);
+      try { zone.setPointerCapture(e.pointerId); } catch {}
       moveStick(e);
     });
     const moveStick = e => {
@@ -146,7 +146,7 @@ function bindTouch(game) {
     look.addEventListener('pointerdown', e => {
       if (lookId !== null) return;
       lookId = e.pointerId; lookX = e.clientX; lookY = e.clientY;
-      look.setPointerCapture(e.pointerId);
+      try { look.setPointerCapture(e.pointerId); } catch {}
     });
     look.addEventListener('pointermove', e => {
       if (e.pointerId !== lookId) return;

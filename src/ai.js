@@ -180,7 +180,9 @@ export class BotDirector {
         const tpos = target.inVehicle ? target.inVehicle.pos : target.pos;
         const tEye = target.inVehicle
           ? _b.set(tpos.x, tpos.y + 1.6, tpos.z)
-          : target.aimPos;
+          : ai.targetVehicle
+            ? _b.set(target.pos.x, target.pos.y + 1.8, target.pos.z)
+            : target.aimPos;
         const d = dist2(s.pos.x, s.pos.z, tpos.x, tpos.z);
         if (d < 175 && this.los(s.aimPos, tEye)) {
           s.fireT = rand(.32, .62) * (s.role === 'support' ? .7 : 1);
