@@ -16,6 +16,80 @@ function glass(w, h, d, pos, rot = [0, 0, 0]) {
 }
 function trimBox(b, w, h, d, color, pos, rot) { b.box(w, h, d, color, pos, rot); }
 
+// Solid gable roof. The two slopes meet exactly at the ridge, the triangular
+// gable ends are filled in, and there is a proper overhang + fascia, so the
+// building never reads as a hollow shell with floating panels.
+// width/depth = building footprint, rise = ridge height above the eaves.
+function addGableRoof(b, width, depth, rise, eaveY, color, opts = {}) {
+  const t = opts.thickness ?? .32;
+  const ov = opts.overhang ?? .7;
+  const gov = opts.gableOverhang ?? Math.min(ov, .22);
+  const alongZ = !!opts.ridgeAlongZ;
+  const span = alongZ ? width : depth;       // horizontal distance eave -> ridge
+  const len = alongZ ? depth : width;        // ridge length
+  const half = span / 2;
+  const ang = Math.atan2(rise, half);
+  const slope = Math.hypot(half, rise) + ov;
+  const floorY = eaveY;
+  const capColor = opts.gableColor ?? color;
+
+  if (!alongZ) {
+    // ridge runs along X, slopes face +/-Z
+    const cy = rise - Math.sin(ang) * slope / 2 + Math.cos(ang) * t / 2;
+    const cz = Math.cos(ang) * slope / 2 + Math.sin(ang) * t / 2;
+    b.box(len + gov * 2, t, slope, color, [0, floorY + cy, cz], [ang, 0, 0]);
+    b.box(len + gov * 2, t, slope, color, [0, floorY + cy, -cz], [-ang, 0, 0]);
+    b.box(len + gov * 2, t * .9, .8, opts.ridgeColor ?? color, [0, floorY + rise + t * .35, 0]);
+    if (opts.fascia !== false) {
+      const fz = half + Math.cos(ang) * ov;
+      const fy = floorY - Math.sin(ang) * ov + t * .25;
+      b.box(len + gov * 2, t * 1.5, .18, opts.fasciaColor ?? color, [0, fy, fz]);
+      b.box(len + gov * 2, t * 1.5, .18, opts.fasciaColor ?? color, [0, fy, -fz]);
+    }
+    const shape = new THREE.Shape();
+    shape.moveTo(-half, 0); shape.lineTo(half, 0); shape.lineTo(0, rise); shape.closePath();
+    const geo = new THREE.ExtrudeGeometry(shape, { depth: .34, bevelEnabled: false });
+    geo.translate(0, 0, -.17);
+    b.add(geo, capColor, [width / 2 - .17, floorY, 0], [0, Math.PI / 2, 0]);
+    b.add(geo, capColor, [-width / 2 + .17, floorY, 0], [0, Math.PI / 2, 0]);
+    if (opts.bargeboard !== false) {
+      const bl = slope - .1, by = rise - Math.sin(ang) * slope / 2, bz = Math.cos(ang) * slope / 2;
+      const bc = opts.bargeColor ?? opts.fasciaColor ?? color;
+      for (const sx of [-1, 1]) {
+        b.box(.14, .24, bl, bc, [sx * (width / 2 + gov), floorY + by, bz], [ang, 0, 0]);
+        b.box(.14, .24, bl, bc, [sx * (width / 2 + gov), floorY + by, -bz], [-ang, 0, 0]);
+      }
+    }
+  } else {
+    // ridge runs along Z, slopes face +/-X
+    const cx = Math.cos(ang) * slope / 2 + Math.sin(ang) * t / 2;
+    const cy = rise - Math.sin(ang) * slope / 2 + Math.cos(ang) * t / 2;
+    b.box(slope, t, len + gov * 2, color, [cx, floorY + cy, 0], [0, 0, -ang]);
+    b.box(slope, t, len + gov * 2, color, [-cx, floorY + cy, 0], [0, 0, ang]);
+    b.box(.8, t * .9, len + gov * 2, opts.ridgeColor ?? color, [0, floorY + rise + t * .35, 0]);
+    if (opts.fascia !== false) {
+      const fx = half + Math.cos(ang) * ov;
+      const fy = floorY - Math.sin(ang) * ov + t * .25;
+      b.box(.18, t * 1.5, len + gov * 2, opts.fasciaColor ?? color, [fx, fy, 0]);
+      b.box(.18, t * 1.5, len + gov * 2, opts.fasciaColor ?? color, [-fx, fy, 0]);
+    }
+    const shape = new THREE.Shape();
+    shape.moveTo(-half, 0); shape.lineTo(half, 0); shape.lineTo(0, rise); shape.closePath();
+    const geo = new THREE.ExtrudeGeometry(shape, { depth: .34, bevelEnabled: false });
+    geo.translate(0, 0, -.17);
+    b.add(geo, capColor, [0, floorY, depth / 2 - .17], [0, 0, 0]);
+    b.add(geo, capColor, [0, floorY, -depth / 2 + .17], [0, 0, 0]);
+    if (opts.bargeboard !== false) {
+      const bl = slope - .1, by = rise - Math.sin(ang) * slope / 2, bx = Math.cos(ang) * slope / 2;
+      const bc = opts.bargeColor ?? opts.fasciaColor ?? color;
+      for (const sz of [-1, 1]) {
+        b.box(bl, .24, .14, bc, [bx, floorY + by, sz * (depth / 2 + gov)], [0, 0, -ang]);
+        b.box(bl, .24, .14, bc, [-bx, floorY + by, sz * (depth / 2 + gov)], [0, 0, ang]);
+      }
+    }
+  }
+}
+
 // ============================================ HANGAR
 export function buildHangar(world, x, z, rot = 0, team = 'blue') {
   const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = rot;
@@ -23,10 +97,14 @@ export function buildHangar(world, x, z, rot = 0, team = 'blue') {
   const b = new PartBuilder();
   b.box(w + 3, .35, d + 3, C.concrete2, [0, .18, 0]);
   b.box(w, .22, d, C.darkCon, [0, .36, 0]);
+  b.box(w - 3, .1, d - 2, 0x4a504b, [0, .5, 0]);       // interior floor
   b.box(.7, h, d, C.green2, [-w / 2, h / 2, 0]);
   b.box(.7, h, d, C.green2, [w / 2, h / 2, 0]);
   b.box(w, h, .7, C.green, [0, h / 2, -d / 2]);
-  b.box(w, h, .7, C.green, [0, h / 2, d / 2]);
+  // front wall with a real door opening
+  b.box(4.2, h, .7, C.green, [-w / 2 + 2.1, h / 2, d / 2]);
+  b.box(4.2, h, .7, C.green, [w / 2 - 2.1, h / 2, d / 2]);
+  b.box(w - 8.4, 1.1, .7, C.green, [0, h - .55, d / 2]);
   // arch roof
   const R = w / 2 + .5;
   for (let i = 0; i < 9; i++) {
@@ -45,13 +123,12 @@ export function buildHangar(world, x, z, rot = 0, team = 'blue') {
   b.box(w + 1, .6, .8, C.metal2, [0, h + .2, d / 2]);
   b.box(.8, h, .8, C.yellow, [-w / 2 + 1, h / 2, d / 2 + .1]);
   b.box(.8, h, .8, C.yellow, [w / 2 - 1, h / 2, d / 2 + .1]);
-  b.box(w - 3, h - 1, .1, 0x151a18, [0, h / 2, d / 2 - .2]);
   b.box(2.2, h - 1.4, .2, 0x232a25, [w / 2 - 6, (h - 1.4) / 2 + .3, d / 2 + .2]);
   // hazard stripes
   for (let i = 0; i < 8; i++) b.box(1.1, .35, .12, i % 2 ? C.black : C.yellow, [-w / 2 + 2 + i * 2.2, h + .2, d / 2 + .35]);
   // interior light
   b.box(3, .15, 8, 0xf0e3b0, [0, h - .6, -2]);
-  const mesh = b.mesh(vertexMat()); g.add(mesh);
+  const mesh = b.mesh(vertexMat({ side: THREE.DoubleSide })); g.add(mesh);
   g.add(glass(6, 1.6, .2, [-w / 2 + 6.5, h - 1.4, d / 2 - .3]));
   world.addBuilding(g, { x, z, rot, hw: w / 2 + 1, hd: d / 2 + 1, hp: 850, radius: 20, name: 'AIRCRAFT HANGAR' });
   return g;
@@ -65,7 +142,42 @@ export function buildControlTower(world, x, z, rot = 0) {
   b.box(7, 12, 7, C.concrete, [0, 6.2, 0]);
   b.box(7.4, .4, 7.4, C.concrete2, [0, 12.3, 0]);
   b.box(5.5, 4, 5.5, C.concrete, [0, 14.4, 0]);
-  b.box(9.5, 4, 9.5, C.metal2, [0, 18.5, 0]);
+  // shaft detailing: pilasters, floor bands, windows, entrance
+  for (const sx of [-1, 1]) for (const sz of [-1, 1])
+    b.box(.24, 12, .24, C.concrete2, [sx * 3.42, 6.2, sz * 3.42]);
+  for (const yy of [3.4, 7.0, 9.6]) b.box(7.1, .16, 7.1, C.concrete2, [0, yy, 0]);
+  for (const yy of [8.4, 10.6]) {
+    b.box(2.6, .9, .12, 0x2b3a3c, [0, yy, 3.52]);
+    b.box(2.76, .1, .18, 0x8f9084, [0, yy + .52, 3.54]);
+    b.box(2.76, .1, .18, 0x8f9084, [0, yy - .52, 3.54]);
+    b.box(.12, .9, .12, 0x2b3a3c, [1.4, yy, 3.52]);
+    b.box(.12, .9, .12, 0x2b3a3c, [-1.4, yy, 3.52]);
+    b.box(.12, .12, .12, 0x2b3a3c, [3.52, yy, 0]);
+    b.box(.12, .12, .12, 0x2b3a3c, [-3.52, yy, 0]);
+  }
+  b.box(1.8, 2.8, .16, 0x3a403e, [0, 1.4, 3.54]);
+  b.box(2.2, .16, .5, C.concrete2, [0, 2.9, 3.62]);
+  b.box(2.4, .55, .12, 0x2e3a3a, [0, 3.9, 3.6]);
+  b.box(2.0, .1, .14, C.white, [0, 3.98, 3.66]);
+  // hollow glass control cab (not a solid block, so the windows actually show)
+  b.box(9.6, .4, 9.6, C.metal2, [0, 16.7, 0]);        // cab floor
+  b.box(9.4, .7, 9.4, C.concrete, [0, 17.25, 0]);      // sill band
+  b.box(9.4, .7, 9.4, C.metal2, [0, 20.15, 0]);        // header band
+  b.box(9.2, .1, 9.2, 0x2b3230, [0, 17.0, 0]);         // dark interior floor
+  for (const sx of [-1, 1]) for (const sz of [-1, 1])
+    b.box(.55, 3.6, .55, C.metal2, [sx * 4.42, 18.7, sz * 4.42]);
+  // window mullions
+  for (let i = -2; i <= 2; i++) {
+    const p = i * 1.72;
+    b.box(.14, 2.2, .2, C.metal, [p, 18.7, 4.5]);
+    b.box(.14, 2.2, .2, C.metal, [p, 18.7, -4.5]);
+    b.box(.2, 2.2, .14, C.metal, [4.5, 18.7, p]);
+    b.box(.2, 2.2, .14, C.metal, [-4.5, 18.7, p]);
+  }
+  // console + ceiling light inside the cab
+  b.box(2.4, .75, .8, 0x3f4847, [0, 17.6, 2.9]);
+  b.box(1.2, .08, .5, 0x7fd0ff, [0, 17.98, 2.9]);
+  b.box(1.5, .08, 1.5, 0xf0e3b0, [0, 20.0, 0]);
   b.box(9.9, .4, 9.9, C.concrete2, [0, 20.6, 0]);
   // railing
   for (const s of [-1, 1]) {
@@ -78,16 +190,24 @@ export function buildControlTower(world, x, z, rot = 0) {
   b.box(.15, .15, 3.2, C.metal, [0, 30.5, 0]);
   b.box(2.4, 1.4, 2.4, C.metal2, [0, 22.2, -2.2]);
   b.box(.55, .4, 2.4, C.metal, [0, 23.4, -2.2]);
-  // access stairs
-  for (let i = 0; i < 12; i++) b.box(2.6, .18, 1.1, C.metal, [3.9, .8 + i * .9, 3.2 - i * .12]);
+  // access stairs with stringers and handrail (ground -> mid landing)
+  const stepN = 14, stepRise = 11.6 / stepN, stepRun = .78, stairAng = Math.atan2(11.6, stepRun * stepN);
+  for (let i = 0; i < stepN; i++) {
+    const y = .4 + stepRise * (i + .5), z = 12.4 - i * stepRun;
+    b.box(2.2, .16, .84, C.metal, [4.7, y, z]);
+    b.box(.07, .95, .07, C.metal, [5.72, y + .5, z]);
+  }
+  b.box(.22, .38, 16.1, C.metal2, [3.66, 6.2, 7.1], [stairAng, 0, 0]);
+  b.box(.22, .38, 16.1, C.metal2, [5.74, 6.2, 7.1], [stairAng, 0, 0]);
+  b.box(.08, .08, 16.1, C.metal, [5.74, 7.2, 7.1], [stairAng, 0, 0]);
   const mesh = b.mesh(vertexMat()); g.add(mesh);
   for (const [sx, sz, ry] of [[1, 0, 0], [-1, 0, 0], [0, 1, Math.PI / 2], [0, -1, Math.PI / 2]]) {
-    const gm = glass(9.0, 2.4, .25, [sx * 4.5, 18.6, sz * 4.5], [0, ry, 0]);
+    const gm = glass(8.8, 2.2, .18, [sx * 4.5, 18.7, sz * 4.5], [0, ry, 0]);
     g.add(gm);
   }
   // radar dish
   const dish = new THREE.Mesh(new THREE.SphereGeometry(1.6, 14, 7, 0, Math.PI * 2, 0, Math.PI / 2.7), new THREE.MeshStandardMaterial({ color: 0xc9c8b8, side: THREE.DoubleSide, roughness: .6 }));
-  dish.rotation.x = -1.1; dish.position.set(2.4, 21.8, 0); g.add(dish);
+  dish.rotation.x = -1.1; dish.position.set(2.6, 22.4, 0); g.add(dish);
   world.addBuilding(g, { x, z, rot, hw: 5, hd: 5, hp: 700, radius: 12, name: 'CONTROL TOWER' });
   return g;
 }
@@ -99,10 +219,17 @@ export function buildWarehouse(world, x, z, rot = 0, scale = 1) {
   const w = 22, d = 14, h = 7;
   b.box(w + 2, .5, d + 2, C.concrete2, [0, .25, 0]);
   b.box(w, h, d, 0x6a6e64, [0, h / 2, 0]);
-  // gable roof
-  b.box(w + 1, .4, d * .62, C.metal2, [0, h + 1.45, -d * .25], [.28, 0, 0]);
-  b.box(w + 1, .4, d * .62, C.metal2, [0, h + 1.45, d * .25], [-.28, 0, 0]);
-  b.box(w + 1.2, .2, .5, C.metal, [0, h + 2.8, 0]);
+  // solid gable roof with filled gable ends
+  addGableRoof(b, w, d, 2.7, h, 0x646b60, {
+    thickness: .3, overhang: .7, gableColor: 0x6a6e64,
+    ridgeColor: 0x51584f, fasciaColor: 0x9a9a8c, bargeColor: 0x8f9388
+  });
+  // roof panel seams
+  for (let i = 0; i < 8; i++) {
+    const x = -w / 2 + 1.6 + i * 2.7;
+    b.box(.1, .05, Math.hypot(d / 2, 2.7) + .5, 0x474e46, [x, h + 1.62, d * .27], [Math.atan2(2.7, d / 2), 0, 0]);
+    b.box(.1, .05, Math.hypot(d / 2, 2.7) + .5, 0x474e46, [x, h + 1.62, -d * .27], [-Math.atan2(2.7, d / 2), 0, 0]);
+  }
   // corrugation
   for (let i = 0; i < 10; i++) b.box(.2, h - .5, .15, 0x5a5f55, [-w / 2 + 1 + i * 2.2, h / 2, d / 2 + .05]);
   // roller doors
@@ -117,10 +244,10 @@ export function buildWarehouse(world, x, z, rot = 0, scale = 1) {
   // side vents / pipes
   b.cyl(.3, .3, 5, 6, C.metal, [w / 2 + .2, 4, -3]);
   b.box(1.4, 1.2, 1.0, C.concrete, [-w / 2 + 3, h - .5, 2]);
-  // sign
-  b.box(5.2, 1.4, .12, 0x2e3a3a, [0, h + .2, d / 2 + .1]);
-  b.box(4.6, .12, .14, C.white, [0, h + .5, d / 2 + .18]);
-  b.box(3.4, .12, .14, C.white, [0, h + .2, d / 2 + .18]);
+  // sign on the gable end
+  b.box(.14, 1.3, 5.2, 0x2e3a3a, [w / 2 + .06, h + 1.15, 0]);
+  b.box(.16, .14, 4.4, C.white, [w / 2 + .15, h + 1.45, 0]);
+  b.box(.16, .14, 3.2, C.white, [w / 2 + .15, h + 1.1, 0]);
   const mesh = b.mesh(vertexMat()); g.add(mesh);
   g.add(glass(3, 1.1, .2, [-w / 2 - .05, 4.2, 0], [0, Math.PI / 2, 0]));
   world.addBuilding(g, { x, z, rot, hw: (w / 2 + 1) * scale, hd: (d / 2 + 1) * scale, hp: 600, radius: 18, name: 'HARBOR WAREHOUSE' });
@@ -134,9 +261,17 @@ export function buildBarracks(world, x, z, rot = 0) {
   const w = 17, d = 9, h = 4.4;
   b.box(w + 2, .45, d + 2, C.concrete2, [0, .22, 0]);
   b.box(w, h, d, 0x7a7868, [0, h / 2, 0]);
-  b.box(w + 1, .4, d * .65, 0x5b5a50, [0, h + 1.1, -1.9], [.32, 0, 0]);
-  b.box(w + 1, .4, d * .65, 0x5b5a50, [0, h + 1.1, 1.9], [-.32, 0, 0]);
-  b.box(w, .2, d, 0x3f3e36, [0, h + .05, 0]);
+  // solid roof + filled gable ends
+  addGableRoof(b, w, d, 3.0, h, 0x6d6b58, {
+    thickness: .32, overhang: .5, gableColor: 0x7a7868,
+    ridgeColor: 0x55584b, fasciaColor: 0x9a9785, bargeColor: 0x9a9785
+  });
+  // roof seams
+  for (let i = 0; i < 6; i++) {
+    const x = -w / 2 + 2 + i * 2.9;
+    b.box(.09, .05, Math.hypot(d / 2, 3.0) + .3, 0x4a4b42, [x, h + 1.65, d * .25], [Math.atan2(3.0, d / 2), 0, 0]);
+    b.box(.09, .05, Math.hypot(d / 2, 3.0) + .3, 0x4a4b42, [x, h + 1.65, -d * .25], [-Math.atan2(3.0, d / 2), 0, 0]);
+  }
   for (let i = 0; i < 5; i++) {
     b.box(1.5, 1.2, .18, 0x233234, [-6 + i * 3, 2.4, d / 2 + .05]);
     b.box(1.7, .12, .3, C.white, [-6 + i * 3, 1.7, d / 2 + .12]);
@@ -149,6 +284,20 @@ export function buildBarracks(world, x, z, rot = 0) {
   b.box(2.2, .5, .7, 0x4a4f47, [-w / 2 + 2, h + .8, 1.5]);
   // door steps
   b.box(2.2, .16, .6, C.concrete2, [0, .1, d / 2 + .8]);
+  // gable-end windows
+  for (const sx of [-1, 1]) for (const dz of [-2.2, 2.2]) {
+    b.box(.14, 1.1, 1.3, 0x233234, [sx * (w / 2 + .02), 2.55, dz]);
+    b.box(.2, .1, 1.55, 0x9d9d8d, [sx * (w / 2 + .03), 2.05, dz]);
+    b.box(.2, .1, 1.55, 0x9d9d8d, [sx * (w / 2 + .03), 3.05, dz]);
+    b.box(.2, 1.2, .1, 0x9d9d8d, [sx * (w / 2 + .03), 2.55, dz - .7]);
+    b.box(.2, 1.2, .1, 0x9d9d8d, [sx * (w / 2 + .03), 2.55, dz + .7]);
+  }
+  // side door + small canopy
+  b.box(.16, 2.7, 1.3, 0x3a403e, [w / 2 + .03, 1.35, 0]);
+  b.box(.9, .12, 1.8, 0x4b4d44, [w / 2 + .45, 3.0, 0]);
+  // corner drainpipes
+  for (const sx of [-1, 1]) for (const sz of [-1, 1])
+    b.cyl(.11, .11, 4.2, 6, 0x4d5148, [sx * (w / 2 - .35), 2.1, sz * (d / 2 - .2)]);
   const mesh = b.mesh(vertexMat()); g.add(mesh);
   world.addBuilding(g, { x, z, rot, hw: w / 2 + 1, hd: d / 2 + 1, hp: 450, radius: 13, name: 'BARRACKS' });
   return g;
@@ -158,18 +307,26 @@ export function buildBarracks(world, x, z, rot = 0) {
 export function buildTent(world, x, z, rot = 0, scale = 1) {
   const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = rot; g.scale.setScalar(scale);
   const b = new PartBuilder();
-  b.box(4.8, .12, 7.8, C.darkCon, [0, .06, 0]);
-  b.box(4.2, 1.2, 7.2, 0x6b6a51, [0, .6, 0]);
-  b.box(4.8, .18, 4.1, 0x555a45, [0, 2.0, -1.9], [0, 0, 0]);
-  b.box(4.8, .18, 4.1, 0x555a45, [0, 2.0, 1.9], [0, 0, 0]);
-  // roof panels pitched
-  b.box(4.9, .14, 4.5, 0x6a7054, [0, 2.55, -1.75], [.55, 0, 0]);
-  b.box(4.9, .14, 4.5, 0x6a7054, [0, 2.55, 1.75], [-.55, 0, 0]);
-  b.box(4.9, .14, .16, 0x4a4f3c, [0, 3.55, 0]);
-  b.box(1.4, 1.9, .15, 0x2b2f27, [0, 1.05, 3.58]);
-  b.box(2.2, .13, .15, C.white, [0, 1.65, 3.66]);
-  b.box(.12, .55, .15, C.red, [-.35, 1.75, 3.67]);
-  b.box(.45, .13, .15, C.red, [-.35, 1.75, 3.67]);
+  b.box(4.9, .14, 7.9, C.darkCon, [0, .07, 0]);
+  b.box(4.2, 2.15, 7.2, 0x6b6a51, [0, 1.08, 0]);
+  // canvas seams / frame ribs
+  for (let i = 0; i < 6; i++) b.box(.07, 2.05, .07, 0x565b42, [0, 1.1, -3.3 + i * 1.32]);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1])
+    b.box(.12, 2.2, .12, 0x4f553e, [sx * 2.05, 1.1, sz * 3.55]);
+  b.box(4.35, .2, 7.35, 0x555a45, [0, 2.15, 0]);
+  // solid pitched roof with closed gable ends
+  addGableRoof(b, 4.2, 7.2, 1.35, 2.24, 0x68704f, {
+    ridgeAlongZ: true, thickness: .16, overhang: .55, gableColor: 0x6b6a51,
+    ridgeColor: 0x4a4f3c, fascia: false
+  });
+  // door on the gable end
+  b.box(1.5, 1.9, .16, 0x2b2f27, [0, 1.0, 3.62]);
+  b.box(1.66, .12, .22, 0x565b42, [0, 2.0, 3.64]);
+  b.box(.12, 2.0, .22, 0x565b42, [-.83, 1.0, 3.64]);
+  b.box(.12, 2.0, .22, 0x565b42, [.83, 1.0, 3.64]);
+  b.box(2.2, .13, .15, C.white, [0, 1.55, 3.73]);
+  b.box(.12, .55, .15, C.red, [-.35, 1.65, 3.74]);
+  b.box(.45, .13, .15, C.red, [-.35, 1.65, 3.74]);
   b.box(.35, .55, .2, C.metal, [2.1, 1.4, 3.4]);
   const mesh = b.mesh(vertexMat()); g.add(mesh);
   world.addBuilding(g, { x, z, rot, hw: 2.6 * scale, hd: 4.1 * scale, hp: 120, radius: 7, name: 'FIELD TENT' });
@@ -187,18 +344,31 @@ export function buildWatchtower(world, x, z, rot = 0) {
   }
   b.box(4.2, .3, 4.2, C.wood, [0, 8, 0]);
   b.box(4.0, .14, 4.0, C.metal2, [0, 8.2, 0]);
-  b.box(3.5, 2.5, 3.5, 0x5c604f, [0, 9.6, 0]);
-  b.box(4.0, .25, 4.0, 0x3f443c, [0, 10.95, 0]);
-  b.box(4.2, .12, 4.2, 0x4c5147, [0, 11.4, 0], [.12, 0, 0]);
-  b.box(.2, .5, 3.6, C.sand, [0, 8.5, 1.7]);
-  b.box(3.6, .5, .2, C.sand, [1.7, 8.5, 0]);
+  b.box(4.0, .2, 4.0, C.wood, [0, 8.25, 0]);
+  b.box(3.6, .5, 3.6, 0x5c604f, [0, 8.6, 0]);          // sill
+  b.box(3.6, .5, 3.6, 0x5c604f, [0, 10.6, 0]);         // header
+  for (const sx of [-1, 1]) for (const sz of [-1, 1])
+    b.box(.22, 2.5, .22, 0x4d5243, [sx * 1.68, 9.6, sz * 1.68]);
+  // solid pitched roof
+  addGableRoof(b, 4.2, 4.2, .95, 10.85, 0x5a5f52, {
+    thickness: .18, overhang: .28, gableOverhang: .12, gableColor: 0x5c604f,
+    ridgeColor: 0x3f443c, fasciaColor: 0x6b6f61, bargeColor: 0x6b6f61
+  });
+  // sandbag parapet around the platform
+  for (let i = 0; i < 5; i++) for (const s of [-1, 1]) {
+    b.box(.62, .3, .4, C.sand, [-1.55 + i * .78, 8.4, s * 1.95]);
+    b.box(.4, .3, .62, C.sand, [s * 1.95, 8.4, -1.55 + i * .78]);
+    b.box(.62, .28, .4, C.sand, [-1.55 + i * .78, 8.68, s * 1.95]);
+    b.box(.4, .28, .62, C.sand, [s * 1.95, 8.68, -1.55 + i * .78]);
+  }
   b.box(.15, 8, .15, C.metal, [2.6, 4, 1.5]);
   for (let i = 0; i < 10; i++) b.box(1.3, .12, .25, C.metal, [2.6, 1 + i * .72, 1.5]);
   b.box(.1, 2.4, .1, C.metal, [1.8, 11, 1.8]);
   const mesh = b.mesh(vertexMat()); g.add(mesh);
-  g.add(glass(2.8, .8, .15, [0, 9.9, 1.78]));
-  g.add(glass(.15, .8, 2.8, [1.78, 9.9, 0]));
-  g.add(glass(2.8, .8, .15, [0, 9.9, -1.78]));
+  g.add(glass(2.9, 1.3, .15, [0, 9.6, 1.78]));
+  g.add(glass(.15, 1.3, 2.9, [1.78, 9.6, 0]));
+  g.add(glass(2.9, 1.3, .15, [0, 9.6, -1.78]));
+  g.add(glass(.15, 1.3, 2.9, [-1.78, 9.6, 0]));
   world.addBuilding(g, { x, z, rot, hw: 2.8, hd: 2.8, hp: 240, radius: 6, name: 'WATCHTOWER' });
   return g;
 }
@@ -479,15 +649,21 @@ export function buildObservationPost(world, x, z, rot = 0) {
   const b = new PartBuilder();
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.cyl(.2, .25, 4.5, 6, 0x5a5545, [sx * 1.8, y + 2.2, sz * 1.8]);
   b.box(4.4, .3, 4.4, 0x6b644f, [0, y + 4.5, 0]);
-  b.box(3.6, 2.2, 3.6, 0x7a7057, [0, y + 5.8, 0]);
-  b.box(4.2, .2, 4.2, 0x4b5144, [0, y + 7.1, 0]);
-  b.box(4.4, .12, 4.4, 0x52584a, [0, y + 7.5, 0], [.1, 0, 0]);
+  b.box(3.7, .3, 3.7, 0x7a7057, [0, y + 4.75, 0]);      // cabin floor
+  b.box(3.7, .45, 3.7, 0x7a7057, [0, y + 6.62, 0]);     // cabin header
+  for (const sx of [-1, 1]) for (const sz of [-1, 1])
+    b.box(.24, 1.95, .24, 0x5f5a46, [sx * 1.72, y + 5.72, sz * 1.72]);
+  b.box(1.4, .08, 1.4, 0xf0e3b0, [0, y + 6.5, 0]);      // interior light
+  addGableRoof(b, 4.3, 4.3, .95, y + 6.85, 0x52584a, {
+    thickness: .18, overhang: .3, gableOverhang: .12, gableColor: 0x7a7057,
+    ridgeColor: 0x444a3f, fasciaColor: 0x66695b, bargeColor: 0x66695b
+  });
   b.box(.12, .2, 3.2, C.metal, [0, y + 4.9, 1.9]);
-  b.cyl(.08, .1, 4, 5, C.metal, [1.4, y + 9, 1.4]);
-  b.box(1.8, .3, 1.8, 0x3a4038, [0, y + 8.2, 0]);
-  b.box(.2, .1, .2, C.red, [1.4, y + 11, 1.4]);
+  b.cyl(.08, .1, 5, 5, C.metal, [1.5, y + 9.6, 1.5]);
+  b.box(.2, .1, .2, C.red, [1.5, y + 12.1, 1.5]);
   const mesh = b.mesh(vertexMat()); g.add(mesh);
-  g.add(glass(3.0, .8, .12, [0, y + 6.1, 1.83]));
+  for (const [sx, sz] of [[0, 1], [0, -1], [1, 0], [-1, 0]])
+    g.add(glass(sz ? 3.3 : .12, 1.25, sz ? .12 : 3.3, [sx * 1.8, y + 5.95, sz * 1.8]));
   world.addBuilding(g, { x, z, rot, hw: 3, hd: 3, hp: 280, radius: 8, name: 'OBSERVATION POST', collide: false, ground: false });
   world.addCollider(x, z, 2, 2, rot);
   return g;
