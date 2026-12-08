@@ -49,9 +49,9 @@ function buildViewWeapon(team, role) {
   const handR = new THREE.Mesh(new THREE.BoxGeometry(.09, .1, .13), glove);
   handR.position.set(.01, -.1, .18); handR.rotation.x = -.25;
   g.add(b.mesh(vertexMat()), handF, handR);
-  g.position.set(.24, -.22, -.46);
-  g.rotation.set(.02, -.06, 0);
-  g.scale.setScalar(.92);
+  g.position.set(.22, -.27, -.6);
+  g.rotation.set(.02, -.08, 0);
+  g.scale.setScalar(.7);
   g.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; o.renderOrder = 999; o.frustumCulled = false; } });
   return g;
 }
@@ -333,9 +333,9 @@ export class PlayerController {
     const swayX = Math.sin(this._bob) * (move > .1 ? .011 : .0025);
     const swayY = Math.abs(Math.cos(this._bob)) * (move > .1 ? .009 : .002);
     const aim = this.aiming ? 1 : 0;
-    w.position.x = lerp(.24, .0, aim) + swayX;
-    w.position.y = lerp(-.22, -.115, aim) + swayY - this.recoil * .55;
-    w.position.z = lerp(-.46, -.36, aim) + this.recoil * .5;
+    w.position.x = lerp(.22, .0, aim) + swayX;
+    w.position.y = lerp(-.27, -.15, aim) + swayY - this.recoil * .55;
+    w.position.z = lerp(-.6, -.46, aim) + this.recoil * .5;
     w.rotation.x = .02 + this.recoil * 2.4;
     w.rotation.y = -.06 * (1 - aim) + swayX * 1.5;
     w.rotation.z = swayY * .8;

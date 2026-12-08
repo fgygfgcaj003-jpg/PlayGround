@@ -371,7 +371,23 @@ export class BotDirector {
     const g = this.game;
     for (const craft of g.vehicles) {
       if (!craft.isLanding || craft.destroyed || !craft.ai || craft.inTransport) continue;
-      const loadRadius = craft.beached ? 55 : 34;
+      const loading = craft.transportPhase === 'load';
+      const loadRadius = craft.beached ? 70 : 58;
+      if (loading && craft.cargoSpace() > 0) {
+        // Send the nearest friendly armour/lorries to the ramp so they can
+        // actually drive aboard rather than waiting on the far side of the
+        // beach.
+        const ground = g.vehicles
+          .filter(v => v !== craft && !v.destroyed && !v.controlled && !v.inTransport &&
+            v.team === craft.team && v.type !== 'jet' && v.type !== 'heli' && v.type !== 'boat')
+          .sort((a, b) => dist2(craft.pos.x, craft.pos.z, a.pos.x, a.pos.z) - dist2(craft.pos.x, craft.pos.z, b.pos.x, b.pos.z))
+          .slice(0, craft.cargoSpace());
+        for (const v of ground) {
+          const d = dist2(craft.pos.x, craft.pos.z, v.pos.x, v.pos.z);
+          if (d > 190) continue;
+          v.aiTarget = { x: craft.pos.x, z: craft.pos.z };
+        }
+      }
       if (craft.cargoSpace() > 0) {
         for (const v of g.vehicles) {
           if (v === craft || v.destroyed || v.controlled || v.inTransport) continue;
@@ -379,7 +395,6 @@ export class BotDirector {
           if (v.team !== craft.team) continue;
           const d = dist2(craft.pos.x, craft.pos.z, v.pos.x, v.pos.z);
           if (d > loadRadius) continue;
-          if (!craft.beached && d > 24) continue;
           if (craft.embarkCargo(v)) v.speed = 0;
         }
       }
@@ -389,7 +404,6 @@ export class BotDirector {
           if (s.team !== craft.team) continue;
           const d = dist2(craft.pos.x, craft.pos.z, s.pos.x, s.pos.z);
           if (d > loadRadius) continue;
-          if (!craft.beached && d > 26) continue;
           craft.addPassenger(s);
         }
       }
@@ -440,15 +454,27 @@ export class BotDirector {
       const reached = v.aiTarget && dist2(v.pos.x, v.pos.z, v.aiTarget.x, v.aiTarget.z) < (v.type === 'boat' ? 55 : 30);
       if (v.isLanding) {
         const loaded = v.cargo.length || v.passengers.length;
-        if (!v.aiTarget || reached || Math.random() < .05) {
-          if (loaded) {
+        v.transportT = (v.transportT || 0) + 1.2;
+        if (v.transportPhase === 'load') {
+          // Wait near the friendly beach for troops and vehicles to swim/walk
+          // out to the ramp.
+          v.aiTarget = v.basePos;
+          if ((loaded >= 4 || v.cargo.length >= 1 || v.transportT > 42) && v.transportT > 6) {
+            v.transportPhase = 'assault';
+            v.transportT = 0;
+          }
+        } else if (v.transportPhase === 'assault') {
+          if (!v.aiTarget || reached || v.aiTarget.owner === v.team || Math.random() < .05) {
             const targets = g.capturePoints.filter(c => c.type !== 'carrier' &&
-              g.captureState[c.id].owner !== v.team);
-            v.aiTarget = targets.length ? pick(targets) : null;
-          } else {
-            const own = g.capturePoints.filter(c => c.type !== 'carrier' &&
-              g.captureState[c.id].owner === v.team);
-            v.aiTarget = own.length ? pick(own) : null;
+              c.id !== 'B' && g.captureState[c.id].owner !== v.team);
+            const all = g.capturePoints.filter(c => c.type !== 'carrier' && c.id !== 'B');
+            v.aiTarget = targets.length ? pick(targets) : (all.length ? pick(all) : null);
+          }
+        } else {
+          // Return to the home beach and reload.
+          v.aiTarget = v.basePos;
+          if (dist2(v.pos.x, v.pos.z, v.basePos.x, v.basePos.z) < 45 || v.transportT > 90) {
+            v.transportPhase = 'load'; v.transportT = 0; v.beached = false;
           }
         }
       } else if (!v.aiTarget || reached || Math.random() < .06) {

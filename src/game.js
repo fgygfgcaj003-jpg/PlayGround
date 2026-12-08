@@ -578,11 +578,16 @@ export class Game {
       const n = this.botTarget[team] || 0;
       const bases = this.capturePoints.filter(c => this.captureState[c.id].owner === team);
       const pool = bases.length ? bases : [this.capturePoints.find(c => c.id === (team === 'blue' ? 'B' : 'A'))].filter(Boolean);
-      for (let i = 0; i < n; i++) {
+      let made = 0, squad = 0;
+      while (made < n) {
         const base = pick(pool);
         const sp = this.pickSpawn(base, 'infantry');
-        if (!sp) continue;
-        this.spawnBot(team, sp.x + rand(-5, 5), sp.z + rand(-5, 5));
+        if (!sp) break;
+        const groupSize = Math.min(4, n - made);
+        for (let k = 0; k < groupSize; k++, made++) {
+          this.spawnBot(team, sp.x + rand(-3.2, 3.2), sp.z + rand(-3.2, 3.2), null, squad);
+        }
+        squad++;
       }
     }
   }
@@ -593,7 +598,7 @@ export class Game {
     return { x: base.x + rand(-8, 8), z: base.z + rand(-8, 8) };
   }
 
-  spawnBot(team, x, z, role) {
+  spawnBot(team, x, z, role, squad = null) {
     if (this.world.groundAt(x, z) < .35) {
       const base = this.capturePoints.find(c => this.captureState[c.id].owner === team) ||
         this.capturePoints.find(c => c.id === (team === 'blue' ? 'B' : 'A'));
@@ -602,7 +607,7 @@ export class Game {
     }
     const r = role || pick(['rifleman', 'rifleman', 'rifleman', 'medic', 'support', 'scout', 'engineer']);
     const s = this.spawnSoldier(team, r, x, z, { yaw: rand(0, 6.283) });
-    s.aiSquad = randInt(0, 7);
+    s.aiSquad = squad == null ? randInt(0, 7) : squad;
     s.squad = s.aiSquad;
     return s;
   }
@@ -796,7 +801,7 @@ export class Game {
       if (v.destroyed || v === source) continue;
       if (team !== 'none' && v.team === team) continue;
       const d = v.pos.distanceTo(pos);
-      if (d < radius * 1.3) v.takeDamage(dmg * (1 - d / (radius * 1.3)) * .9, source);
+      if (d < radius * 1.3) v.takeDamage(dmg * (1 - d / (radius * 1.3)) * .9, source, pos);
     }
     for (const b of this.world.buildings) {
       if (b.destroyed) continue;
@@ -878,11 +883,11 @@ export class Game {
       const wasDead = hitSoldier.dead;
       hitSoldier.takeDamage(dmg * falloff, source);
       killed = !wasDead && hitSoldier.dead;
-      this.fx.blood(point);
+      this.fx.blood(point, hitSoldier.team);
       if (opts.fromPlayer) { this.hud.hit(killed); this.audio.hit(killed); }
     } else if (hitType === 'vehicle' && hitVehicle) {
       const wasDead = hitVehicle.destroyed;
-      hitVehicle.takeDamage(dmg * clamp(1 - bestT / (range * 2), .5, 1), source);
+      hitVehicle.takeDamage(dmg * clamp(1 - bestT / (range * 2), .5, 1), source, point);
       killed = !wasDead && hitVehicle.destroyed;
       this.fx.sparks(point, 6, 0xffd28a);
       if (opts.fromPlayer) { this.hud.hit(killed); this.audio.hit(killed); }

@@ -118,6 +118,15 @@ export class FX {
       this.skids.push({ mesh: m, life: 0, max: 1 });
     }
     this.skidIdx = 0;
+    // persistent team-coloured blood pools
+    this.bloodMarks = [];
+    for (let i = 0; i < 48; i++) {
+      const mat = new THREE.MeshBasicMaterial({ color: 0x6d2f26, transparent: true, opacity: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 });
+      const m = new THREE.Mesh(skidGeo, mat);
+      m.visible = false; m.renderOrder = 3; scene.add(m);
+      this.bloodMarks.push({ mesh: m, life: 0, max: 1 });
+    }
+    this.bloodIdx = 0;
     for (let i = 0; i < 90; i++) {
       const mat = new THREE.SpriteMaterial({ map: mt, color: 0xfff0b0, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0 });
       const sp = new THREE.Sprite(mat); sp.scale.setScalar(.16); sp.visible = false; sp.renderOrder = 7; scene.add(sp);
@@ -222,6 +231,20 @@ export class FX {
     s.mesh.material.opacity = .62;
   }
 
+  // Persistent team-coloured blood pool left where a soldier goes down.
+  bloodMark(pos, team = null, scale = 1) {
+    const b = this.bloodMarks[this.bloodIdx % this.bloodMarks.length];
+    this.bloodIdx++;
+    if (!b) return;
+    b.life = 34; b.max = 34;
+    b.mesh.visible = true;
+    b.mesh.position.set(pos.x, pos.y + .04, pos.z);
+    b.mesh.rotation.set(0, rand(0, 6.28), 0);
+    b.mesh.scale.setScalar(rand(.7, 1.5) * scale);
+    b.mesh.material.color.setHex(team === 'blue' ? 0x2f5d8c : team === 'red' ? 0x8a2a22 : 0x6d2f26);
+    b.mesh.material.opacity = .72;
+  }
+
   explosion(pos, scale = 1, water = false) {
     const n = Math.floor(14 * scale);
     for (let i = 0; i < n; i++) {
@@ -262,6 +285,12 @@ export class FX {
       s.life -= dt;
       s.mesh.material.opacity = Math.max(0, (s.life / s.max) * .62);
       if (s.life <= 0) s.mesh.visible = false;
+    }
+    for (const b of this.bloodMarks) {
+      if (b.life <= 0) continue;
+      b.life -= dt;
+      b.mesh.material.opacity = Math.max(0, (b.life / b.max) * .72);
+      if (b.life <= 0) b.mesh.visible = false;
     }
     // tracers / bullets
     for (let i = this.tracers.length - 1; i >= 0; i--) {

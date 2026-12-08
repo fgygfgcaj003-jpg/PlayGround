@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { clamp, lerp, terrainHeight, terrainNormal, rand, SEA_LEVEL } from './util.js';
+import { clamp, lerp, terrainHeight, terrainNormal, rand, pick, SEA_LEVEL } from './util.js';
 import { buildTank, buildAPC, buildTruck, buildBuggy, buildJet, buildHelicopter, buildBoat, charWreck } from './models.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -70,6 +70,7 @@ export class Vehicle {
     this.missileCd = rand(4, 9); this.aiAirTarget = null; this.airScan = 0;
     this.cargo = []; this.cargoMax = def.cargoMax || 0; this.inTransport = null;
     this.boarding = false; this.ejectPending = false; this.beached = false;
+    this.transportPhase = 'load'; this.transportT = 0;
 
     const baseY = this.groundY(spec.x || 0, spec.z || 0);
     if (type === 'jet') this.y = baseY + 1.45;
@@ -464,10 +465,12 @@ export class Vehicle {
     if (ahead < shallowOk) { this.pos.x = nx; this.pos.z = nz; }
     else { this.speed *= -.2; }
     // A landing craft can run its bow up the beach and unload.
-    this.beached = this.isLanding && terrainHeight(this.pos.x, this.pos.z) > -1.4 && Math.abs(this.speed) < 9;
+    this.beached = this.isLanding && this.transportPhase !== 'return' &&
+      terrainHeight(this.pos.x, this.pos.z) > -1.4 && Math.abs(this.speed) < 9;
     if (this.beached) {
       this.speed *= (1 - dt * 3.4);
-      if (this.cargo.length || this.passengers.length) this.unloadAtShore();
+      const canUnload = !this.isLanding || this.transportPhase === 'assault';
+      if (canUnload && (this.cargo.length || this.passengers.length)) this.unloadAtShore();
     }
     const t = this.game.time;
     this.pos.y = Math.sin(t * 1.4 + this.pos.x * .01) * .35 + Math.sin(t * .8 + this.pos.z * .02) * .2;
@@ -682,7 +685,7 @@ export class Vehicle {
     return this.pos.clone().add(new THREE.Vector3(rand(-1, 1), 2.2, rand(-1, 1)));
   }
 
-  takeDamage(amount, source) {
+  takeDamage(amount, source, hitPoint = null) {
     if (this.destroyed) return;
     this.hp -= amount;
     this.lastDamage = this.game.time;
@@ -691,9 +694,24 @@ export class Vehicle {
       const frac = this.hp / this.maxHp;
       const available = this.detachables.filter(d => !d.detached && frac < d.threshold);
       // Structural damage: heavy hits tear panels/wings/tail off before the
-      // airframe is destroyed.
-      if (available.length && Math.random() < clamp(amount / 52, .1, .7)) this.detachPart(available[0].name);
-      else if (amount > 30 && Math.random() < .22) this.detachPart();
+      // airframe is destroyed. If we know where the round struck, prefer the
+      // component in that area.
+      if (available.length && Math.random() < clamp(amount / 52, .1, .7)) {
+        let preferred = null;
+        if (hitPoint) {
+          this.group.updateMatrixWorld(true);
+          const local = this.group.worldToLocal(hitPoint.clone());
+          if (this.type === 'heli') {
+            if (local.y > 1.6) preferred = 'rotor';
+            else if (local.z > 1.8) preferred = 'tailRotor';
+          } else {
+            if (local.z > 1.6) preferred = 'tail';
+            else if (local.x > 1.4) preferred = 'wingR';
+            else if (local.x < -1.4) preferred = 'wingL';
+          }
+        }
+        this.detachPart(preferred);
+      } else if (amount > 30 && Math.random() < .22) this.detachPart();
     }
     if (this.hp <= 0) this.destroy(source);
   }
@@ -833,7 +851,7 @@ export class Vehicle {
       this.fireT = .1;
       this.game.fx.fire(this.pos.clone().add(new THREE.Vector3(rand(-1.5, 1.5), .8, rand(-1.5, 1.5))), .8);
     }
-    if (this.beached && (this.cargo.length || this.passengers.length)) this.unloadAtShore();
+    if (this.beached && (this.cargo.length || this.passengers.length) && (!this.isLanding || this.transportPhase === 'assault')) this.unloadAtShore();
   }
 
   // -------------------------------------------------------- TRANSPORT
@@ -917,6 +935,11 @@ export class Vehicle {
     if (hadCargo + riders.length === 0) return;
     g.hud?.notify('LANDING CRAFT — TROOPS AND VEHICLES ASHORE', 2.4);
     this.beached = false;
+    if (this.isLanding) {
+      this.transportPhase = 'return';
+      this.transportT = 0;
+      this.aiTarget = this.basePos;
+    }
   }
 
   syncCargoVisuals() { }

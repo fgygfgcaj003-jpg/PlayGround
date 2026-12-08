@@ -68,13 +68,16 @@ export class AirDefenseSystem {
   buildSites() {
     const cps = this.game.capturePoints || [];
     for (const cp of cps) {
-      if (cp.type === 'carrier') continue; // the carrier already mounts CIWS
       // Keep launchers beside the flag rather than on top of it.
       const a = (cp.x + cp.z) * .0017;
       const x = cp.x + Math.cos(a) * 15;
       const z = cp.z + Math.sin(a) * 15;
       const model = launcherModel();
-      const y = this.game.world.groundAt(x, z);
+      // Site F is the carrier: mount the launcher on the flight deck instead of
+      // the sea floor so it is not underwater.
+      const y = cp.type === 'carrier'
+        ? (cp.alt || 13) + 1.2
+        : this.game.world.groundAt(x, z);
       const face = Math.atan2(-(0 - x), -(0 - z));
       model.group.position.set(x, y, z);
       model.group.rotation.y = face;

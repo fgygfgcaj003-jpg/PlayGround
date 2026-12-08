@@ -130,6 +130,8 @@ export class Soldier {
     impulse.y += 2.2;
     this.knockRagdoll = this.game.spawnRagdoll(this.pos.clone(), this.team, this.role, impulse);
     this.game.fx.blood(this.headPos, this.team);
+    const gy = this.game.world.groundAt(this.pos.x, this.pos.z);
+    this.game.fx.bloodMark(new THREE.Vector3(this.pos.x, gy, this.pos.z), this.team, .7);
     this.game.audio?.hit?.(.5);
   }
 
@@ -157,6 +159,8 @@ export class Soldier {
     if (this.hidden) { this.hidden = false; }
     const dir = source?.pos ? this.pos.clone().sub(source.pos).normalize().multiplyScalar(2.4) : new THREE.Vector3(0, 2, 0);
     this.game.spawnRagdoll(this.pos.clone(), this.team, this.role, dir);
+    const gy = this.game.world.groundAt(this.pos.x, this.pos.z);
+    this.game.fx.bloodMark(new THREE.Vector3(this.pos.x, gy, this.pos.z), this.team, 1);
     this.game.onSoldierDeath(this, source);
     if (this.marker) this.marker.visible = false;
   }
