@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#070b0e" />
   <title>RAVENFIELD — Ultimate Battle Simulator</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%23070b0e'/%3E%3Ccircle cx='32' cy='32' r='16' fill='none' stroke='%23e8614f' stroke-width='3'/%3E%3Cpath d='M32 6v14M32 44v14M6 32h14M44 32h14' stroke='%234b9fe8' stroke-width='3'/%3E%3C/svg%3E" />
-  <script type="module" crossorigin src="./assets/index-BWfzOI2q.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-KMefO28K.css">
+  <script type="module" crossorigin src="./assets/index-B9vkdQlF.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-Dws-tfIE.css">
 </head>
 <body>
   <canvas id="game"></canvas>
@@ -163,7 +163,7 @@
         </section>
         <section class="glass">
           <h3>GAMEPLAY</h3>
-          <label class="row"><span>Camera</span><div class="seg" id="cameraPref"><button data-cam="first">FIRST PERSON</button><button class="active" data-cam="third">THIRD PERSON</button></div></label>
+          <label class="row"><span>Vehicle camera</span><div class="seg" id="cameraPref"><button data-cam="first">FIRST PERSON</button><button class="active" data-cam="third">THIRD PERSON</button></div></label>
           <label class="row"><span>Mobile control layout</span><div class="seg" id="layout"><button data-lay="auto">AUTO</button><button data-lay="touch">TOUCH</button><button data-lay="desktop">KEYS</button></div></label>
           <label class="row"><span>Show performance overlay</span><input id="perfToggle" type="checkbox" checked /></label>
           <label class="row"><span>Crash replay camera</span><input id="replayToggle" type="checkbox" checked /></label>
@@ -216,8 +216,9 @@
         <div class="keyrow"><kbd>C</kbd><span>Crouch</span></div>
         <div class="keyrow"><kbd>R</kbd><span>Reload</span></div>
         <div class="keyrow"><kbd>G</kbd><span>Frag grenade</span></div>
+        <div class="keyrow"><kbd>X</kbd><span>Igla AA missile (on foot) / flares (air)</span></div>
         <div class="keyrow"><kbd>E</kbd><span>Enter / exit vehicle</span></div>
-        <div class="keyrow"><kbd>V</kbd><span>Camera mode</span></div>
+        <div class="keyrow"><kbd>V</kbd><span>Vehicle camera (foot = first person)</span></div>
         <div class="keyrow"><kbd>TAB / M</kbd><span>Tactical map</span></div>
         <div class="keyrow"><kbd>ESC</kbd><span>Pause</span></div>
       </div>
@@ -320,6 +321,8 @@
       <i class="ch t"></i><i class="ch b"></i><i class="ch l"></i><i class="ch r"></i><i class="ch dot"></i>
       <div id="crosshair-hit"></div>
     </div>
+    <div id="lock-target" class="hidden"><i></i><span id="lock-name">LOCK</span></div>
+    <div id="igla-hud"><b>IGLA</b><span id="igla-ammo">×2</span><small id="igla-state">NO LOCK</small></div>
     <div id="vehicle-reticle" class="hidden"><i></i><i></i><i></i><i></i><span id="lock-box"></span></div>
 
     <div class="hud-bottom">
@@ -341,8 +344,9 @@
           <div id="v-alt-wrap"><span>ALT</span><b id="v-alt">0</b><small>M</small></div>
         </div>
         <div class="v-hint" id="v-hint">W/S THROTTLE · A/D STEER · LMB FIRE</div>
+        <div class="v-cm" id="v-cm">FLARES ×4</div>
       </div>
-      <div class="desktop-hints"><span><kbd>E</kbd> ENTER</span><span><kbd>TAB</kbd> MAP</span><span><kbd>V</kbd> CAMERA</span><span><kbd>ESC</kbd> PAUSE</span></div>
+      <div class="desktop-hints"><span><kbd>E</kbd> ENTER</span><span><kbd>TAB</kbd> MAP</span><span><kbd>V</kbd> CAMERA</span><span><kbd>X</kbd> IGLA / FLARES</span><span><kbd>ESC</kbd> PAUSE</span></div>
     </div>
 
     <div id="interact" class="hidden"><kbd>E</kbd><span id="interact-text">ENTER VEHICLE</span></div>
@@ -365,6 +369,7 @@
       <button class="tbtn crouch" data-touch="crouch"><span class="ico"></span><small>CROUCH</small></button>
       <button class="tbtn use" data-touch="use"><span class="ico"></span><small>USE</small></button>
       <button class="tbtn grenade" data-touch="grenade"><span class="ico"></span><small>FRAG</small></button>
+      <button class="tbtn igla" data-touch="igla"><span class="ico"></span><small>IGLA</small></button>
     </div>
     <div class="touch-buttons vehicle-set">
       <button class="tbtn fire veh" data-touch="fire"><span class="ico"></span><small>FIRE</small></button>
@@ -375,6 +380,7 @@
       <button class="tbtn cam" data-touch="camera"><span class="ico"></span><small>CAM</small></button>
       <button class="tbtn exit" data-touch="use"><span class="ico"></span><small>EXIT</small></button>
       <button class="tbtn hover" data-touch="hover"><span class="ico"></span><small>HOVER</small></button>
+      <button class="tbtn flare" data-touch="flare"><span class="ico"></span><small>FLARE</small></button>
     </div>
     <div class="touch-buttons spectator-set">
       <button class="tbtn cam" data-touch="camera"><span class="ico"></span><small>CAM</small></button>
