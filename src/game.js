@@ -18,7 +18,7 @@ import { bindInput } from './input.js';
 const $ = id => document.getElementById(id);
 
 const BASE_SETTINGS = {
-  quality: 'high', adaptive: true, resolutionScale: 1, drawScale: 1,
+  quality: 'high', adaptive: false, resolutionScale: 1, drawScale: 1,
   shadows: 'high', fpsLimit: 60, weather: 'clear', camera: 'third', layout: 'auto',
   perf: true, replayCamera: true, markers: true, volume: .8, music: .35, radio: true,
   sensitivity: 1, stickScale: 1, invertY: false,
@@ -87,7 +87,7 @@ export class Game {
     this.renderer.setSize(window.innerWidth, window.innerHeight, false);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.06;
+    this.renderer.toneMappingExposure = 1.12;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
@@ -107,6 +107,12 @@ export class Game {
       this.settings.botCount = this.device.mobile ? 50 : 80;
     }
     this.quality = this.settings.quality;
+    // Desktop users get a crisp image even if an older saved profile asked
+    // for a reduced render scale.
+    if (!this.device.mobile) {
+      this.settings.adaptive = false;
+      this.settings.resolutionScale = Math.max(1, this.settings.resolutionScale || 1);
+    }
 
     this.fx = new FX(this.scene);
     this.audio = new AudioManager();
@@ -159,9 +165,12 @@ export class Game {
     if (!this.renderer) return;
     const q = this.settings.quality;
     const dpr = window.devicePixelRatio || 1;
-    const cap = q === 'low' ? 1 : q === 'medium' ? 1.4 : 2;
-    const scale = (this.settings.adaptive ? this.dynScale : 1) * this.settings.resolutionScale;
-    this.renderer.setPixelRatio(clamp(Math.min(dpr, cap) * scale, .5, 2));
+    const cap = q === 'low' ? 1.5 : q === 'medium' ? 2 : 2.5;
+    // Never let the dynamic scaler soften the image on desktop: keep at least
+    // 85% of native resolution so the scene stays crisp.
+    const dyn = this.settings.adaptive ? Math.max(.85, this.dynScale) : 1;
+    const scale = dyn * Math.max(.85, this.settings.resolutionScale || 1);
+    this.renderer.setPixelRatio(clamp(Math.min(dpr, cap) * scale, .85, 2.5));
     this.renderer.setSize(window.innerWidth, window.innerHeight, false);
     const sh = this.settings.shadows;
     this.renderer.shadowMap.enabled = sh !== 'off';
@@ -459,7 +468,7 @@ export class Game {
     if (this.adaptClock > 2 && this.settings.adaptive && this.inMatch && !this.paused) {
       this.adaptClock = 0;
       let changed = false;
-      if (this.fps < 42 && this.dynScale > .6) { this.dynScale = Math.max(.6, this.dynScale - .06); changed = true; }
+      if (this.fps < 40 && this.dynScale > .85) { this.dynScale = Math.max(.85, this.dynScale - .05); changed = true; }
       else if (this.fps > 57 && this.dynScale < 1) { this.dynScale = Math.min(1, this.dynScale + .04); changed = true; }
       if (changed) this.applyRendererSettings();
     }
@@ -502,9 +511,10 @@ export class Game {
     }
     const enemy = cfg.team === 'blue' ? 'red' : 'blue';
     if (cfg.mode === 'play' || cfg.mode === 'instant') {
-      const red = Math.floor(cfg.bots / 2), blue = cfg.bots - red;
-      if (cfg.team === 'blue') { this.botTarget = { blue, red }; }
-      else { this.botTarget = { blue: red, red: blue }; }
+      // Equal forces: the enemy gets the odd unit so the human player does not
+      // give their team a free numerical edge.
+      const enemyN = Math.ceil(cfg.bots / 2), ownN = cfg.bots - enemyN;
+      this.botTarget = { [cfg.team]: ownN, [enemy]: enemyN };
     } else if (cfg.mode === 'sandbox') {
       this.botTarget = { [cfg.team]: cfg.bots, [enemy]: 0 };
     } else {
@@ -630,7 +640,7 @@ export class Game {
         const list = sp[cat] || [];
         for (const p of list) {
           const landing = type === 'boat' && base.type === 'beach';
-          const v = new Vehicle(this, type, team, { x: p.x, z: p.z, yaw: p.yaw || 0, ai, landing });
+          const v = new Vehicle(this, type, team, { x: p.x, z: p.z, yaw: p.yaw || 0, ai, landing, variant: p.variant });
           v.addMarker(this.markerTex);
           v.basePos.set(p.x, this.world.groundAt(p.x, p.z), p.z);
           this.vehicles.push(v);

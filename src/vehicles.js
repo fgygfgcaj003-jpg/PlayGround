@@ -63,11 +63,13 @@ export class Vehicle {
     this.swimming = false;
     this.parts = def.parts || {};
     this.detachables = (def.detachables || []).map(d => ({ ...d, detached: false }));
-    this.maneuver = null; this.maneuverCd = rand(5, 12); this.specialEvade = team === 'blue';
+    this.maneuver = null; this.maneuverCd = rand(5, 12); this.specialEvade = type === 'jet' && variant !== 'bomber';
     this.wreckMode = null; this.wreckSpeed = 0; this.wreckVert = 0;
     this.wreckPitch = 0; this.wreckRoll = 0; this.wreckYaw = 0; this.wreckGrounded = false;
     this.wreckSpin = 0; this.detachT = 0; this.lastSkid = 0; this.wreckT = 0;
     this.missileCd = rand(4, 9); this.aiAirTarget = null; this.airScan = 0;
+    this.rocketCd = rand(2, 5); this.rocketsLeft = def.rockets ? def.rockets.count : 0;
+    this.bombCd = rand(3, 7); this.bombsLeft = def.bombs ? def.bombs.count : 0;
     this.cargo = []; this.cargoMax = def.cargoMax || 0; this.inTransport = null;
     this.boarding = false; this.ejectPending = false; this.beached = false;
     this.transportPhase = 'load'; this.transportT = 0;
@@ -98,6 +100,8 @@ export class Vehicle {
   update(dt, cameraYaw = 0, cameraPitch = 0) {
     this.flareCd = Math.max(0, this.flareCd - dt);
     this.missileCd = Math.max(0, (this.missileCd || 0) - dt);
+    this.rocketCd = Math.max(0, (this.rocketCd || 0) - dt);
+    this.bombCd = Math.max(0, (this.bombCd || 0) - dt);
     this.maneuverCd = Math.max(0, (this.maneuverCd || 0) - dt);
     // Loaded aboard a landing craft: the parent ship drives the transform.
     if (this.inTransport) { this.updateCargo(dt); return; }
@@ -114,23 +118,39 @@ export class Vehicle {
     // turret aim
     if (this.def.turret) {
       let desiredYaw = this.turretYaw, desiredPitch = 0;
+      let aimPoint = null;
       if (this.controlled) {
         desiredYaw = cameraYaw - this.yaw;
         desiredPitch = cameraPitch;
-      } else if (this.aiEnemy && this.aiEnemy.pos) {
-        const tx = this.aiEnemy.pos.x - this.pos.x, tz = this.aiEnemy.pos.z - this.pos.z;
-        const ty = (this.aiEnemy.pos.y || this.y + 1) - (this.y + 2);
-        desiredYaw = Math.atan2(-tx, -tz) - this.yaw;
-        desiredPitch = Math.atan2(ty, Math.hypot(tx, tz));
-        if (this.cooldown <= 0) this.fire();
+        const dir = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(cameraPitch, cameraYaw, 0, 'YXZ'));
+        aimPoint = this.pos.clone().addScaledVector(dir, 460);
+      } else {
+        // Air targets take priority so helicopter door/chin guns engage
+        // aircraft instead of staring at the sky.
+        const aimTarget = (this.aiAirTarget && !this.aiAirTarget.destroyed)
+          ? this.aiAirTarget
+          : (this.aiEnemy && !this.aiEnemy.dead ? this.aiEnemy : null);
+        if (aimTarget && aimTarget.pos) {
+          const lead = (this.type === 'heli' || this.type === 'jet') ? this.leadPoint(aimTarget) : aimTarget.pos;
+          const tx = lead.x - this.pos.x, tz = lead.z - this.pos.z;
+          const ty = (lead.y || this.y + 1) - (this.y + 1.8);
+          desiredYaw = Math.atan2(-tx, -tz) - this.yaw;
+          desiredPitch = Math.atan2(ty, Math.max(1, Math.hypot(tx, tz)));
+          aimPoint = lead;
+          const d = this.pos.distanceTo(aimTarget.pos);
+          const range = this.type === 'heli' ? 640 : 240;
+          const dyAim = ((desiredYaw - this.turretYaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+          if (this.cooldown <= 0 && d < range && Math.abs(dyAim) < .45) this.fire(aimPoint);
+        }
       }
       let dy = ((desiredYaw - this.turretYaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
       this.turretYaw += clamp(dy, -dt * 1.8, dt * 1.8);
       if (this.def.turret) this.def.turret.rotation.y = this.turretYaw;
-      this.barrelPitch = lerp(this.barrelPitch, clamp(desiredPitch, -.18, .32), dt * 4);
+      const pitchLimit = this.type === 'heli' ? [-.75, .95] : [-.18, .32];
+      this.barrelPitch = lerp(this.barrelPitch, clamp(desiredPitch, pitchLimit[0], pitchLimit[1]), dt * 5);
       if (this.def.barrel) this.def.barrel.rotation.x = this.barrelPitch;
-      if (this.controlled && this.game.input.fire && this.cooldown <= 0) this.fire();
-      if (this.controlled && this.type === 'tank' && this.game.input.firePrimary && this.cooldown <= 0) this.fire();
+      if (this.controlled && this.game.input.fire && this.cooldown <= 0) this.fire(aimPoint);
+      if (this.controlled && this.type === 'tank' && this.game.input.firePrimary && this.cooldown <= 0) this.fire(aimPoint);
     }
 
     // damage smoke / fire
@@ -150,6 +170,10 @@ export class Vehicle {
   updateGround(dt, ctrl) {
     const isTank = this.type === 'tank';
     const max = this.def.speed;
+    // Amphibious hulls are governed by their water speed (6 km/h for the BTR)
+    // as soon as they are afloat.
+    const waterMax = this.amphibious ? (this.def.waterSpeed || 1.7) : max;
+    if (this.swimming && this.amphibious) this.speed = clamp(this.speed, -waterMax, waterMax);
     let throttle = 0, steer = 0, brake = false;
     if (ctrl) {
       throttle = ctrl.forward || 0;
@@ -194,8 +218,11 @@ export class Vehicle {
     this.swimming = afloat;
     if (afloat) {
       // Planing hull / amphibious BTR: stay on the surface, lose some speed
-      // and rock gently with the swell.
-      this.speed *= (1 - dt * .34);
+      // and rock gently with the swell. Water speed is hard-capped so the BTR
+      // genuinely swims at ~6 km/h instead of driving across the sea.
+      this.speed = clamp(this.speed, -waterMax, waterMax);
+      this.speed *= (1 - dt * .5);
+      if (this.speed > waterMax * .9) this.speed = waterMax;
       const t = this.game.time;
       const targetY = SEA_LEVEL + .42 + Math.sin(t * 1.5 + this.pos.x * .03) * .16
         + Math.sin(t * .9 + this.pos.z * .025) * .1;
@@ -205,6 +232,13 @@ export class Vehicle {
       const wobblePitch = Math.sin(t * 1.2 + this.pos.z * .02) * .035;
       const wobbleRoll = Math.sin(t * 1.7 + this.pos.x * .02) * .05;
       this.group.rotation.set(wobblePitch, this.yaw, wobbleRoll, 'YXZ');
+      // Bow wave / spray so the BTR visibly swims rather than gliding.
+      if (t - (this.lastWake || 0) > .16) {
+        this.lastWake = t;
+        const f = this.forward;
+        this.game.fx?.dust?.(new THREE.Vector3(this.pos.x + f.x * 2.4, SEA_LEVEL + .18, this.pos.z + f.z * 2.4), .45, 0xd6ecea);
+        this.game.fx?.dust?.(new THREE.Vector3(this.pos.x - f.x * 2.0, SEA_LEVEL + .1, this.pos.z - f.z * 2.0), .35, 0xcfe4e3);
+      }
       if (this.def.wheels) for (const w of this.def.wheels) w.rotation.x += this.speed * dt * .7;
       if (this.ai && this.def.weapon && this.aiEnemy && this.cooldown <= 0 &&
         this.pos.distanceTo(this.aiEnemy.pos) < 180) this.fire();
@@ -373,6 +407,23 @@ export class Vehicle {
       }
     }
     if (ctrl && ctrl.fire && this.cooldown <= 0) this.fire();
+    // Bomber ordnance: AI carpet attack and player secondary release.
+    if (this.def.bombs && this.bombCd <= 0) {
+      const drop = (tp) => {
+        this.game.aa?.launchRocket?.(this.pos.clone().add(new THREE.Vector3(0, -1.6, 0)), tp, this.team, this,
+          { dmg: this.def.bombs.dmg, splash: this.def.bombs.splash, speed: 62, arc: 0 });
+        this.bombCd = this.def.bombs.cooldown;
+        this.game.audio?.boom?.(this.pos, .4);
+      };
+      if (this.ai && !aiAir && this.aiEnemy && !this.aiEnemy.dead) {
+        const d = this.pos.distanceTo(this.aiEnemy.pos);
+        if (d < 340 && this.pos.y > this.aiEnemy.pos.y + 24) drop(this.aiEnemy.pos.clone());
+      }
+      if (ctrl && ctrl.fireSecondary) {
+        const dir = this.game.camera.getWorldDirection(new THREE.Vector3());
+        drop(this.pos.clone().addScaledVector(dir, 420));
+      }
+    }
   }
 
   // Predictive aim point for a moving air/ground target.
@@ -439,14 +490,35 @@ export class Vehicle {
     }
     this.y = this.pos.y;
     if (this.def.beacon) this.def.beacon.visible = Math.sin(this.game.time * 4) > 0;
-    if (this.ai && this.def.weapon && this.cooldown <= 0) {
-      const target = aiAir || this.aiEnemy;
-      if (target) {
-        const d = this.pos.distanceTo(target.pos);
-        if (aiAir ? d < 520 : d < 200) this.fire(aiAir ? this.leadPoint(aiAir) : null);
+    // Rocket pods: AI saturation attacks on ground targets, player secondary fire.
+    if (this.def.rockets) {
+      if (this.ai && this.rocketCd <= 0 && !aiAir && this.aiEnemy && !this.aiEnemy.dead) {
+        const d = this.pos.distanceTo(this.aiEnemy.pos);
+        if (d > 70 && d < 430) this.fireRockets(this.aiEnemy.pos, 2);
+      }
+      if (ctrl && ctrl.fireSecondary && this.rocketCd <= 0) {
+        const dir = this.game.camera.getWorldDirection(new THREE.Vector3());
+        const tp = this.pos.clone().addScaledVector(dir, 520);
+        this.fireRockets(tp, 2);
       }
     }
-    if (ctrl && ctrl.fire && this.cooldown <= 0) this.fire();
+  }
+
+  // Unguided 70 mm rocket salvo from the helicopter pods.
+  fireRockets(targetPos, count = 2) {
+    if (!this.def.rockets || this.destroyed) return;
+    const r = this.def.rockets;
+    const yawE = new THREE.Euler(0, this.yaw, 0);
+    let origin = this.pos.clone();
+    for (let i = 0; i < count; i++) {
+      const side = i % 2 === 0 ? -1 : 1;
+      const off = new THREE.Vector3(side * 1.35, -.15, .2).applyEuler(yawE);
+      origin = this.pos.clone().add(off);
+      this.game.aa?.launchRocket?.(origin, targetPos, this.team, this, { dmg: r.dmg, splash: r.splash });
+    }
+    this.rocketCd = r.cooldown;
+    this.game.audio?.boom?.(this.pos, .3);
+    this.game.fx?.muzzle?.(origin, this.forward, 1.4);
   }
 
   updateBoat(dt, ctrl) {
@@ -513,7 +585,7 @@ export class Vehicle {
   }
 
   aiFly(dt, heli = false) {
-    const air = this.aiAirTarget && !this.aiAirTarget.destroyed ? this.aiAirTarget : null;
+    const air = (this.variant !== 'bomber' && this.aiAirTarget && !this.aiAirTarget.destroyed) ? this.aiAirTarget : null;
     const groundTarget = this.aiEnemy && !this.aiEnemy.dead ? this.aiEnemy : null;
     const targetPos = air ? air.pos : (groundTarget ? groundTarget.pos : this.aiTarget);
     if (!targetPos) {

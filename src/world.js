@@ -160,7 +160,7 @@ void main(){
   foam += smoothstep(0.92, 1.25, n3*0.65 + n4*0.45) * 0.16;
   col = mix(col, vec3(0.87,0.94,0.93), clamp(foam,0.0,1.0)*0.86);
   col *= (1.0 - uNight*0.62);
-  col = mix(col, uFogColor, smoothstep(900.0, 2600.0, length(cameraPosition - vWorld))*0.85);
+  col = mix(col, uFogColor, smoothstep(1400.0, 3400.0, length(cameraPosition - vWorld))*0.7);
   gl_FragColor = vec4(col, 1.0);
 }`;
 
@@ -275,7 +275,7 @@ export class World {
     this.sun.shadow.bias = -0.00045; this.sun.shadow.normalBias = .05;
     s.add(this.sun); s.add(this.sun.target);
     this.ambient = new THREE.AmbientLight(0x5c7386, .22); s.add(this.ambient);
-    s.fog = new THREE.FogExp2(0xa8c0c8, .00085);
+    s.fog = new THREE.FogExp2(0xa8c0c8, .0006);
     this.fogColor = new THREE.Color(0xa8c0c8);
   }
 
@@ -521,7 +521,7 @@ export class World {
   setWeather(w) {
     this.weather = w;
     const fog = this.scene.fog;
-    const clear = { fog: .00085, sun: 1, hemi: 1, rain: 0, storm: 0, wind: 0 };
+    const clear = { fog: .0006, sun: 1, hemi: 1, rain: 0, storm: 0, wind: 0 };
     const rain = { fog: .0016, sun: .55, hemi: .75, rain: 1, storm: 0, wind: 3 };
     const foggy = { fog: .0045, sun: .5, hemi: .85, rain: 0, storm: .2, wind: 1 };
     const storm = { fog: .003, sun: .26, hemi: .55, rain: 2, storm: 1, wind: 8 };

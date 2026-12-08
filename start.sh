@@ -22,6 +22,12 @@ timed() {
   return "$status"
 }
 
+# Worker metadata lives outside the project. Fall back to the documented
+# controller location when OPENCODE_WEB_DIR is not exported.
+WEB_DIR="${OPENCODE_WEB_DIR:-${RUNNER_TEMP:-/home/runner/work/_temp}/omgithub-web}"
+export WEB_DIR
+mkdir -p "$WEB_DIR"
+
 # 1. Dependencies: install once per worker, or whenever Vite is missing.
 if [[ ! -x node_modules/.bin/vite ]]; then
   if [[ -f package-lock.json ]]; then
@@ -48,12 +54,18 @@ else
   echo "[timing] vite build: skipped (dist up to date)"
 fi
 
-# 3. Publish the deployment metadata the controller reads.
+if [[ ! -f dist/index.html ]]; then
+  echo "Build did not produce dist/index.html" >&2
+  exit 1
+fi
+
+# 3. Publish the deployment metadata the controller reads. The built directory
+# is always the absolute path of dist/ inside PROJECT_DIR.
 timed "deployment-output" node -e '
   const fs = require("node:fs");
   const path = require("node:path");
   const root = process.cwd();
-  const out = process.env.OPENCODE_WEB_DIR || path.join(root, ".omgithub-web");
+  const out = process.env.WEB_DIR;
   fs.mkdirSync(out, { recursive: true });
   fs.writeFileSync(
     path.join(out, "deployment-output.json"),

@@ -154,6 +154,7 @@ export function buildCarrier(world) {
   try {
     const jet1 = buildJet('blue'); jet1.group.position.set(18, 15.95, 52); jet1.group.rotation.y = .35; jet1.group.scale.setScalar(1.0); group.add(jet1.group);
     const jet2 = buildJet('blue', 'attack'); jet2.group.position.set(-8, 15.95, 28); jet2.group.rotation.y = .35; group.add(jet2.group);
+    const bomber = buildJet('blue', 'bomber'); bomber.group.position.set(-12, 16.2, 8); bomber.group.rotation.y = .16; group.add(bomber.group);
     const heli = buildHelicopter('blue'); heli.group.position.set(18, 15.75, -40); heli.group.rotation.y = 1.2; heli.group.scale.setScalar(.9); group.add(heli.group);
     world.carrierRotors = [heli.rotor];
   } catch (e) { console.warn('carrier aircraft', e); }
@@ -195,6 +196,7 @@ export function buildCarrier(world) {
       jets: [
         { x: cx + 12, z: cz + 110, yaw: 0, y: 14.56 },
         { x: cx - 12, z: cz + 95, yaw: 0, y: 14.56 },
+        { x: cx + 4, z: cz + 72, yaw: 0, y: 14.56, variant: 'bomber' },
       ],
       helis: [{ x: cx + 16, z: cz + 130, yaw: 1.57, y: 14.56 }],
       infantry: [

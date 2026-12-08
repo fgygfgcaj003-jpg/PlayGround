@@ -40,8 +40,75 @@ try {
 }
 
 const views = [['desktop', 1440, 900], ['mobile', 390, 844]];
+const RENDER_TIMEOUT = Number(process.env.CAPTURE_RENDER_TIMEOUT_MS) || 120000;
 let browser;
 const defects = [];
+
+async function navigate(page, resetErrors) {
+  let response = null;
+  let navError = null;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    resetErrors();
+    try {
+      const started = performance.now();
+      response = await page.goto(url, { waitUntil: 'load', timeout: 60000 });
+      timing(`navigation (attempt ${attempt})`, started);
+      if (response && response.ok()) {
+        const type = (response.headers()['content-type'] || '').toLowerCase();
+        if (type.includes('text/html')) return response;
+        navError = new Error(`unexpected content-type "${type || '(none)'}" loading ${url}`);
+      } else {
+        navError = new Error(`HTTP ${response?.status() ?? 'no response'} loading ${url}`);
+        if (response && ![404, 408, 429, 500, 502, 503, 504].includes(response.status())) {
+          throw defect(navError);
+        }
+      }
+    } catch (error) {
+      if (error.exitCode) throw error;
+      navError = error;
+    }
+    if (attempt < 3) await page.waitForTimeout(1500 * attempt);
+  }
+  throw transient(navError || new Error('navigation failed'));
+}
+
+async function waitForRender(page, name, errors) {
+  const started = performance.now();
+  try {
+    await page.waitForFunction(() => {
+      const fatal = document.getElementById('fatal');
+      if (fatal && !fatal.classList.contains('hidden')) return true;
+      const loading = document.getElementById('loading');
+      const menu = document.getElementById('menu');
+      return Boolean(window.game?.world) &&
+        Boolean(loading?.classList.contains('hidden')) &&
+        Boolean(menu) && !menu.classList.contains('hidden');
+    }, null, { timeout: RENDER_TIMEOUT });
+    timing(`render wait (${name})`, started);
+  } catch (error) {
+    timing(`render wait (${name}) failed`, started);
+    await page.screenshot({
+      path: join(outDir, `failure-${name}.png`),
+      timeout: 30000
+    }).catch(() => {});
+    const state = await page.evaluate(() => ({
+      hasGame: Boolean(window.game),
+      hasWorld: Boolean(window.game?.world),
+      loadingHidden: Boolean(document.getElementById('loading')?.classList.contains('hidden')),
+      menuHidden: document.getElementById('menu')?.classList.contains('hidden') ?? true
+    })).catch(() => null);
+    const currentErrors = errors();
+    if (currentErrors.length || state?.hasWorld || state?.loadingHidden) {
+      const detail = currentErrors.length
+        ? `; page errors: ${currentErrors.slice(0, 4).join(' | ')}`
+        : `; state: ${JSON.stringify(state)}`;
+      throw defect(new Error(`app did not render (${name}): ${error.message}${detail}`));
+    }
+    // The document loaded but the module bundle never started. This is usually
+    // a cold/still-rolling deployment, so let the controller retry.
+    throw transient(new Error(`app did not render in time (${name}): ${error.message}`));
+  }
+}
 
 try {
   const launchStarted = performance.now();
@@ -71,46 +138,38 @@ try {
       page.setDefaultTimeout(30000);
 
       const pageErrors = [];
+      const consoleErrors = [];
+      const badResponses = [];
+      const failedRequests = [];
+      const resetErrors = () => {
+        pageErrors.length = 0;
+        consoleErrors.length = 0;
+        badResponses.length = 0;
+        failedRequests.length = 0;
+      };
       page.on('pageerror', error => pageErrors.push(error.message));
       page.on('console', message => {
-        if (message.type() === 'error') pageErrors.push(message.text());
+        if (message.type() === 'error') consoleErrors.push(message.text());
+      });
+      page.on('response', response => {
+        if (response.status() >= 400) {
+          badResponses.push({
+            status: response.status(),
+            url: response.url(),
+            type: response.request().resourceType()
+          });
+        }
+      });
+      page.on('requestfailed', request => {
+        failedRequests.push({
+          url: request.url(),
+          type: request.resourceType(),
+          error: request.failure()?.errorText || 'request failed'
+        });
       });
 
-      // The public preview can briefly return 404 while a deployment rolls.
-      // Retry that and 5xx/network failures, then report them as transient.
-      let response = null;
-      let navError = null;
-      for (let attempt = 1; attempt <= 3; attempt++) {
-        try {
-          response = await page.goto(url, { waitUntil: 'load', timeout: 60000 });
-          if (response && response.ok()) break;
-          navError = new Error(`HTTP ${response?.status() ?? 'no response'} loading ${url}`);
-          if (response && ![404, 408, 429, 500, 502, 503, 504].includes(response.status())) {
-            throw defect(navError);
-          }
-        } catch (error) {
-          if (error.exitCode) throw error;
-          navError = error;
-        }
-        if (attempt < 3) await page.waitForTimeout(1500 * attempt);
-      }
-      if (!response || !response.ok()) throw transient(navError || new Error('navigation failed'));
-
-      const renderStarted = performance.now();
-      try {
-        await page.waitForFunction(() => {
-          const fatal = document.getElementById('fatal');
-          if (fatal && !fatal.classList.contains('hidden')) return true;
-          const loading = document.getElementById('loading');
-          const menu = document.getElementById('menu');
-          return Boolean(window.game?.world) &&
-            Boolean(loading?.classList.contains('hidden')) &&
-            Boolean(menu) && !menu.classList.contains('hidden');
-        }, null, { timeout: 90000 });
-      } catch (error) {
-        throw defect(new Error(`app did not render (${name}): ${error.message}`));
-      }
-      timing(`render wait (${name})`, renderStarted);
+      await navigate(page, resetErrors);
+      await waitForRender(page, name, () => [...pageErrors, ...consoleErrors]);
 
       const fatalText = await page.evaluate(() => {
         const fatal = document.getElementById('fatal');
@@ -127,8 +186,28 @@ try {
       }).catch(error => { throw transient(error); });
       timing(`screenshot (${name})`, shotStarted);
 
+      const blocking = [
+        ...badResponses.filter(r => ['document', 'script', 'stylesheet'].includes(r.type)),
+        ...failedRequests.filter(r => ['document', 'script', 'stylesheet'].includes(r.type))
+      ];
+      const nonResourceConsoleErrors = consoleErrors.filter(
+        message => !/^Failed to load resource:/i.test(message)
+      );
       if (pageErrors.length) {
         defects.push(new Error(`${name} page errors: ${pageErrors.slice(0, 4).join(' | ')}`));
+      } else if (nonResourceConsoleErrors.length) {
+        defects.push(new Error(`${name} console errors: ${nonResourceConsoleErrors.slice(0, 4).join(' | ')}`));
+      } else if (blocking.length) {
+        defects.push(new Error(
+          `${name} blocking resource failures: ${blocking.slice(0, 4).map(r => `${r.status || r.error} ${r.type} ${r.url}`).join(' | ')}`
+        ));
+      } else {
+        const warnings = [
+          ...badResponses.map(r => `HTTP ${r.status} ${r.type} ${r.url}`),
+          ...failedRequests.map(r => `${r.error} ${r.type} ${r.url}`),
+          ...consoleErrors.filter(message => /^Failed to load resource:/i.test(message))
+        ];
+        if (warnings.length) console.log(`[warning] ${name}: ${warnings.slice(0, 6).join(' | ')}`);
       }
     } catch (error) {
       if (error.exitCode === 75) throw error;

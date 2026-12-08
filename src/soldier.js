@@ -88,6 +88,27 @@ export function buildSoldierModel(team, role = 'rifleman') {
   // rank / team patch
   b.box(.1, .12, .02, t.accent, [-.18, .53, -.17]);
   b.box(.1, .05, .02, 0xe9e5d5, [-.18, .56, -.182]);
+  // ---- extra kit: shoulder pads, rig straps, pouches, radio, face
+  for (const s of [-1, 1]) {
+    b.box(.16, .13, .3, uni2, [s * .29, .56, 0]);
+    b.box(.12, .05, .32, 0x232824, [s * .3, .61, 0]);
+    b.box(.055, .34, .04, 0x1b211e, [s * .14, .45, -.17], [0, 0, s * .06]);
+  }
+  b.box(.1, .06, .03, 0x8a8f7e, [0, .44, -.185]);
+  b.box(.13, .13, .08, 0x39402f, [-.16, .27, -.2]);
+  b.box(.1, .1, .07, 0x2f3529, [.17, .26, -.2]);
+  b.box(.07, .12, .07, 0x5a5d43, [.22, .4, -.16]);
+  b.box(.06, .1, .06, 0x6a5a3a, [-.22, .4, -.16]);
+  b.box(.16, .22, .09, 0x22281f, [.14, .5, .34]); // radio
+  b.cyl(.012, .012, .55, 4, 0x151a15, [.2, .78, .34]); // antenna
+  b.cyl(.07, .07, .14, 6, 0x4a5138, [-.2, .3, .3], [0, 0, Math.PI / 2]); // canteen
+  b.box(.05, .07, .05, 0xa97a58, [0, .81, -.17]); // nose
+  b.box(.09, .02, .03, 0x5a3b2c, [0, .755, -.165]); // mouth
+  for (const s of [-1, 1]) b.box(.03, .06, .05, 0xa97a58, [s * .155, .81, -.01]); // ears
+  b.box(.34, .035, .32, 0x2a3129, [0, .855, .02]); // helmet band
+  b.box(.22, .05, .05, 0x141a18, [0, .9, -.15]); // goggles
+  b.box(.08, .07, .03, 0xb0a86a, [0, .16, -.17]); // belt buckle
+  b.box(.11, .2, .08, 0x252a22, [.24, .05, .06]); // holster
   camoPatches(b, uni2, [[0, .42, .166, .35, .3], [.18, .3, .165, .15, .2]], 9 + (team === 'red' ? 3 : 0));
   const torso = b.mesh(mat); torso.position.y = .95;
   group.add(torso);
@@ -102,6 +123,8 @@ export function buildSoldierModel(team, role = 'rifleman') {
     ab.box(.13, .13, .17, 0x252b28, [side * .015, -.69, -.02]); // glove
     if (role === 'medic') ab.box(.08, .1, .02, 0xd8d9cf, [side * .08, -.22, -.085]);
     if (role === 'engineer') ab.box(.09, .06, .02, 0xd4b456, [side * .08, -.24, -.085]);
+    ab.box(.12, .1, .15, 0x2a302b, [0, -.35, 0]); // elbow pad
+    ab.box(.1, .1, .1, 0x1e2420, [0, -.74, -.02]); // glove knuckles
     if (isGun) {
       // rifle held in right hand: points -Z
       const gunY = -.7;
@@ -115,6 +138,11 @@ export function buildSoldierModel(team, role = 'rifleman') {
       ab.box(.045, .09, .05, 0x0f1413, [0, gunY + .14, -.25]); // sight
       ab.box(.03, .04, .04, 0x6b4c38, [0, gunY - .01, -.55]); // handguard
       ab.box(.1, .06, .04, 0x4a4f48, [0, gunY + .035, -1.1]);
+      ab.box(.05, .05, .16, 0x101413, [0, gunY + .1, -.62]); // optic
+      ab.box(.03, .03, .2, 0x1a1e1c, [0, gunY + .15, -.55]);
+      ab.box(.015, .13, .015, 0x252a27, [-.035, gunY - .05, -1.0]); // bipod
+      ab.box(.015, .13, .015, 0x252a27, [.035, gunY - .05, -1.0]);
+      ab.box(.03, .14, .03, 0x2a302b, [0, gunY - .12, -.62]); // foregrip
     }
     const mesh = ab.mesh(mat);
     const pivot = new THREE.Group();
@@ -135,6 +163,9 @@ export function buildSoldierModel(team, role = 'rifleman') {
     lb.box(.19, .14, .27, 0x20241f, [0, -.83, -.045]); // boot
     lb.box(.2, .05, .3, 0x151815, [0, -.9, -.05]);
     lb.box(.17, .08, .14, 0x2a2e28, [0, -.76, -.1]);
+    lb.box(.18, .12, .2, 0x2b302a, [0, -.38, -.02]); // knee pad
+    lb.box(.2, .03, .29, 0x101310, [0, -.92, -.05]); // sole
+    lb.box(.14, .06, .1, 0x1a1e1a, [0, -.82, -.18]); // toe cap
     if (role === 'support') lb.box(.13, .12, .03, 0x9a8b52, [0, -.3, -.11]);
     const mesh = lb.mesh(mat);
     const pivot = new THREE.Group(); pivot.position.set(side * .135, .95, 0);

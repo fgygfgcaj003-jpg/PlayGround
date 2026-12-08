@@ -179,7 +179,7 @@ export function buildAPC(team) {
   group.userData.dims = { w: 2.9, h: 2.6, l: 6.7 };
   return {
     group, turret, name: 'M1126 STRYKER', type: 'apc', role: 'APC', hp: 460, speed: 19, reverse: 9, accel: 8, seats: 8,
-    amphibious: true, waterSpeed: 8,
+    amphibious: true, waterSpeed: 1.7,
     markerY: 3.2, camOffset: [0, 3.0, 9], cockpit: [0, 2.35, -1.6], exit: [0, 1.2, 3.8],
     wheels: [], weapon: { name: 'M2 .50 CAL', dmg: 26, splash: 0, cooldown: .11, ammo: 400, cal: 'mg' }
   };
@@ -259,7 +259,8 @@ export function buildJet(team, variant = 'fighter') {
   const p = teamPaint(team);
   const group = new THREE.Group();
   const b = new PartBuilder();
-  const heavy = variant === 'attack';
+  const bomber = variant === 'bomber';
+  const heavy = variant === 'attack' || bomber;
   // fuselage
   b.add(taperBox(1.55, 1.25, 7.4, .7, .68, 0, .12), p.base, [0, 0, .4]);
   b.add(taperBox(1.2, .9, 3.0, .5, .35, 0), p.base2, [0, -.02, -4.4]);
@@ -274,7 +275,7 @@ export function buildJet(team, variant = 'fighter') {
   b.sphere(.21, 0x303630, [0, .52, -2.28], 6, [1, .9, 1.05]);
   // wings (swept planforms) — separate meshes so battle damage can tear them off
   const wingShape = new THREE.Shape();
-  wingShape.moveTo(0, 2.6); wingShape.lineTo(heavy ? 5.6 : 4.9, .4); wingShape.lineTo(heavy ? 5.6 : 4.9, -.6);
+  wingShape.moveTo(0, 2.6); wingShape.lineTo(bomber ? 7.2 : heavy ? 5.6 : 4.9, .4); wingShape.lineTo(bomber ? 7.2 : heavy ? 5.6 : 4.9, -.6);
   wingShape.lineTo(0, -1.9); wingShape.closePath();
   const wingGeo = new THREE.ExtrudeGeometry(wingShape, { depth: .16, bevelEnabled: false });
   wingGeo.rotateX(-Math.PI / 2); wingGeo.translate(0, .05, 0);
@@ -310,6 +311,20 @@ export function buildJet(team, variant = 'fighter') {
     b.cyl(.42, .48, 1.1, 10, p.metal, [s * .48, -.05, 4.4], [Math.PI / 2, 0, 0]);
     b.cyl(.34, .34, .2, 10, 0x121514, [s * .48, -.05, 4.98], [Math.PI / 2, 0, 0]);
   }
+  // four-engine bomber nacelles
+  if (bomber) for (const s of [-1, 1]) {
+    b.cyl(.5, .56, 2.4, 10, p.metal, [s * 2.1, -.12, 2.2], [Math.PI / 2, 0, 0]);
+    b.cyl(.4, .4, .25, 10, 0x121514, [s * 2.1, -.12, 3.5], [Math.PI / 2, 0, 0]);
+    b.box(.2, .5, 1.2, p.dark, [s * 2.1, .15, 2.2]);
+  }
+  // bomb bay / heavy ordnance
+  if (bomber) {
+    b.box(1.5, .45, 3.2, 0x1b201e, [0, -.62, .7]);
+    for (let i = 0; i < 4; i++) {
+      b.cyl(.14, .14, .85, 6, 0x9c9a8c, [-.5 + i * .33, -.78, .4], [Math.PI / 2, 0, 0]);
+      b.cone(.14, .3, 6, 0x8a3a30, [-.5 + i * .33, -.78, -.05], [-Math.PI / 2, 0, 0]);
+    }
+  }
   // pylons & missiles
   for (const s of [-1, 1]) {
     for (let i = 0; i < 2; i++) {
@@ -341,17 +356,21 @@ export function buildJet(team, variant = 'fighter') {
   b.box(.55, .22, .05, p.dark, [0, -.35, -1.0]);
   group.add(b.mesh(vertexMat()));
 
-  group.userData.dims = { w: heavy ? 11.4 : 10, h: 2.6, l: 15 };
+  if (bomber) group.scale.setScalar(1.35);
+  group.userData.dims = { w: bomber ? 19.4 : heavy ? 11.4 : 10, h: bomber ? 3.5 : 2.6, l: bomber ? 20 : 15 };
   return {
-    group, gear, canopy, navL, navR, parts: { wingL, wingR, tail }, name: heavy ? 'A-9 WARDEN' : 'F/A-27 VECTOR', type: 'jet', role: heavy ? 'ATTACK' : 'FIGHTER',
-    hp: 320, speed: 95, maxSpeed: heavy ? 82 : 115, stall: 34, accel: 16, seats: 1, markerY: 3.0,
-    camOffset: [0, 5, 15], cockpit: [0, .75, -2.15], exit: [0, 1.3, 0],
+    group, gear, canopy, navL, navR, parts: { wingL, wingR, tail },
+    name: bomber ? 'B-52 STRATOFORTRESS' : heavy ? 'A-9 WARDEN' : 'F/A-27 VECTOR', type: 'jet',
+    role: bomber ? 'BOMBER' : heavy ? 'ATTACK' : 'FIGHTER',
+    hp: bomber ? 620 : 320, speed: bomber ? 82 : 95, maxSpeed: bomber ? 74 : heavy ? 82 : 115, stall: bomber ? 30 : 34, accel: bomber ? 10 : 16, seats: 1, markerY: bomber ? 4.2 : 3.0,
+    camOffset: bomber ? [0, 9, 24] : [0, 5, 15], cockpit: [0, .75, -2.15], exit: [0, 1.3, 0],
     detachables: [
       { name: 'wingL', obj: wingL, threshold: .56 },
       { name: 'wingR', obj: wingR, threshold: .56 },
       { name: 'tail', obj: tail, threshold: .3 }
     ],
-    weapon: { name: '20MM CANNON', dmg: 32, splash: 1.4, cooldown: .085, ammo: 500, cal: 'cannon' }
+    weapon: { name: bomber ? 'TAIL 20MM' : '20MM CANNON', dmg: bomber ? 22 : 32, splash: 1.4, cooldown: .085, ammo: 500, cal: 'cannon' },
+    bombs: bomber ? { name: 'MK-82', count: 8, dmg: 150, splash: 17, cooldown: 6 } : null
   };
 }
 
@@ -396,6 +415,20 @@ export function buildHelicopter(team, variant = 'transport') {
     b.cyl(.22, .22, 1.2, 8, p.dark, [s * 1.35, -.3, .2], [Math.PI / 2, 0, 0]);
     for (let i = 0; i < 4; i++) b.cyl(.045, .045, .15, 5, 0x1c1c1a, [s * 1.35 + Math.cos(i) * .1, -.3 + Math.sin(i) * .1, -.42], [Math.PI / 2, 0, 0]);
   }
+  // chin gun turret (independent aim)
+  const turret = new THREE.Group(); turret.position.set(0, -.6, -2.45);
+  const tg = new PartBuilder();
+  tg.cyl(.19, .21, .2, 8, p.dark, [0, 0, 0]);
+  tg.box(.28, .24, .34, p.base2, [0, -.03, .04]);
+  turret.add(tg.mesh(vertexMat()));
+  const barrel = new THREE.Group(); barrel.position.set(0, -.02, -.12);
+  const gb = new PartBuilder();
+  gb.cyl(.045, .055, 1.05, 6, 0x1b1f1e, [0, 0, -.55], [Math.PI / 2, 0, 0]);
+  gb.cyl(.075, .075, .16, 6, 0x2a2f2d, [0, 0, -1.08], [Math.PI / 2, 0, 0]);
+  gb.box(.1, .08, .18, 0x202524, [0, .08, -.2]);
+  barrel.add(gb.mesh(vertexMat()));
+  turret.add(barrel);
+  group.add(turret);
   // rotor
   const rotor = new THREE.Group(); rotor.position.set(0, 1.9, .4);
   const rb = new PartBuilder();
@@ -418,13 +451,14 @@ export function buildHelicopter(team, variant = 'transport') {
   group.add(b.mesh(vertexMat()));
   group.userData.dims = { w: 3, h: 3.4, l: 12 };
   return {
-    group, rotor, tailRotor, glass, beacon, parts: { rotor, tailRotor, glass }, name: 'UH-60 BLACKHAWK', type: 'heli', role: 'TRANSPORT', hp: 380, speed: 48, accel: 9, seats: 6,
+    group, rotor, tailRotor, glass, beacon, turret, barrel, parts: { rotor, tailRotor, glass }, name: 'UH-60 BLACKHAWK', type: 'heli', role: 'TRANSPORT', hp: 380, speed: 48, accel: 9, seats: 6,
     markerY: 3.8, camOffset: [0, 4.2, 15], cockpit: [0, 1.0, -2.4], exit: [2, 1, 0],
     detachables: [
       { name: 'tailRotor', obj: tailRotor, threshold: .42 },
       { name: 'rotor', obj: rotor, threshold: .16 }
     ],
-    weapon: { name: 'M134 MINIGUN', dmg: 20, splash: 0, cooldown: .07, ammo: 600, cal: 'mg' }
+    weapon: { name: 'M134 MINIGUN', dmg: 20, splash: 0, cooldown: .07, ammo: 600, cal: 'mg' },
+    rockets: { name: 'HYDRA 70', count: 12, dmg: 62, splash: 7, cooldown: 1.1 }
   };
 }
 

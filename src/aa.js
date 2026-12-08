@@ -60,6 +60,7 @@ export class AirDefenseSystem {
     this.game = game;
     this.sites = [];
     this.missiles = [];
+    this.rockets = [];
     this.decoys = [];
     this.trailT = 0;
     this.buildSites();
@@ -92,8 +93,9 @@ export class AirDefenseSystem {
 
   clear() {
     for (const m of this.missiles) { this.game.scene.remove(m.mesh); m.mesh.material?.dispose?.(); }
+    for (const r of this.rockets) { this.game.scene.remove(r.mesh); r.mesh.material?.dispose?.(); }
     for (const d of this.decoys) { this.game.scene.remove(d.mesh); d.mesh.material?.dispose?.(); }
-    this.missiles.length = 0; this.decoys.length = 0;
+    this.missiles.length = 0; this.rockets.length = 0; this.decoys.length = 0;
     for (const s of this.sites) { s.target = null; s.cooldown = rand(1, 4); s.owner = 'neutral'; }
     this.game.lockTarget = null;
   }
@@ -185,6 +187,28 @@ export class AirDefenseSystem {
       }
     }
 
+    // Unguided rockets.
+    for (let i = this.rockets.length - 1; i >= 0; i--) {
+      const r = this.rockets[i];
+      r.life -= dt;
+      r.vel.y -= 2.2 * dt;
+      r.pos.addScaledVector(r.vel, dt);
+      r.mesh.position.copy(r.pos);
+      _q.setFromUnitVectors(Z_AXIS, r.vel.clone().normalize());
+      r.mesh.quaternion.copy(_q);
+      if (this.trailT <= 0) {
+        g.fx.smoke(r.pos.clone(), .12, .55, 0xb8b6aa);
+        g.fx.fire(r.pos.clone(), .1);
+      }
+      const ground = g.world.groundAt(r.pos.x, r.pos.z);
+      const near = r.targetPos && r.pos.distanceToSquared(r.targetPos) < 9;
+      if (near || r.life <= 0 || r.pos.y < ground + .3 || r.pos.y < SEA_LEVEL - .5) {
+        this.detonateRocket(r);
+        this.rockets.splice(i, 1);
+      }
+    }
+    if (this.trailT <= 0) this.trailT = .035;
+
     // Missiles.
     for (let i = this.missiles.length - 1; i >= 0; i--) {
       const m = this.missiles[i];
@@ -266,6 +290,32 @@ export class AirDefenseSystem {
     return m;
   }
 
+  // Unguided 70 mm rocket (helicopter pods). Flies straight to a point and
+  // detonates with splash damage.
+  launchRocket(origin, targetPos, team, source = null, opts = {}) {
+    const mesh = new THREE.Mesh(MISSILE_GEO, new THREE.MeshStandardMaterial({
+      color: 0xcfc8b2, roughness: .6, metalness: .2, emissive: 0x4a1a0a, emissiveIntensity: .4
+    }));
+    mesh.scale.setScalar(.8);
+    mesh.position.copy(origin);
+    this.game.scene.add(mesh);
+    const aim = targetPos ? new THREE.Vector3().copy(targetPos) : origin.clone().add(new THREE.Vector3(0, 0, -400));
+    const dir = aim.clone().sub(origin);
+    const dist = Math.max(1, dir.length());
+    dir.normalize();
+    // Small upward arc for a believable rocket trajectory.
+    dir.y += opts.arc != null ? opts.arc : clamp(dist / 900, 0, .28);
+    dir.normalize();
+    const speed = opts.speed || 105;
+    this.rockets.push({
+      mesh, pos: origin.clone(), vel: dir.multiplyScalar(speed), speed,
+      team, source, life: Math.min(8, dist / speed + 1.2),
+      targetPos: aim, dmg: opts.dmg || 62, splash: opts.splash || 7
+    });
+    this.game.audio.boom(origin, .16);
+    return this.rockets[this.rockets.length - 1];
+  }
+
   playerLaunch(playerCtrl, target = null) {
     const g = this.game, s = playerCtrl.s;
     if (!s || s.dead || playerCtrl.iglaAmmo <= 0 || playerCtrl.iglaCd > 0) return false;
@@ -309,6 +359,13 @@ export class AirDefenseSystem {
     this.game.audio.launch?.(v.pos);
     this.game.hud?.notify('FLARES DEPLOYED — ' + v.flares + ' SALVO LEFT', 2);
     return true;
+  }
+
+  detonateRocket(r) {
+    const pos = r.pos.clone();
+    this.game.explode(pos, r.splash || 7, r.dmg || 62, r.team, r.source, false);
+    if (r.mesh.parent) this.game.scene.remove(r.mesh);
+    r.mesh.material?.dispose?.();
   }
 
   detonate(m) {

@@ -178,6 +178,7 @@ export class PlayerController {
     g.input.brake = (this.key('Space') || this.touchBrake) && !this.inVehicle;
     g.input.fire = !!g.mouseDown || !!this.touchFire || (!!this.inVehicle && this.key('KeyF'));
     g.input.firePrimary = g.input.fire;
+    g.input.fireSecondary = !!this.aimHeld;
     g.input.aim = !!this.aimHeld;
     g.input.up = this.key('Space') || this.touchUp;
     g.input.down = this.key('ControlLeft', 'ControlRight') || this.touchDown;

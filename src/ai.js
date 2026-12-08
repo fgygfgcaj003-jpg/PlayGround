@@ -238,15 +238,27 @@ export class BotDirector {
         const gh = g.world.groundAt(s.pos.x, s.pos.z);
         const deep = gh < SEA_LEVEL - .75;
         s.swimming = deep;
-        const targetY = deep ? Math.max(gh + .2, SEA_LEVEL + .46) : gh;
-        s.pos.y = THREE.MathUtils.lerp(s.pos.y, targetY, Math.min(1, dt * (deep ? 5 : 18)));
+        if (deep && s.pos.y > SEA_LEVEL + 1.4) {
+          // Walked off the carrier deck / pier: enter the water cleanly instead
+          // of slowly sinking through the sea floor.
+          s.pos.y = SEA_LEVEL + .46;
+          g.fx?.dust?.(new THREE.Vector3(s.pos.x, SEA_LEVEL + .1, s.pos.z), 1.1, 0xcfe4e3);
+        } else {
+          const targetY = deep ? Math.max(gh + .2, SEA_LEVEL + .46) : gh;
+          s.pos.y = THREE.MathUtils.lerp(s.pos.y, targetY, Math.min(1, dt * (deep ? 9 : 18)));
+        }
         s.yaw = Math.atan2(-dx, -dz);
         moving = true;
       } else {
         const gh = g.world.groundAt(s.pos.x, s.pos.z);
         const deep = gh < SEA_LEVEL - .75;
         s.swimming = deep;
-        s.pos.y = THREE.MathUtils.lerp(s.pos.y, deep ? Math.max(gh + .2, SEA_LEVEL + .46) : gh, Math.min(1, dt * (deep ? 5 : 14)));
+        if (deep && s.pos.y > SEA_LEVEL + 1.4) {
+          s.pos.y = SEA_LEVEL + .46;
+          g.fx?.dust?.(new THREE.Vector3(s.pos.x, SEA_LEVEL + .1, s.pos.z), .9, 0xcfe4e3);
+        } else {
+          s.pos.y = THREE.MathUtils.lerp(s.pos.y, deep ? Math.max(gh + .2, SEA_LEVEL + .46) : gh, Math.min(1, dt * (deep ? 9 : 14)));
+        }
       }
 
       // Last-resort safety net: no bot is ever allowed to leave the map or
@@ -261,6 +273,12 @@ export class BotDirector {
       }
       s.pos.x = clamp(s.pos.x, -limit, limit);
       s.pos.z = clamp(s.pos.z, -limit, limit);
+      // Final feet-on-ground correction: never let a live bot sink below the
+      // terrain (or carrier deck) it is standing on.
+      if (!s.swimming) {
+        const gy = g.world.groundAt(s.pos.x, s.pos.z);
+        if (s.pos.y < gy - .2) s.pos.y = gy;
+      }
 
       s.animate(dt);
       s.speedVis = moving ? (s.swimming ? 3 : 5) : 0;
@@ -438,7 +456,7 @@ export class BotDirector {
 
       // Air-to-air awareness: fighters and helicopters actively hunt enemy
       // aircraft instead of ignoring them.
-      if (v.type === 'jet' || v.type === 'heli') {
+      if ((v.type === 'jet' || v.type === 'heli') && v.variant !== 'bomber') {
         let bestAir = null, bad = 1200;
         for (const o of g.vehicles) {
           if (o === v || o.team === v.team || o.destroyed) continue;

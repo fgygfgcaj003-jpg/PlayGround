@@ -49,7 +49,7 @@ export function buildAllBases(world) {
       { x: 95, z: -470 }, { x: 165, z: -452 }, { x: -200, z: -438 }, { x: 120, z: -402 },
       { x: 30, z: -402 }, { x: -150, z: -455 }
     ],
-    jets: [{ x: -145, z: -430, yaw: -Math.PI / 2 }, { x: -105, z: -430, yaw: -Math.PI / 2 }],
+    jets: [{ x: -145, z: -430, yaw: -Math.PI / 2 }, { x: -105, z: -430, yaw: -Math.PI / 2 }, { x: -45, z: -430, yaw: -Math.PI / 2, variant: 'bomber' }],
     helis: [{ x: 205, z: -372, yaw: 0 }],
     tanks: [{ x: -205, z: -366, yaw: -Math.PI / 2 }, { x: -160, z: -366, yaw: -Math.PI / 2 }],
     apcs: [{ x: -105, z: -366, yaw: -Math.PI / 2 }],
@@ -86,8 +86,8 @@ export function buildAllBases(world) {
       { x: -880, z: 190 }, { x: -940, z: 165 }, { x: -820, z: 160 }, { x: -900, z: 60 }, { x: -850, z: 62 }
     ],
     jets: [], helis: [{ x: -812, z: 200, yaw: .4 }],
-    tanks: [{ x: -900, z: 68, yaw: 0 }],
-    apcs: [{ x: -940, z: 80, yaw: 0 }],
+    tanks: [{ x: -900, z: 68, yaw: 0 }, { x: -960, z: 60, yaw: 0 }, { x: -840, z: 58, yaw: 0 }, { x: -880, z: 44, yaw: 0 }],
+    apcs: [{ x: -940, z: 80, yaw: 0 }, { x: -820, z: 82, yaw: 0 }],
     trucks: [{ x: -870, z: 200, yaw: Math.PI }, { x: -915, z: 196, yaw: Math.PI }],
     buggies: [{ x: -840, z: 196, yaw: Math.PI }],
     boats: [landingBoat, { x: landingBoat2.x - 22, z: landingBoat2.z + 12, yaw: landingBoat2.yaw }],
