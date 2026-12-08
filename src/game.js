@@ -59,7 +59,7 @@ export class Game {
       up: false, down: false, pitch: 0, roll: 0, yaw: 0, throttle: 0, gearToggle: false
     };
 
-    this.soldiers = []; this.vehicles = []; this.ragdolls = [];
+    this.soldiers = []; this.vehicles = []; this.ragdolls = []; this.debris = [];
     this.captureState = {}; this.captureTime = {}; this.zoneCounts = {};
     this.blueFlags = 0; this.redFlags = 0;
     this.match = null; this.matchTime = 0;
@@ -95,6 +95,7 @@ export class Game {
     this.camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, .08, 5200);
     this.camera.position.set(900, 260, 1050);
     this.camera.lookAt(0, 20, 0);
+    this.scene.add(this.camera);
 
     this.device = detectDevice(this.renderer);
     if (!this._hadSaved) {
@@ -381,6 +382,46 @@ export class Game {
       const r = this.ragdolls.shift();
       this.scene.remove(r.group);
     }
+    // Physical debris detached from destroyed airframes.
+    for (let i = this.debris.length - 1; i >= 0; i--) {
+      const d = this.debris[i];
+      d.life -= dt;
+      if (d.life <= 0) {
+        this.scene.remove(d.obj);
+        d.obj.traverse?.(o => { if (o.isMesh) o.geometry?.dispose?.(); });
+        this.debris.splice(i, 1);
+        continue;
+      }
+      d.vel.y -= 18 * dt;
+      d.obj.position.addScaledVector(d.vel, dt);
+      d.obj.rotation.x += d.spin.x * dt;
+      d.obj.rotation.y += d.spin.y * dt;
+      d.obj.rotation.z += d.spin.z * dt;
+      const gy = this.world.groundAt(d.obj.position.x, d.obj.position.z);
+      if (d.obj.position.y < gy + .2) {
+        d.obj.position.y = gy + .2;
+        if (d.vel.y < -2) {
+          d.vel.y *= -.28; d.vel.x *= .6; d.vel.z *= .6;
+          d.spin.multiplyScalar(.62);
+          if (d.vel.lengthSq() > 9) this.fx.dust(d.obj.position, .5);
+        } else {
+          d.vel.set(0, 0, 0); d.spin.multiplyScalar(.9);
+        }
+      }
+    }
+    // Downed soldiers recover unless finished off.
+    for (const s of this.soldiers) {
+      if (s.knocked) s.updateKnock(dt);
+    }
+    this.updateBailout(dt);
+  }
+
+  addDebris(obj, vel, spin, life = 14) {
+    if (!obj) return;
+    this.debris.push({
+      obj, vel: vel ? vel.clone() : new THREE.Vector3(), spin: spin ? spin.clone() : new THREE.Vector3(),
+      life
+    });
   }
 
   // Hard safety net for bots and vehicles so nothing can fall through the map.
@@ -475,6 +516,10 @@ export class Game {
     else if (cfg.mode === 'sandbox') this.spawnVehiclesForTeam(cfg.team, { ai: false });
     else { this.spawnVehiclesForTeam('blue'); this.spawnVehiclesForTeam('red'); }
 
+    // Squad assembly / boarding phase: the first few seconds are spent
+    // grouping at the beachhead and loading transports.
+    this.ai?.beginDeployment?.();
+
     this.spawnPlayer(cfg.team, cfg.spawnId, cfg.mode);
     this.ui.showScreen(null);
     this.ui.showPause(false);
@@ -497,6 +542,8 @@ export class Game {
     this.vehicles.length = 0;
     for (const r of this.ragdolls) this.scene.remove(r.group);
     this.ragdolls.length = 0;
+    for (const d of this.debris) this.scene.remove(d.obj);
+    this.debris.length = 0;
     this.playerCtrl?.dispose();
     this.player = null;
     this.interactVehicle = null;
@@ -577,7 +624,8 @@ export class Game {
       for (const [cat, type] of VEHICLE_CATS) {
         const list = sp[cat] || [];
         for (const p of list) {
-          const v = new Vehicle(this, type, team, { x: p.x, z: p.z, yaw: p.yaw || 0, ai });
+          const landing = type === 'boat' && base.type === 'beach';
+          const v = new Vehicle(this, type, team, { x: p.x, z: p.z, yaw: p.yaw || 0, ai, landing });
           v.addMarker(this.markerTex);
           v.basePos.set(p.x, this.world.groundAt(p.x, p.z), p.z);
           this.vehicles.push(v);
@@ -898,6 +946,57 @@ export class Game {
     }
     this.hud.notify('AIRFRAME LOST — CRASH REPLAY', 3);
     this.hud.toast(v.name, v.team === 'blue' ? 'red' : 'blue');
+  }
+
+  // Aircraft disabled but still flying: crew has a short window to get out.
+  onVehicleDisabled(v) {
+    if (v.team === this.playerCtrl?.team) this.hud?.notify(v.name + ' — AIRFRAME CRITICAL', 2);
+  }
+
+  bailOutCrew(v) {
+    if (!v || v.destroyed) return;
+    const riders = v.removePassengers();
+    if (!riders.length) return;
+    for (const s of riders) {
+      if (!s || s.dead) continue;
+      s.inVehicle = null;
+      s.hidden = false;
+      s.group.visible = true;
+      s.pos.copy(v.pos);
+      s.pos.x += rand(-2.5, 2.5);
+      s.pos.z += rand(-2.5, 2.5);
+      s.pos.y = Math.max(v.pos.y + 1.5, this.world.groundAt(s.pos.x, s.pos.z) + 1.5);
+      s.group.position.copy(s.pos);
+      s.swimming = false;
+      s.bailing = true;
+      s.bailVel = -2;
+      s.bailChute = v.pos.y - this.world.groundAt(s.pos.x, s.pos.z) > 22;
+      s.aiState = null;
+      s.knocked = false;
+    }
+    this.hud?.notify(v.name + ' — CREW BAILED OUT', 2.2);
+  }
+
+  updateBailout(dt) {
+    for (const s of this.soldiers) {
+      if (!s.bailing || s.dead) continue;
+      const gy = this.world.groundAt(s.pos.x, s.pos.z);
+      if (!s.bailChute) s.bailVel -= 16 * dt;
+      else s.bailVel = lerp(s.bailVel, -4.2, dt * 2);
+      s.pos.y += s.bailVel * dt;
+      s.pos.x += Math.sin(this.time * 1.7 + s.phase) * 1.6 * dt;
+      s.pos.z += Math.cos(this.time * 1.3 + s.phase) * 1.6 * dt;
+      s.group.position.copy(s.pos);
+      s.group.rotation.y = s.yaw;
+      // combat drop: a visible canopy flare above the falling soldier
+      if (s.bailChute && Math.random() < dt * 14) this.fx.smoke(s.pos.clone().add(new THREE.Vector3(0, 2.2, 0)), .35, .5, 0xd8dde0);
+      if (s.pos.y <= gy + .05) {
+        s.pos.y = gy;
+        s.bailing = false;
+        s.health = Math.max(s.health, 55);
+        s.aiState = null;
+      }
+    }
   }
 
   onMatchEnd(winner) {

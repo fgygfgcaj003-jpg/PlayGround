@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { clamp, lerp, terrainHeight, terrainNormal, rand } from './util.js';
+import { clamp, lerp, terrainHeight, terrainNormal, rand, SEA_LEVEL } from './util.js';
 import { buildTank, buildAPC, buildTruck, buildBuggy, buildJet, buildHelicopter, buildBoat, charWreck } from './models.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -20,7 +20,8 @@ export function vehicleLabel(type) {
 export class Vehicle {
   constructor(game, type, team, spec = {}) {
     this.game = game; this.type = type; this.team = team;
-    const variant = type === 'jet' ? (spec.variant || (Math.random() < .4 ? 'attack' : 'fighter')) : type === 'boat' ? (spec.variant || 'patrol') : 'default';
+    const variant = type === 'jet' ? (spec.variant || (Math.random() < .4 ? 'attack' : 'fighter'))
+      : type === 'boat' ? (spec.variant || (spec.landing ? 'landing' : 'patrol')) : 'default';
     const def = VEHICLE_BUILDERS[type](team, variant);
     this.def = def;
     this.group = def.group;
@@ -55,6 +56,20 @@ export class Vehicle {
     this.patrol = 0;
     this.marker = null;
     this.wheelMeshes = def.wheels || [];
+    // --- damage / wreck state -------------------------------------------
+    this.variant = def.variant || variant;
+    this.amphibious = !!def.amphibious;
+    this.isLanding = !!def.landing;
+    this.swimming = false;
+    this.parts = def.parts || {};
+    this.detachables = (def.detachables || []).map(d => ({ ...d, detached: false }));
+    this.maneuver = null; this.maneuverCd = rand(5, 12); this.specialEvade = team === 'blue';
+    this.wreckMode = null; this.wreckSpeed = 0; this.wreckVert = 0;
+    this.wreckPitch = 0; this.wreckRoll = 0; this.wreckYaw = 0; this.wreckGrounded = false;
+    this.wreckSpin = 0; this.detachT = 0; this.lastSkid = 0; this.wreckT = 0;
+    this.missileCd = rand(4, 9); this.aiAirTarget = null; this.airScan = 0;
+    this.cargo = []; this.cargoMax = def.cargoMax || 0; this.inTransport = null;
+    this.boarding = false; this.ejectPending = false; this.beached = false;
 
     const baseY = this.groundY(spec.x || 0, spec.z || 0);
     if (type === 'jet') this.y = baseY + 1.45;
@@ -81,6 +96,10 @@ export class Vehicle {
 
   update(dt, cameraYaw = 0, cameraPitch = 0) {
     this.flareCd = Math.max(0, this.flareCd - dt);
+    this.missileCd = Math.max(0, (this.missileCd || 0) - dt);
+    this.maneuverCd = Math.max(0, (this.maneuverCd || 0) - dt);
+    // Loaded aboard a landing craft: the parent ship drives the transform.
+    if (this.inTransport) { this.updateCargo(dt); return; }
     if (this.destroyed) { this.updateWreck(dt); return; }
     this.cooldown -= dt;
     const ctrl = this.controlled ? this.game.input : null;
@@ -155,8 +174,10 @@ export class Vehicle {
     const nz = this.pos.z + fwd.z * this.speed * dt;
     const gh = this.groundY(nx, nz);
     const cur = this.groundY(this.pos.x, this.pos.z);
-    // block water / cliffs
-    if (gh < .35 && cur > .2 && this.type !== 'boat') {
+    const enterWater = gh < SEA_LEVEL + .35 && cur > SEA_LEVEL + .2;
+    // Amphibious APCs/BTRs keep going into the sea; other vehicles stop at
+    // the shoreline. Cliffs still block everything that cannot climb them.
+    if (enterWater && !this.amphibious) {
       this.speed *= .4;
     } else if (gh - cur > 2.4) {
       this.speed *= .5;
@@ -168,6 +189,26 @@ export class Vehicle {
     this.game.world.resolveCollision(this.pos, isTank ? 2.6 : 1.9);
     if (this.pos.distanceToSquared(before) > .01) this.speed *= .35;
     const gy = this.groundY(this.pos.x, this.pos.z);
+    const afloat = this.amphibious && gy < SEA_LEVEL - .3;
+    this.swimming = afloat;
+    if (afloat) {
+      // Planing hull / amphibious BTR: stay on the surface, lose some speed
+      // and rock gently with the swell.
+      this.speed *= (1 - dt * .34);
+      const t = this.game.time;
+      const targetY = SEA_LEVEL + .42 + Math.sin(t * 1.5 + this.pos.x * .03) * .16
+        + Math.sin(t * .9 + this.pos.z * .025) * .1;
+      this.y = lerp(this.y, targetY, Math.min(1, dt * 4));
+      this.pos.y = this.y;
+      this.group.position.copy(this.pos);
+      const wobblePitch = Math.sin(t * 1.2 + this.pos.z * .02) * .035;
+      const wobbleRoll = Math.sin(t * 1.7 + this.pos.x * .02) * .05;
+      this.group.rotation.set(wobblePitch, this.yaw, wobbleRoll, 'YXZ');
+      if (this.def.wheels) for (const w of this.def.wheels) w.rotation.x += this.speed * dt * .7;
+      if (this.ai && this.def.weapon && this.aiEnemy && this.cooldown <= 0 &&
+        this.pos.distanceTo(this.aiEnemy.pos) < 180) this.fire();
+      return;
+    }
     this.y = lerp(this.y, gy + (this.type === 'truck' ? .1 : .05), Math.min(1, dt * 12));
     this.pos.y = this.y;
     // suspension tilt
@@ -196,7 +237,32 @@ export class Vehicle {
   updateJet(dt, ctrl) {
     const maxSpeed = this.def.maxSpeed || 110;
     const stall = this.def.stall || 34;
+    const aiAir = this.aiAirTarget && !this.aiAirTarget.destroyed ? this.aiAirTarget : null;
     let pitchIn = 0, rollIn = 0, throttle = 0, yawIn = 0;
+    let maneuverActive = false;
+
+    // Air-combat manoeuvre (blue-team "cobra" / post-stall break).
+    if (this.maneuver) {
+      const m = this.maneuver;
+      m.t -= dt;
+      maneuverActive = true;
+      if (m.type === 'cobra') {
+        this.pitch = lerp(this.pitch, 1.12, dt * 3.3);
+        this.roll = lerp(this.roll, -.6, dt * 2.0);
+        this.speed = Math.max(16, this.speed * (1 - dt * .68));
+        throttle = 0;
+      } else {
+        this.pitch = lerp(this.pitch, -.16, dt * 2.7);
+        this.roll = lerp(this.roll, 0, dt * 2.5);
+        this.speed = Math.min(maxSpeed, this.speed + 30 * dt);
+        throttle = 1;
+      }
+      if (m.t <= 0) {
+        if (m.type === 'cobra') { this.maneuver = { type: 'recover', t: 1.0 }; this.speed = Math.max(this.speed, 30); }
+        else { this.maneuver = null; this.maneuverCd = rand(9, 15); }
+      }
+    }
+
     if (ctrl) {
       pitchIn = ctrl.pitch || 0; rollIn = ctrl.roll || 0;
       throttle = Math.max(ctrl.throttle || 0, ctrl.forward > 0 ? 1 : 0, this.onGround ? 0 : .3);
@@ -209,7 +275,7 @@ export class Vehicle {
       if (ctrl.gearToggle) { this.gearDown = !this.gearDown; ctrl.gearToggle = false; if (this.def.gear) this.def.gear.visible = this.gearDown; }
     } else if (this.ai) {
       if (this.onGround) { throttle = 1; if (this.speed > 50) { this.onGround = false; this.pitch = .14; this.vertVel = 3; } }
-      else {
+      else if (!maneuverActive) {
         const r = this.aiFly(dt);
         pitchIn = r.pitch; rollIn = r.roll; throttle = r.throttle; yawIn = r.yaw;
       }
@@ -231,15 +297,17 @@ export class Vehicle {
       this.vertVel = 0;
     } else {
       // aerodynamics (arcade lift/drag)
-      const speedFactor = clamp(this.speed / 60, 0, 1.2);
       this.speed += (throttle > 0 ? this.def.accel : throttle < 0 ? -this.def.accel * .8 : 0) * dt;
       this.speed *= (1 - dt * .08);
-      this.speed = clamp(this.speed, 12, maxSpeed);
+      const speedFloor = maneuverActive ? 10 : 12;
+      this.speed = clamp(this.speed, speedFloor, maxSpeed);
       const authority = clamp(this.speed / stall, .18, 1.3);
-      if (this.ai && !this.controlled) {
+      if (maneuverActive) {
+        // attitude already driven by the manoeuvre block
+      } else if (this.ai && !this.controlled) {
         // AI inputs are desired attitude, not rates — prevents runaway dives
-        this.roll = lerp(this.roll, clamp(rollIn, -1.1, 1.1), dt * 2.4);
-        this.pitch = lerp(this.pitch, clamp(pitchIn, -.45, .55), dt * 2.2);
+        this.roll = lerp(this.roll, clamp(rollIn, -1.2, 1.2), dt * 2.7);
+        this.pitch = lerp(this.pitch, clamp(pitchIn, -.85, .9), dt * 2.5);
       } else {
         this.roll += rollIn * dt * 1.7 * authority;
         this.roll = clamp(this.roll, -1.55, 1.55);
@@ -252,7 +320,7 @@ export class Vehicle {
       this.yaw += (bankTurn + yawIn * .55) * dt;
       // stall
       const stalling = this.speed < stall;
-      if (stalling) {
+      if (stalling && !maneuverActive) {
         this.pitch -= dt * .55 * (1 - this.speed / stall);
         this.vertVel -= dt * 11 * (1 - this.speed / stall);
       }
@@ -261,31 +329,65 @@ export class Vehicle {
       this.pos.z += fwd.z * this.speed * dt;
       this.pos.y += (fwd.y * this.speed + this.vertVel) * dt;
       this.vertVel = lerp(this.vertVel, 0, dt * (stalling ? .4 : 1.4));
-      this.roll = lerp(this.roll, clamp(this.roll, -.6, .6), dt * .25);
+      if (!maneuverActive) this.roll = lerp(this.roll, clamp(this.roll, -.6, .6), dt * .25);
       this.group.position.copy(this.pos);
       this.group.rotation.set(this.pitch, this.yaw, this.roll, 'YXZ');
-      // water / ground impact
+      // realistic terrain impact: gentle touchdown is survivable, a steep
+      // high-speed impact tears the airframe apart
       const gy = this.groundY(this.pos.x, this.pos.z);
       if (this.pos.y < gy + 1.0) {
-        if (this.vertVel < -8 || this.speed > 70 || this.hp < this.maxHp * .3) this.crash();
-        else { this.onGround = true; this.y = gy + 1.45; this.pos.y = this.y; this.pitch = 0; this.roll = 0; this.speed *= .6; }
+        const descent = Math.max(0, -(fwd.y * this.speed + this.vertVel));
+        if (descent > 24 || this.speed > 82 || this.hp < this.maxHp * .22) this.crash();
+        else {
+          this.onGround = true; this.y = gy + 1.45; this.pos.y = this.y;
+          this.pitch = 0; this.roll = 0; this.speed *= .62; this.vertVel = 0;
+        }
       }
-      if (this.pos.y < .35 && gy < .2) { this.crash(); }
+      if (this.pos.y < .35 && gy < .2) this.crash();
       if (this.pos.y > 600) this.pos.y = 600;
     }
-    if (this.def.rotor) { }
     if (this.def.gear) this.def.gear.visible = this.gearDown;
     // exhaust / nav
     if (this.def.navL) this.def.navL.material.color.setHex(Math.sin(this.game.time * 3) > 0 ? 0xff3322 : 0x551110);
-    if (this.ai && this.def.weapon && this.cooldown <= 0 && this.aiEnemy) {
-      const to = _v2.copy(this.aiEnemy.pos).sub(this.pos).normalize();
+
+    // Gun / missile employment against air and ground targets.
+    if (this.ai && this.def.weapon && this.cooldown <= 0) {
+      const target = aiAir || this.aiEnemy;
+      if (target) {
+        const lead = this.leadPoint(target);
+        const to = _v2.copy(lead).sub(this.pos).normalize();
+        const fwd = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(this.pitch, this.yaw, 0, 'YXZ'));
+        const dist = this.pos.distanceTo(target.pos);
+        if (to.dot(fwd) > (aiAir ? .955 : .985) && dist < 950) this.fire(aiAir ? lead : null);
+      }
+    }
+    // Air-to-air missiles. Long cooldown so dogfights stay gun-heavy.
+    if (this.ai && aiAir && this.missileCd <= 0 && this.game.aa) {
+      const d = this.pos.distanceTo(aiAir.pos);
+      const to = _v2.copy(aiAir.pos).sub(this.pos).normalize();
       const fwd = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(this.pitch, this.yaw, 0, 'YXZ'));
-      if (to.dot(fwd) > .93) this.fire();
+      if (d > 90 && d < 950 && to.dot(fwd) > .6) {
+        this.game.aa.launch(this.getMuzzleWorld(), aiAir, this.team, this, false);
+        this.missileCd = rand(10, 17);
+      }
     }
     if (ctrl && ctrl.fire && this.cooldown <= 0) this.fire();
   }
 
+  // Predictive aim point for a moving air/ground target.
+  leadPoint(target) {
+    const p = target.pos.clone();
+    if (target.type === 'jet' || target.type === 'heli') {
+      const tf = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(target.pitch || 0, target.yaw || 0, 0, 'YXZ'));
+      const d = this.pos.distanceTo(p);
+      const lead = d / Math.max(40, this.speed || 80);
+      p.addScaledVector(tf, (target.speed || 0) * lead);
+    }
+    return p;
+  }
+
   updateHeli(dt, ctrl) {
+    const aiAir = this.aiAirTarget && !this.aiAirTarget.destroyed ? this.aiAirTarget : null;
     const rotorTarget = 1;
     this.rotorSpeed = lerp(this.rotorSpeed, rotorTarget, dt * 1.4);
     this.rotorAngle += this.rotorSpeed * dt * 34;
@@ -309,10 +411,12 @@ export class Vehicle {
       this.vertVel -= 2.0 * dt; // slight gravity, rotor lift handles hover
       this.vertVel *= (1 - dt * 1.3);
       if (this.controlled && !ctrl.up && !ctrl.down) this.vertVel = lerp(this.vertVel, 0, dt * 2.2);
-      this.pitch = lerp(this.pitch, pitchIn * .42, dt * 2.4);
-      this.roll = lerp(this.roll, rollIn * .35, dt * 2.4);
+      // Air targets make the crew pitch the nose up so the door gun can
+      // reach aircraft passing overhead.
+      this.pitch = lerp(this.pitch, clamp(pitchIn, -.55, .7), dt * 2.6);
+      this.roll = lerp(this.roll, clamp(rollIn, -.6, .6), dt * 2.6);
       this.yaw += yawIn * dt * .9;
-      this.speed = lerp(this.speed, fwdIn * 34 + Math.abs(pitchIn) * 12, dt * 1.4);
+      this.speed = lerp(this.speed, fwdIn * 34 + Math.abs(pitchIn) * 14, dt * 1.4);
       const fwd = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(this.pitch, this.yaw, this.roll, 'YXZ'));
       this.pos.x += fwd.x * this.speed * dt;
       this.pos.z += fwd.z * this.speed * dt;
@@ -321,10 +425,10 @@ export class Vehicle {
       this.group.rotation.set(this.pitch, this.yaw, this.roll, 'YXZ');
       const gy = this.groundY(this.pos.x, this.pos.z);
       if (this.pos.y < gy + 1.4) {
-        if (this.vertVel < -9 || this.hp < this.maxHp * .25) this.crash();
+        if (this.vertVel < -10 || this.hp < this.maxHp * .22) this.crash();
         else { this.pos.y = gy + 1.4; this.vertVel = 0; this.onGround = true; this.pitch = 0; this.roll = 0; this.speed = 0; }
       }
-      if (this.pos.y < .3) { this.crash(); }
+      if (this.pos.y < .3) this.crash();
     } else {
       const gy = this.groundY(this.pos.x, this.pos.z);
       this.pos.y = gy + 1.4;
@@ -334,7 +438,13 @@ export class Vehicle {
     }
     this.y = this.pos.y;
     if (this.def.beacon) this.def.beacon.visible = Math.sin(this.game.time * 4) > 0;
-    if (this.ai && this.def.weapon && this.cooldown <= 0 && this.aiEnemy) this.fire();
+    if (this.ai && this.def.weapon && this.cooldown <= 0) {
+      const target = aiAir || this.aiEnemy;
+      if (target) {
+        const d = this.pos.distanceTo(target.pos);
+        if (aiAir ? d < 520 : d < 200) this.fire(aiAir ? this.leadPoint(aiAir) : null);
+      }
+    }
     if (ctrl && ctrl.fire && this.cooldown <= 0) this.fire();
   }
 
@@ -349,12 +459,26 @@ export class Vehicle {
     this.yaw += steer * dt * .55 * clamp(Math.abs(this.speed) / 8, .2, 1);
     const fwd = this.forward;
     const nx = this.pos.x + fwd.x * this.speed * dt, nz = this.pos.z + fwd.z * this.speed * dt;
-    if (terrainHeight(nx, nz) < -.6) { this.pos.x = nx; this.pos.z = nz; }
+    const ahead = terrainHeight(nx, nz);
+    const shallowOk = this.isLanding ? 1.8 : -.6;
+    if (ahead < shallowOk) { this.pos.x = nx; this.pos.z = nz; }
     else { this.speed *= -.2; }
+    // A landing craft can run its bow up the beach and unload.
+    this.beached = this.isLanding && terrainHeight(this.pos.x, this.pos.z) > -1.4 && Math.abs(this.speed) < 9;
+    if (this.beached) {
+      this.speed *= (1 - dt * 3.4);
+      if (this.cargo.length || this.passengers.length) this.unloadAtShore();
+    }
     const t = this.game.time;
     this.pos.y = Math.sin(t * 1.4 + this.pos.x * .01) * .35 + Math.sin(t * .8 + this.pos.z * .02) * .2;
     this.group.position.copy(this.pos);
     this.group.rotation.set(Math.sin(t * 1.1) * .025, this.yaw, Math.sin(t * 1.5) * .03, 'YXZ');
+    this.swimming = true;
+    // wake / spray
+    if (Math.abs(this.speed) > 5 && Math.random() < dt * 12) {
+      const back = this.pos.clone().addScaledVector(fwd, this.def.seats > 8 ? -8 : -4);
+      this.game.fx.dust(back, .5, 0xd8eceb);
+    }
     if (this.ai && this.def.weapon && this.cooldown <= 0 && this.aiEnemy && this.pos.distanceTo(this.aiEnemy.pos) < 170) this.fire();
     if (ctrl && ctrl.fire && this.cooldown <= 0) this.fire();
   }
@@ -371,10 +495,10 @@ export class Vehicle {
         let diff = ((want - this.yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
         steer = clamp(diff * 2.2, -1, 1);
         throttle = Math.abs(diff) > .9 ? .25 : 1;
-        // water / obstacle probe
+        // water / obstacle probe. Amphibious vehicles ignore the shoreline.
         const fx = this.pos.x - Math.sin(this.yaw) * 14, fz = this.pos.z - Math.cos(this.yaw) * 14;
         const gh = this.groundY(fx, fz);
-        if (gh < .4) { throttle = -.5; steer = 1; }
+        if (gh < .4 && !this.amphibious) { throttle = -.5; steer = 1; }
       } else {
         throttle = 0; steer = .3;
       }
@@ -386,43 +510,87 @@ export class Vehicle {
   }
 
   aiFly(dt, heli = false) {
-    const target = this.aiTarget || this.aiEnemy?.pos;
-    if (!target) return heli ? { lift: .15, pitch: 0, roll: 0, yaw: 0, forward: 0 } : { pitch: 0, roll: 0, throttle: .5, yaw: 0 };
-    const dx = target.x - this.pos.x, dz = target.z - this.pos.z;
+    const air = this.aiAirTarget && !this.aiAirTarget.destroyed ? this.aiAirTarget : null;
+    const groundTarget = this.aiEnemy && !this.aiEnemy.dead ? this.aiEnemy : null;
+    const targetPos = air ? air.pos : (groundTarget ? groundTarget.pos : this.aiTarget);
+    if (!targetPos) {
+      return heli ? { lift: .15, pitch: 0, roll: 0, yaw: 0, forward: 0 }
+        : { pitch: 0, roll: 0, throttle: .5, yaw: 0 };
+    }
+    const dx = targetPos.x - this.pos.x, dz = targetPos.z - this.pos.z;
     const dist = Math.hypot(dx, dz);
     const want = Math.atan2(-dx, -dz);
     let diff = ((want - this.yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+
     if (heli) {
-      const targetAlt = 38 + (this.aiEnemy ? 0 : 8);
+      // Air-to-air: climb to the bandit's altitude and pitch the nose up so
+      // the door gun can shoot at aircraft above the rotor disc.
+      let targetAlt = 30 + Math.sin(this.game.time * .5 + this.warp) * 6;
+      let attackPitch = 0;
+      if (air) {
+        targetAlt = Math.max(air.pos.y + 8, this.groundY(this.pos.x, this.pos.z) + 22);
+        const dy = air.pos.y - this.pos.y;
+        attackPitch = clamp(Math.atan2(dy, Math.max(8, dist)) * .8, -.5, .7);
+      } else if (groundTarget) {
+        targetAlt = 24;
+        attackPitch = clamp((groundTarget.pos.y - this.pos.y) * .01, -.25, .12);
+      }
+      // Landing craft style transport duty: settle and unload at the target.
+      if ((this.cargo.length || this.passengers.length) && dist < 32) targetAlt = this.groundY(this.pos.x, this.pos.z) + 4.5;
       const altErr = targetAlt - this.pos.y;
-      let lift = clamp(altErr * .07, -.7, 1);
-      const headingErr = clamp(diff, -.6, .6);
-      const fwd = dist > 25 ? 1 : 0;
-      if (this.transport && this.transport.length && dist < 30) { lift = clamp((this.groundY(this.pos.x, this.pos.z) + 1.5 - this.pos.y) * .1, -1, .4); }
-      return { lift, pitch: fwd * .55 - altErr * .002, roll: 0, yaw: headingErr, forward: fwd };
+      let lift = clamp(altErr * .07, -.8, 1);
+      const headingErr = clamp(diff, -.7, .7);
+      const fwd = air ? 1 : (dist > 34 ? 1 : 0);
+      if (dist < 30 && !air) lift = clamp((this.groundY(this.pos.x, this.pos.z) + 1.5 - this.pos.y) * .12, -1, .35);
+      return {
+        lift, pitch: fwd * .42 + attackPitch, roll: air ? clamp(diff * .8, -.55, .55) : 0,
+        yaw: headingErr, forward: fwd
+      };
     }
-    // jets — keep a healthy altitude above the terrain and never dive into it
+
+    // ---- fixed-wing AI ------------------------------------------------
     const gy = this.groundY(this.pos.x, this.pos.z);
-    const targetAlt = Math.max(gy + 70, 90 + Math.sin(this.game.time * .7 + this.warp) * 18);
-    const altErr = targetAlt - this.pos.y;
-    let pitch = clamp(altErr * .02, -.35, .45);
-    let roll = clamp(diff * -.9, -1, 1);
-    let yaw = 0;
-    if (dist < 140) { roll = clamp(diff, -.8, .8); pitch = clamp(altErr * .015, -.2, .3); }
-    if (this.aiEnemy) {
-      const et = this.aiEnemy.pos;
-      const ed = this.pos.distanceTo(et);
-      // ground targets are only engaged from a safe altitude; otherwise keep flying the route
-      if (ed < 350 && et.y > this.pos.y - 30) {
-        const aimYaw = Math.atan2(-(et.x - this.pos.x), -(et.z - this.pos.z));
+    let pitch, roll, yaw = 0;
+    if (air) {
+      // Enemy fighter on our six? Blue jets perform a post-stall cobra so
+      // the bandit overshoots, then recover and re-engage.
+      if (this.specialEvade && !this.maneuver && this.maneuverCd <= 0 && dist < 330) {
+        const ef = new THREE.Vector3(-Math.sin(air.yaw), 0, -Math.cos(air.yaw));
+        const toUs = _v.set(this.pos.x - air.pos.x, 0, this.pos.z - air.pos.z).normalize();
+        if (ef.dot(toUs) > .48 && Math.random() < dt * 6) {
+          this.maneuver = { type: 'cobra', t: 1.7 };
+          this.maneuverCd = 15;
+        }
+      }
+      const lead = this.leadPoint(air);
+      const aimYaw = Math.atan2(-(lead.x - this.pos.x), -(lead.z - this.pos.z));
+      diff = ((aimYaw - this.yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+      const dy = lead.y - this.pos.y;
+      pitch = clamp(Math.atan2(dy, Math.max(20, dist)) * 1.1, -.65, .8);
+      roll = clamp(diff * -1.3, -1.15, 1.15);
+      yaw = clamp(diff * .35, -.45, .45);
+    } else if (groundTarget) {
+      const ed = this.pos.distanceTo(groundTarget.pos);
+      if (ed < 420 && groundTarget.pos.y > this.pos.y - 40 && !this.onGround) {
+        const aimYaw = Math.atan2(-(groundTarget.pos.x - this.pos.x), -(groundTarget.pos.z - this.pos.z));
         diff = ((aimYaw - this.yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
         roll = clamp(diff * -1.2, -1, 1);
-        pitch = clamp((et.y - this.pos.y) * .01, -.2, .35);
+        pitch = clamp((groundTarget.pos.y - this.pos.y) * .008 - .06, -.32, .28);
+      } else {
+        const targetAlt = Math.max(gy + 75, 95);
+        pitch = clamp((targetAlt - this.pos.y) * .02, -.2, .4);
+        roll = clamp(diff * -.8, -1, 1);
       }
+    } else {
+      const targetAlt = Math.max(gy + 70, 90 + Math.sin(this.game.time * .7 + this.warp) * 18);
+      pitch = clamp((targetAlt - this.pos.y) * .02, -.35, .45);
+      roll = clamp(diff * -.9, -1, 1);
+      if (dist < 140) { roll = clamp(diff, -.8, .8); pitch = clamp((targetAlt - this.pos.y) * .015, -.2, .3); }
     }
-    const minAlt = gy + 40;
-    if (this.pos.y < minAlt) pitch = Math.max(pitch, .3);
-    else if (this.pos.y < minAlt + 20) pitch = Math.max(pitch, .12);
+    // Hard floor: never let a fighter fly itself into the deck.
+    const minAlt = gy + 38;
+    if (this.pos.y < minAlt) pitch = Math.max(pitch, .38);
+    else if (this.pos.y < minAlt + 20) pitch = Math.max(pitch, .14);
     return { pitch, roll, throttle: 1, yaw };
   }
 
@@ -433,9 +601,16 @@ export class Vehicle {
     const d = Math.hypot(dx, dz);
     const want = Math.atan2(-dx, -dz);
     let diff = ((want - this.yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
-    // avoid beaching: probe ahead and steer toward the deeper side
+    // Landing craft deliberately run aground to put troops and vehicles on
+    // the beach; patrol boats steer around shoals.
+    if (this.isLanding && this.beached && Math.abs(diff) > 1.5) {
+      return { throttle: -.7, steer: clamp(-diff * 1.2, -1, 1) };
+    }
+    if (this.isLanding && d < 80) {
+      return { throttle: d > 12 ? .8 : .25, steer: clamp(diff * 1.4, -1, 1) };
+    }
     const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw);
-    if (this.groundY(this.pos.x + fx * 24, this.pos.z + fz * 24) > -1.2) {
+    if (!this.isLanding && this.groundY(this.pos.x + fx * 24, this.pos.z + fz * 24) > -1.2) {
       const la = this.yaw + 1.1, ra = this.yaw - 1.1;
       const dl = this.groundY(this.pos.x - Math.sin(la) * 28, this.pos.z - Math.cos(la) * 28);
       const dr = this.groundY(this.pos.x - Math.sin(ra) * 28, this.pos.z - Math.cos(ra) * 28);
@@ -445,7 +620,7 @@ export class Vehicle {
   }
 
   // -------------------------------------------------------- WEAPONS
-  fire() {
+  fire(targetPos = null) {
     if (this.destroyed || !this.def.weapon) return;
     const w = this.def.weapon;
     if (this.cooldown > 0) return;
@@ -454,7 +629,11 @@ export class Vehicle {
     if (w.cal !== 'cannon') this.ammo--;
     const origin = this.getMuzzleWorld();
     let dir;
-    if (this.def.barrel) {
+    if (targetPos) {
+      // Aircraft door guns / cannons can be pointed at a target above or
+      // behind the nose instead of only firing along the airframe axis.
+      dir = targetPos.clone().sub(origin).normalize();
+    } else if (this.def.barrel) {
       this.def.barrel.updateMatrixWorld(true);
       dir = new THREE.Vector3(0, 0, -1).applyQuaternion(this.def.barrel.getWorldQuaternion(new THREE.Quaternion()));
     } else if (this.def.turret) {
@@ -463,8 +642,8 @@ export class Vehicle {
     } else {
       dir = new THREE.Vector3(0, 0, -1).applyQuaternion(this.group.getWorldQuaternion(new THREE.Quaternion()));
     }
-    if (this.type === 'jet' || this.type === 'heli') dir.y += this.ai ? (this.aiEnemy ? .004 : -.01) : 0;
-    const spread = w.cal === 'cannon' ? .002 : .013;
+    if (!targetPos && (this.type === 'jet' || this.type === 'heli')) dir.y += this.ai ? (this.aiEnemy ? .004 : -.01) : 0;
+    const spread = targetPos ? .004 : w.cal === 'cannon' ? .002 : .013;
     dir.x += (Math.random() - .5) * spread; dir.y += (Math.random() - .5) * spread; dir.z += (Math.random() - .5) * spread;
     dir.normalize();
     this.game.hitscan(origin, dir, {
@@ -508,13 +687,19 @@ export class Vehicle {
     this.hp -= amount;
     this.lastDamage = this.game.time;
     if (this.controlled) this.game.damageFlash(Math.min(.7, amount / 160));
+    if ((this.type === 'jet' || this.type === 'heli') && this.hp > 0) {
+      const frac = this.hp / this.maxHp;
+      const available = this.detachables.filter(d => !d.detached && frac < d.threshold);
+      // Structural damage: heavy hits tear panels/wings/tail off before the
+      // airframe is destroyed.
+      if (available.length && Math.random() < clamp(amount / 52, .1, .7)) this.detachPart(available[0].name);
+      else if (amount > 30 && Math.random() < .22) this.detachPart();
+    }
     if (this.hp <= 0) this.destroy(source);
   }
 
   crash() {
     if (this.destroyed) return;
-    this.hp = 0;
-    this.game.explode(this.pos.clone(), 9, 140, this.team, this);
     this.destroy(null, true);
     if (this.controlled) this.game.playerVehicleCrash(this);
   }
@@ -522,37 +707,219 @@ export class Vehicle {
   destroy(source, crashed = false) {
     if (this.destroyed) return;
     this.destroyed = true;
-    this.speed = 0; this.vertVel = -3; this.engineOn = false;
+    this.engineOn = false;
     charWreck(this.group);
-    this.group.rotation.z += rand(-.3, .3);
+    this.wreckT = 0;
+    this.wreckSpeed = Math.max(this.speed || 0, this.type === 'jet' ? 42 : this.type === 'heli' ? 16 : 0);
+    this.wreckVert = this.vertVel || 0;
+    this.wreckPitch = this.pitch || 0;
+    this.wreckRoll = this.roll || 0;
+    this.wreckYaw = this.yaw;
+    this.wreckGrounded = crashed || (this.type !== 'jet' && this.type !== 'heli');
+    const air = this.type === 'jet' || this.type === 'heli';
+    if (this.type === 'heli') this.wreckMode = 'heli-spin';
+    else if (this.type === 'jet') {
+      if (crashed) this.wreckMode = 'ground';
+      else {
+        const r = Math.random();
+        this.wreckMode = r < .34 ? 'spin' : r < .66 ? 'dive' : 'glide';
+      }
+    } else this.wreckMode = 'ground';
+
+    this.group.rotation.z += rand(-.25, .25);
     if (this.marker) this.marker.visible = false;
-    this.game.explode(this.pos.clone(), crashed ? 12 : 8, 120, this.team === 'blue' ? 'red' : 'blue', this, true);
+    this.game.explode(this.pos.clone(), crashed ? 13 : 8.5, crashed ? 150 : 105, 'none', this, true);
     this.game.onVehicleDestroyed(this);
-    if (this.controlled) {
-      this.game.playerVehicleCrash(this);
+    if (air && !crashed) {
+      // Keep the wreck flying. The crew gets a chance to bail out.
+      this.game.onVehicleDisabled?.(this);
+      if (!this.controlled && (this.passengers.length || Math.random() < .6)) this.game.bailOutCrew?.(this);
     }
   }
 
-  updateWreck(dt) {
-    if (this.type === 'jet' || this.type === 'heli') {
-      const gy = this.groundY(this.pos.x, this.pos.z);
-      if (this.pos.y > gy + .7) {
-        this.vertVel -= dt * 15;
-        this.pos.y += this.vertVel * dt;
-        this.pos.x += -Math.sin(this.yaw) * 4 * dt;
-        this.pos.z += -Math.cos(this.yaw) * 4 * dt;
-        this.group.rotation.z += dt * .4;
-        if (this.pos.y < gy + .7) { this.pos.y = gy + .7; this.game.explode(this.pos.clone(), 8, 60, 'none', null, true); }
-      }
-      this.group.position.copy(this.pos);
-      this.smokeT -= dt;
-      if (this.smokeT <= 0) { this.smokeT = .18; this.game.fx.smoke(this.pos.clone().add(new THREE.Vector3(rand(-2, 2), 1.5, rand(-2, 2))), .8, 2.2); }
-      if (this.fireT <= 0 && this.game.time - this.lastDamage < 12) { this.fireT = .12; this.game.fx.fire(this.pos.clone().add(new THREE.Vector3(rand(-1.5, 1.5), .8, rand(-1.5, 1.5))), .7); }
-    } else {
-      this.smokeT -= dt;
-      if (this.smokeT <= 0) { this.smokeT = .3; this.game.fx.smoke(this.pos.clone().add(new THREE.Vector3(rand(-1, 1), 2, rand(-1, 1))), .6, 1.8); }
-    }
+  // Detach a named (or random surviving) airframe component as physical debris.
+  detachPart(name = null) {
+    const available = this.detachables.filter(d => !d.detached && d.obj && d.obj.parent);
+    if (!available.length) return false;
+    const d = (name && available.find(x => x.name === name)) || available[Math.floor(Math.random() * available.length)];
+    d.detached = true;
+    const part = d.obj;
+    part.updateMatrixWorld(true);
+    const pos = new THREE.Vector3(); part.getWorldPosition(pos);
+    this.game.scene.attach(part);
+    const vel = new THREE.Vector3(rand(-9, 9), rand(-3, 6), rand(-9, 9))
+      .addScaledVector(this.forward, Math.max(4, this.wreckSpeed || this.speed) * .35);
+    this.game.addDebris(part, vel, new THREE.Vector3(rand(-7, 7), rand(-7, 7), rand(-7, 7)), 16);
+    this.game.fx.sparks(pos, 16, 0xffd39a);
+    this.game.fx.smoke(pos, .7, 2.0, 0x2f2d29);
+    if (d.name === 'tail' || d.name === 'tailRotor') this.wreckSpin += 2.5;
+    return true;
   }
+
+  updateWreck(dt) {
+    const air = this.type === 'jet' || this.type === 'heli';
+    this.wreckT = (this.wreckT || 0) + dt;
+    this.detachT = (this.detachT || 0) - dt;
+    this.fireT = (this.fireT || 0) - dt;
+    const gy = this.groundY(this.pos.x, this.pos.z);
+
+    if (air && !this.wreckGrounded) {
+      // A destroyed airframe keeps its momentum. Fighters either glide,
+      // dive or fall-leaf; helicopters autorotate and spin in.
+      if (this.wreckMode === 'glide') {
+        this.wreckPitch = lerp(this.wreckPitch, -.13, dt * .55);
+        this.wreckSpeed *= (1 - dt * .035);
+        this.wreckVert = lerp(this.wreckVert, -3.5, dt * .4);
+      } else if (this.wreckMode === 'dive') {
+        this.wreckPitch = lerp(this.wreckPitch, -.92, dt * .9);
+        this.wreckSpeed += dt * 9;
+        this.wreckVert -= dt * 14;
+      } else {
+        // spin / helicopter autorotation
+        this.wreckRoll += dt * (this.wreckMode === 'heli-spin' ? 2.6 : 3.4);
+        this.wreckYaw += dt * (this.wreckMode === 'heli-spin' ? 4.0 : 1.8);
+        this.wreckPitch = lerp(this.wreckPitch, this.wreckMode === 'heli-spin' ? -.22 : -.55, dt * .7);
+        this.wreckVert -= dt * (this.wreckMode === 'heli-spin' ? 15 : 21);
+        this.wreckSpeed *= (1 - dt * .12);
+      }
+      const fwd = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(this.wreckPitch, this.wreckYaw, this.wreckRoll, 'YXZ'));
+      this.pos.x += fwd.x * this.wreckSpeed * dt;
+      this.pos.z += fwd.z * this.wreckSpeed * dt;
+      this.pos.y += (fwd.y * this.wreckSpeed + this.wreckVert) * dt;
+      this.group.position.copy(this.pos);
+      this.group.rotation.set(this.wreckPitch, this.wreckYaw, this.wreckRoll, 'YXZ');
+
+      if (this.detachT <= 0 && this.wreckT < 8) {
+        this.detachT = rand(1.1, 2.6);
+        this.detachPart();
+      }
+      // impact
+      if (this.pos.y < gy + .8) {
+        this.pos.y = gy + .8;
+        this.wreckGrounded = true;
+        this.wreckSpeed *= .55;
+        this.wreckVert = 0;
+        this.game.explode(this.pos.clone(), 9, 70, 'none', this, true);
+        this.detachPart();
+      }
+      if (this.pos.y > 650) this.pos.y = 650;
+    } else if (air) {
+      // Belly-slide across the terrain, shedding speed and sparks.
+      this.wreckSpeed *= (1 - dt * 1.25);
+      this.wreckYaw += (this.wreckSpin || 0) * dt;
+      this.pos.x += -Math.sin(this.wreckYaw) * this.wreckSpeed * dt;
+      this.pos.z += -Math.cos(this.wreckYaw) * this.wreckSpeed * dt;
+      const g2 = this.groundY(this.pos.x, this.pos.z);
+      this.pos.y = lerp(this.pos.y, g2 + .35, Math.min(1, dt * 9));
+      this.group.position.copy(this.pos);
+      this.group.rotation.set(this.wreckPitch * .25, this.wreckYaw, this.wreckRoll * .25, 'YXZ');
+      this.lastSkid = (this.lastSkid || 0) - dt;
+      if (Math.abs(this.wreckSpeed) > 3 && this.lastSkid <= 0) {
+        this.lastSkid = .08;
+        const p = this.pos.clone(); p.y = g2 + .06;
+        this.game.fx.skid?.(p, this.wreckYaw);
+        if (Math.abs(this.wreckSpeed) > 14) this.game.fx.sparks(p, 3, 0xffc98a);
+      }
+      if (Math.abs(this.wreckSpeed) < .8) this.wreckSpeed = 0;
+    }
+
+    // Persistent smoke and fire.
+    this.smokeT -= dt;
+    if (this.smokeT <= 0) {
+      this.smokeT = air && !this.wreckGrounded ? .09 : .22;
+      this.game.fx.smoke(this.pos.clone().add(new THREE.Vector3(rand(-2, 2), 1.5, rand(-2, 2))), air ? .9 : .6, 2.2);
+    }
+    if (this.fireT <= 0 && this.wreckT < 20) {
+      this.fireT = .1;
+      this.game.fx.fire(this.pos.clone().add(new THREE.Vector3(rand(-1.5, 1.5), .8, rand(-1.5, 1.5))), .8);
+    }
+    if (this.beached && (this.cargo.length || this.passengers.length)) this.unloadAtShore();
+  }
+
+  // -------------------------------------------------------- TRANSPORT
+  addPassenger(s) {
+    if (!s || s.inVehicle || this.destroyed) return false;
+    if (this.passengers.length >= this.seats) return false;
+    this.passengers.push(s);
+    s.inVehicle = this;
+    s.hidden = true;
+    s.group.visible = false;
+    return true;
+  }
+
+  removePassengers() {
+    const out = [];
+    for (const s of this.passengers) {
+      s.inVehicle = null;
+      s.hidden = false;
+      s.group.visible = true;
+      out.push(s);
+    }
+    this.passengers.length = 0;
+    return out;
+  }
+
+  embarkCargo(v) {
+    if (!v || v === this || this.cargoMax <= 0 || this.cargo.length >= this.cargoMax) return false;
+    if (v.inTransport || v.destroyed) return false;
+    this.cargo.push(v);
+    v.inTransport = this;
+    v.group.visible = false;
+    return true;
+  }
+
+  cargoSpace() { return Math.max(0, this.cargoMax - this.cargo.length); }
+  passengerSpace() { return Math.max(0, this.seats - this.passengers.length); }
+
+  updateCargo(dt) {
+    if (this.group.parent) { /* keep the hidden cargo out of the render path */ }
+    this.group.visible = false;
+  }
+
+  // Find dry/firm ground around the bow and put cargo + passengers ashore.
+  unloadAtShore() {
+    const g = this.game;
+    const hadCargo = this.cargo.length;
+    const fwd = this.forward;
+    const spot = (dist, side) => {
+      for (let attempt = 0; attempt < 14; attempt++) {
+        const x = this.pos.x + fwd.x * dist + Math.cos(this.yaw) * side + rand(-4, 4);
+        const z = this.pos.z + fwd.z * dist - Math.sin(this.yaw) * side + rand(-4, 4);
+        if (g.world.groundAt(x, z) > .45) return { x, z };
+        dist += 2.5;
+      }
+      return null;
+    };
+    for (let i = 0; i < this.cargo.length; i++) {
+      const v = this.cargo[i];
+      const p = spot(9 + i * 6, (i - (this.cargo.length - 1) / 2) * 6) || { x: this.pos.x + fwd.x * 10, z: this.pos.z + fwd.z * 10 };
+      v.inTransport = null;
+      v.pos.set(p.x, g.world.groundAt(p.x, p.z), p.z);
+      v.y = v.pos.y;
+      v.group.visible = true;
+      v.group.position.copy(v.pos);
+      v.ai = true;
+      v.speed = 0;
+      if (g.ai) {
+        const targets = g.capturePoints.filter(c => g.captureState[c.id].owner !== v.team);
+        v.aiTarget = targets.length ? pick(targets) : pick(g.capturePoints);
+      }
+    }
+    this.cargo.length = 0;
+    const riders = this.removePassengers();
+    riders.forEach((s, i) => {
+      const p = spot(5 + (i % 4) * 3, ((i % 5) - 2) * 3.2) || { x: this.pos.x, z: this.pos.z };
+      s.pos.set(p.x, g.world.groundAt(p.x, p.z), p.z);
+      s.group.position.copy(s.pos);
+      s.aiState = null;
+      s.swimming = false;
+    });
+    if (hadCargo + riders.length === 0) return;
+    g.hud?.notify('LANDING CRAFT — TROOPS AND VEHICLES ASHORE', 2.4);
+    this.beached = false;
+  }
+
+  syncCargoVisuals() { }
 
   // camera helper
   cameraLocal(mode = 'third') {

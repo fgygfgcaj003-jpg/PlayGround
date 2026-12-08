@@ -17,6 +17,45 @@ const ROLE_WEAPON = {
   scout: { name: 'DMR-7 SCOUT', mag: 12, reserve: 96, dmg: 52, rpm: 240, spread: .006 },
 };
 
+// Low-poly first-person weapon. Kept deliberately chunky so it reads well at
+// 0.3–0.5 m from the camera without needing textures.
+function buildViewWeapon(team, role) {
+  const accent = team === 'blue' ? 0x4b9fe8 : 0xe8614f;
+  const g = new THREE.Group();
+  const b = new PartBuilder();
+  const metal = 0x3b4144, dark = 0x22282a, wood = role === 'scout' ? 0x4a3a28 : 0x2d3330;
+  const long = role === 'support' || role === 'scout';
+  // receiver + handguard
+  b.box(.115, .12, .46, dark, [0, 0, 0]);
+  b.box(.095, .1, .4, metal, [0, .01, -.4]);
+  for (let i = 0; i < 4; i++) b.box(.105, .025, .035, 0x171b1c, [0, .05, -.24 - i * .08]);
+  // barrel
+  b.cyl(.022, .022, long ? .62 : .5, 8, metal, [0, .015, long ? -.88 : -.8], [Math.PI / 2, 0, 0]);
+  b.cyl(.036, .036, .08, 8, dark, [0, .015, long ? -1.19 : -1.06], [Math.PI / 2, 0, 0]);
+  // magazine + grip
+  b.box(.085, .22, .12, dark, [0, -.14, -.03], [.18, 0, 0]);
+  b.box(.075, .17, .09, 0x1d2224, [0, -.12, .2], [-.32, 0, 0]);
+  // stock
+  b.box(.09, .13, .28, wood, [0, -.03, .36]);
+  // optic
+  b.box(.05, .065, .2, 0x15181a, [0, .105, -.1]);
+  b.cyl(.028, .032, .17, 8, 0x0f1213, [0, .13, -.1], [Math.PI / 2, 0, 0]);
+  // team stripe
+  b.box(.118, .022, .12, accent, [0, .005, -.18]);
+  // hands (gloves)
+  const glove = new THREE.MeshStandardMaterial({ color: 0x2a2e26, roughness: .9 });
+  const handF = new THREE.Mesh(new THREE.BoxGeometry(.1, .09, .14), glove);
+  handF.position.set(.015, -.075, -.38); handF.rotation.x = .12;
+  const handR = new THREE.Mesh(new THREE.BoxGeometry(.09, .1, .13), glove);
+  handR.position.set(.01, -.1, .18); handR.rotation.x = -.25;
+  g.add(b.mesh(vertexMat()), handF, handR);
+  g.position.set(.24, -.22, -.46);
+  g.rotation.set(.02, -.06, 0);
+  g.scale.setScalar(.92);
+  g.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; o.renderOrder = 999; o.frustumCulled = false; } });
+  return g;
+}
+
 export class PlayerController {
   constructor(game) {
     this.game = game;
@@ -42,6 +81,21 @@ export class PlayerController {
     this._grenadeGeo = new THREE.SphereGeometry(.09, 6, 5);
     this._grenadeMat = new THREE.MeshStandardMaterial({ color: 0x2c3327, roughness: .8 });
     this._muzzleLight = null;
+    this.weaponView = null;
+    this.weaponRole = null;
+    this._bob = 0;
+  }
+
+  buildWeaponView(team, role) {
+    const cam = this.game.camera;
+    if (this.weaponView) {
+      cam.remove(this.weaponView);
+      this.weaponView.traverse(o => { if (o.isMesh) { o.geometry?.dispose?.(); } });
+    }
+    this.weaponRole = role;
+    this.weaponView = buildViewWeapon(team, role);
+    cam.add(this.weaponView);
+    return this.weaponView;
   }
 
   get inVehicle() { return this.s ? this.s.inVehicle : null; }
@@ -68,6 +122,9 @@ export class PlayerController {
     if (this.s) this.s.swimming = false;
     this.nades = 3; this.grenades.forEach(n => g.scene.remove(n.mesh)); this.grenades.length = 0;
     this.vehicleTime = 0;
+    this.game.scene.add(g.camera);
+    if (!this.weaponView || this.weaponRole !== role) this.buildWeaponView(team, role);
+    if (this.weaponView) this.weaponView.visible = true;
     this.placeCameraBehind();
     return this.s;
   }
@@ -261,6 +318,27 @@ export class PlayerController {
     this.recoil = Math.max(0, this.recoil - dt * 4.5);
     if (g.input.fire && !this.reloading && this.fireCd <= 0 && s.ammo > 0) this.fire();
     this.updateGrenades(dt);
+    this.updateWeaponView(dt);
+  }
+
+  updateWeaponView(dt) {
+    const w = this.weaponView;
+    if (!w) return;
+    const s = this.s;
+    const visible = !!s && !s.dead && !s.inVehicle && !this.swimming;
+    w.visible = visible;
+    if (!visible) return;
+    const move = Math.hypot(this.game.input.forward, this.game.input.strafe);
+    this._bob += dt * (move > .1 ? 8.5 : 2.2);
+    const swayX = Math.sin(this._bob) * (move > .1 ? .011 : .0025);
+    const swayY = Math.abs(Math.cos(this._bob)) * (move > .1 ? .009 : .002);
+    const aim = this.aiming ? 1 : 0;
+    w.position.x = lerp(.24, .0, aim) + swayX;
+    w.position.y = lerp(-.22, -.115, aim) + swayY - this.recoil * .55;
+    w.position.z = lerp(-.46, -.36, aim) + this.recoil * .5;
+    w.rotation.x = .02 + this.recoil * 2.4;
+    w.rotation.y = -.06 * (1 - aim) + swayX * 1.5;
+    w.rotation.z = swayY * .8;
   }
 
   fire() {

@@ -28,6 +28,8 @@ export class Soldier {
     this.swimming = false;
     this.stamina = 100;
     this.deployedAt = game.time;
+    this.knocked = false; this.knockT = 0; this.knockRagdoll = null;
+    this.bailing = false; this.bailVel = 0; this.bailChute = false;
     this.marker = null;
     if (opts.marker !== false && game.markerTex) {
       const mat = new THREE.SpriteMaterial({
@@ -97,22 +99,64 @@ export class Soldier {
 
   takeDamage(amount, source, silent = false) {
     if (this.dead) return;
+    if (this.knocked) {
+      // A downed soldier can be finished off by follow-up fire.
+      this.health -= amount * 1.4;
+      if (this.health <= 0) this.die(source);
+      return;
+    }
     this.health -= amount;
-    if (!silent) this.game.fx.blood(this.headPos);
+    if (!silent) this.game.fx.blood(this.headPos, this.team);
     if (this.isPlayer) this.game.onPlayerHit(amount, source);
     if (this.health <= 0) this.die(source);
-    else if (!this.isPlayer && this.game.time - this.lastShot < 1.2) {
+    else if (!this.isPlayer && amount >= 26 && Math.random() < clamp(amount / 120, .08, .4)) {
+      this.knockDown(source);
+    } else if (!this.isPlayer && this.game.time - this.lastShot < 1.2) {
       // flinch
       this.aiming = true;
     }
   }
 
+  // Critical hit: the soldier goes down in a ragdoll, then (if not finished)
+  // pushes back to their feet after a short recovery window.
+  knockDown(source) {
+    if (this.knocked || this.dead) return;
+    this.knocked = true;
+    this.knockT = rand(2.2, 3.4);
+    this.health = Math.max(this.health, 10);
+    this.group.visible = false;
+    if (this.marker) this.marker.visible = false;
+    const impulse = this.pos.clone().sub(source?.pos || this.pos).normalize().multiplyScalar(3);
+    impulse.y += 2.2;
+    this.knockRagdoll = this.game.spawnRagdoll(this.pos.clone(), this.team, this.role, impulse);
+    this.game.fx.blood(this.headPos, this.team);
+    this.game.audio?.hit?.(.5);
+  }
+
+  updateKnock(dt) {
+    if (!this.knocked) return;
+    this.knockT -= dt;
+    if (this.knockT > 0) return;
+    this.knocked = false;
+    if (this.knockRagdoll) { this.knockRagdoll.dead = true; this.game.scene.remove(this.knockRagdoll.group); this.knockRagdoll = null; }
+    if (this.dead) return;
+    this.health = Math.max(18, this.health);
+    this.group.visible = !this.hidden;
+    if (this.marker) this.marker.visible = true;
+    this.group.position.copy(this.pos);
+    this.aiState = null;
+    this.crouch = false;
+  }
+
   die(source) {
     if (this.dead) return;
     this.dead = true; this.health = 0;
+    if (this.knockRagdoll) { this.knockRagdoll.dead = true; this.game.scene.remove(this.knockRagdoll.group); this.knockRagdoll = null; }
+    this.knocked = false;
     this.group.visible = false;
     if (this.hidden) { this.hidden = false; }
-    this.game.spawnRagdoll(this.pos.clone(), this.team, this.role, this.pos.clone().sub(source?.pos || this.pos).normalize().multiplyScalar(2));
+    const dir = source?.pos ? this.pos.clone().sub(source.pos).normalize().multiplyScalar(2.4) : new THREE.Vector3(0, 2, 0);
+    this.game.spawnRagdoll(this.pos.clone(), this.team, this.role, dir);
     this.game.onSoldierDeath(this, source);
     if (this.marker) this.marker.visible = false;
   }

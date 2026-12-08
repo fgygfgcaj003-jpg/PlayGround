@@ -107,6 +107,17 @@ export class FX {
     }
     // visible bullet heads (tracers ride behind these)
     this.bulletPool = [];
+    // persistent tyre / belly skid marks
+    this.skids = [];
+    const skidGeo = new THREE.PlaneGeometry(1, 1);
+    skidGeo.rotateX(-Math.PI / 2);
+    for (let i = 0; i < 64; i++) {
+      const mat = new THREE.MeshBasicMaterial({ color: 0x1d1b18, transparent: true, opacity: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+      const m = new THREE.Mesh(skidGeo, mat);
+      m.visible = false; m.renderOrder = 2; scene.add(m);
+      this.skids.push({ mesh: m, life: 0, max: 1 });
+    }
+    this.skidIdx = 0;
     for (let i = 0; i < 90; i++) {
       const mat = new THREE.SpriteMaterial({ map: mt, color: 0xfff0b0, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0 });
       const sp = new THREE.Sprite(mat); sp.scale.setScalar(.16); sp.visible = false; sp.renderOrder = 7; scene.add(sp);
@@ -190,8 +201,25 @@ export class FX {
     }
   }
 
-  blood(pos) { // non-graphic impact puff
-    this.smokePool.spawn(pos.x, pos.y, pos.z, rand(-.4, .4), rand(.3, 1), rand(-.4, .4), .35, new THREE.Color(0x735048), .5, .7, .96);
+  blood(pos, team = null) { // non-graphic impact puff, tinted by faction
+    const c = team === 'blue' ? new THREE.Color(0x3f6fa8) : team === 'red' ? new THREE.Color(0x9c3328) : new THREE.Color(0x735048);
+    for (let i = 0; i < 4; i++) {
+      this.smokePool.spawn(pos.x + rand(-.18, .18), pos.y + rand(-.15, .15), pos.z + rand(-.18, .18),
+        rand(-.5, .5), rand(.2, 1.1), rand(-.5, .5), rand(.16, .3), c, rand(.7, 1.4), rand(.3, .6), .985);
+    }
+  }
+
+  // Persistent, slowly fading tyre / belly skid decal.
+  skid(pos, yaw = 0, width = .55, length = 3.2) {
+    const s = this.skids[this.skidIdx % this.skids.length];
+    this.skidIdx++;
+    if (!s) return;
+    s.life = 26; s.max = 26;
+    s.mesh.visible = true;
+    s.mesh.position.set(pos.x, pos.y + .03, pos.z);
+    s.mesh.rotation.set(0, yaw, 0);
+    s.mesh.scale.set(width, 1, length);
+    s.mesh.material.opacity = .62;
   }
 
   explosion(pos, scale = 1, water = false) {
@@ -229,6 +257,12 @@ export class FX {
   update(dt) {
     this.smokePool.update(dt);
     this.firePool.update(dt);
+    for (const s of this.skids) {
+      if (s.life <= 0) continue;
+      s.life -= dt;
+      s.mesh.material.opacity = Math.max(0, (s.life / s.max) * .62);
+      if (s.life <= 0) s.mesh.visible = false;
+    }
     // tracers / bullets
     for (let i = this.tracers.length - 1; i >= 0; i--) {
       const t = this.tracers[i];

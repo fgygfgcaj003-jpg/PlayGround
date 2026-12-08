@@ -179,6 +179,7 @@ export function buildAPC(team) {
   group.userData.dims = { w: 2.9, h: 2.6, l: 6.7 };
   return {
     group, turret, name: 'M1126 STRYKER', type: 'apc', role: 'APC', hp: 460, speed: 19, reverse: 9, accel: 8, seats: 8,
+    amphibious: true, waterSpeed: 8,
     markerY: 3.2, camOffset: [0, 3.0, 9], cockpit: [0, 2.35, -1.6], exit: [0, 1.2, 3.8],
     wheels: [], weapon: { name: 'M2 .50 CAL', dmg: 26, splash: 0, cooldown: .11, ammo: 400, cal: 'mg' }
   };
@@ -271,26 +272,34 @@ export function buildJet(team, variant = 'fighter') {
   // pilot
   b.sphere(.18, 0xa98260, [0, .45, -2.3], 6, [1, 1.1, 1]);
   b.sphere(.21, 0x303630, [0, .52, -2.28], 6, [1, .9, 1.05]);
-  // wings (swept planforms)
+  // wings (swept planforms) — separate meshes so battle damage can tear them off
   const wingShape = new THREE.Shape();
   wingShape.moveTo(0, 2.6); wingShape.lineTo(heavy ? 5.6 : 4.9, .4); wingShape.lineTo(heavy ? 5.6 : 4.9, -.6);
   wingShape.lineTo(0, -1.9); wingShape.closePath();
   const wingGeo = new THREE.ExtrudeGeometry(wingShape, { depth: .16, bevelEnabled: false });
   wingGeo.rotateX(-Math.PI / 2); wingGeo.translate(0, .05, 0);
-  const wingR = wingGeo; const wingL = wingGeo.clone(); wingL.scale(-1, 1, 1);
-  b.add(wingR, p.base, [0, 0, .8]); b.add(wingL, p.base, [0, 0, .8]);
-  // wing edge accent
-  b.box(4.0, .02, .12, p.accent, [2.4, .09, -0.45], [0, -.18, 0]);
-  b.box(4.0, .02, .12, p.accent, [-2.4, .09, -0.45], [0, .18, 0]);
+  const wr = new PartBuilder();
+  wr.add(wingGeo, p.base, [0, 0, .8]);
+  wr.box(4.0, .02, .12, p.accent, [2.4, .09, -0.45], [0, -.18, 0]);
+  const wingR = wr.mesh(vertexMat()); wingR.name = 'wingR'; wingR.userData.detach = 'wingR';
+  const wl = new PartBuilder();
+  const wingLGeo = wingGeo.clone(); wingLGeo.scale(-1, 1, 1);
+  wl.add(wingLGeo, p.base, [0, 0, .8]);
+  wl.box(4.0, .02, .12, p.accent, [-2.4, .09, -0.45], [0, .18, 0]);
+  const wingL = wl.mesh(vertexMat()); wingL.name = 'wingL'; wingL.userData.detach = 'wingL';
+  group.add(wingR, wingL);
   // LERX
   b.box(.8, .16, 2.4, p.base2, [.65, .1, -2.0], [0, 0, .1]);
   b.box(.8, .16, 2.4, p.base2, [-.65, .1, -2.0], [0, 0, -.1]);
-  // tails
+  // tails — one detachable stabilizer assembly
+  const tailB = new PartBuilder();
   for (const s of [-1, 1]) {
-    b.add(taperBox(.12, 1.5, 1.7, .3, .4, 0), p.base2, [s * .62, .9, 2.4], [-.25, 0, s * .35]);
-    b.add(taperBox(.1, .55, 1.35, .6, .5, 0), p.base2, [s * 1.5, .1, 2.9], [0, 0, s * .1]);
+    tailB.add(taperBox(.12, 1.5, 1.7, .3, .4, 0), p.base2, [s * .62, .9, 2.4], [-.25, 0, s * .35]);
+    tailB.add(taperBox(.1, .55, 1.35, .6, .5, 0), p.base2, [s * 1.5, .1, 2.9], [0, 0, s * .1]);
   }
-  b.box(1.3, .1, 1.6, p.base2, [0, .68, 2.2]);
+  tailB.box(1.3, .1, 1.6, p.base2, [0, .68, 2.2]);
+  const tail = tailB.mesh(vertexMat()); tail.name = 'tail'; tail.userData.detach = 'tail';
+  group.add(tail);
   // intakes
   for (const s of [-1, 1]) {
     b.add(taperBox(.55, .65, 2.2, .8, .7, 0), p.base2, [s * .9, -.1, -1.0]);
@@ -315,9 +324,9 @@ export function buildJet(team, variant = 'fighter') {
   if (heavy) for (const s of [-1, 1]) b.cyl(.24, .24, 2.2, 8, p.base2, [s * 1.5, -.4, .2], [Math.PI / 2, 0, 0]);
   // nav lights
   const navL = new THREE.Mesh(new THREE.SphereGeometry(.09, 6, 4), new THREE.MeshBasicMaterial({ color: 0xff3322 }));
-  navL.position.set(-4.85, .12, .2); group.add(navL);
+  navL.position.set(-4.85, .12, .2); wingL.add(navL);
   const navR = new THREE.Mesh(new THREE.SphereGeometry(.09, 6, 4), new THREE.MeshBasicMaterial({ color: 0x33ff66 }));
-  navR.position.set(4.85, .12, .2); group.add(navR);
+  navR.position.set(4.85, .12, .2); wingR.add(navR);
   // gear
   const gear = new THREE.Group();
   const gb = new PartBuilder();
@@ -334,9 +343,14 @@ export function buildJet(team, variant = 'fighter') {
 
   group.userData.dims = { w: heavy ? 11.4 : 10, h: 2.6, l: 15 };
   return {
-    group, gear, canopy, navL, navR, name: heavy ? 'A-9 WARDEN' : 'F/A-27 VECTOR', type: 'jet', role: heavy ? 'ATTACK' : 'FIGHTER',
+    group, gear, canopy, navL, navR, parts: { wingL, wingR, tail }, name: heavy ? 'A-9 WARDEN' : 'F/A-27 VECTOR', type: 'jet', role: heavy ? 'ATTACK' : 'FIGHTER',
     hp: 320, speed: 95, maxSpeed: heavy ? 82 : 115, stall: 34, accel: 16, seats: 1, markerY: 3.0,
     camOffset: [0, 5, 15], cockpit: [0, .75, -2.15], exit: [0, 1.3, 0],
+    detachables: [
+      { name: 'wingL', obj: wingL, threshold: .56 },
+      { name: 'wingR', obj: wingR, threshold: .56 },
+      { name: 'tail', obj: tail, threshold: .3 }
+    ],
     weapon: { name: '20MM CANNON', dmg: 32, splash: 1.4, cooldown: .085, ammo: 500, cal: 'cannon' }
   };
 }
@@ -404,8 +418,12 @@ export function buildHelicopter(team, variant = 'transport') {
   group.add(b.mesh(vertexMat()));
   group.userData.dims = { w: 3, h: 3.4, l: 12 };
   return {
-    group, rotor, tailRotor, glass, beacon, name: 'UH-60 BLACKHAWK', type: 'heli', role: 'TRANSPORT', hp: 380, speed: 48, accel: 9, seats: 6,
+    group, rotor, tailRotor, glass, beacon, parts: { rotor, tailRotor, glass }, name: 'UH-60 BLACKHAWK', type: 'heli', role: 'TRANSPORT', hp: 380, speed: 48, accel: 9, seats: 6,
     markerY: 3.8, camOffset: [0, 4.2, 15], cockpit: [0, 1.0, -2.4], exit: [2, 1, 0],
+    detachables: [
+      { name: 'tailRotor', obj: tailRotor, threshold: .42 },
+      { name: 'rotor', obj: rotor, threshold: .16 }
+    ],
     weapon: { name: 'M134 MINIGUN', dmg: 20, splash: 0, cooldown: .07, ammo: 600, cal: 'mg' }
   };
 }
@@ -416,14 +434,49 @@ export function buildBoat(team, variant = 'patrol') {
   const group = new THREE.Group();
   const b = new PartBuilder();
   const landing = variant === 'landing';
+  let ramp = null;
   if (landing) {
-    b.add(taperBox(3.1, 1.3, 8.8, .95, .95, 0), p.base, [0, .4, 0]);
-    b.box(3.2, .8, 3.4, p.base2, [0, 1.1, 2.2]);
-    b.box(2.4, 1.2, 1.6, p.base, [0, 1.8, 3.4]);
-    b.box(2.1, .45, .05, GLASS, [0, 1.95, 4.2]);
-    b.box(2.8, .12, 2.0, p.dark, [0, 1.55, -.8]); // bow ramp
-    b.box(3.0, .08, .1, p.accent, [0, 1.0, -4.2]);
-    for (const s of [-1, 1]) b.box(.1, .5, 3.2, p.metal, [s * 1.6, 1.05, 1.0]);
+    // --- LCU: broad cargo deck, stern bridge and a bow ramp that can carry
+    // a tank, an APC or a full infantry squad straight onto the beach.
+    b.add(taperBox(7.2, 2.0, 19.6, .92, .72, 0, .2), p.base, [0, 1.0, 0]);
+    b.box(6.8, .55, 17.8, p.base2, [0, 1.62, .2]);
+    b.box(6.1, .22, 13.2, p.dark, [0, 1.95, 1.6]); // vehicle deck
+    b.box(6.3, .55, .8, p.base2, [0, 2.0, -5.4]);
+    // bow ramp (lowered)
+    ramp = new THREE.Group(); ramp.position.set(0, 1.45, -9.5);
+    const rb = new PartBuilder();
+    rb.box(5.9, .26, 4.8, p.dark, [0, -.22, -2.15], [-.34, 0, 0]);
+    rb.box(6.0, .07, .32, p.accent, [0, -.62, -4.28], [-.34, 0, 0]);
+    for (const s of [-1, 1]) {
+      rb.box(.16, .55, .16, p.metal, [s * 2.75, .25, -.4]);
+      rb.box(.1, .1, 4.1, p.metal, [s * 2.75, .5, -2.2], [-.34, 0, 0]);
+    }
+    ramp.add(rb.mesh(vertexMat())); group.add(ramp);
+    // stern superstructure / bridge
+    b.box(5.6, 2.5, 4.4, p.base, [0, 3.15, 7.0]);
+    b.box(5.0, 1.05, .18, GLASS, [0, 3.65, 4.75]);
+    for (const s of [-1, 1]) b.box(.16, .9, 1.6, GLASS, [s * 2.72, 3.55, 6.2]);
+    b.box(5.9, .2, 4.8, p.base2, [0, 4.48, 7.0]);
+    b.cyl(.06, .07, 3.4, 5, METAL, [1.8, 6.1, 7.4]);
+    b.box(.22, .18, .22, p.dark, [1.8, 7.9, 7.4]);
+    // bulwarks and railings
+    for (const s of [-1, 1]) {
+      b.box(.34, 1.0, 15.4, p.base2, [s * 3.45, 2.22, .6]);
+      b.box(.12, .12, 15.4, p.metal, [s * 3.45, 2.85, .6]);
+      for (let i = 0; i < 8; i++) b.box(.1, .75, .1, p.metal, [s * 3.45, 2.5, -6.8 + i * 2.1]);
+      b.box(.6, .35, 2.0, p.base2, [s * 2.9, 2.45, -4.9]);
+    }
+    // deck cargo lashings / tie-downs
+    for (let i = 0; i < 7; i++) b.box(5.9, .05, .09, 0x6b7068, [0, 2.08, -4.6 + i * 2.0]);
+    // stern ramp lip + props
+    b.box(5.0, .3, 1.0, p.base2, [0, 2.0, 11.2], [.12, 0, 0]);
+    for (const s of [-1, 1]) {
+      b.cyl(.45, .45, 1.0, 8, METAL, [s * 2.2, .45, 10.4], [Math.PI / 2, 0, 0]);
+      b.box(.7, .7, .5, p.dark, [s * 2.2, .45, 11.1]);
+    }
+    // MG mount on the bridge roof
+    b.cyl(.3, .35, .24, 8, p.base2, [0, 4.7, 5.7]);
+    b.cyl(.05, .06, 1.2, 6, METAL, [0, 4.95, 4.9], [Math.PI / 2, 0, 0]);
   } else {
     b.add(taperBox(2.6, .9, 8.2, .78, .5, 0), p.base, [0, .45, .6]);
     b.add(taperBox(1.8, .8, 3.0, .7, .55, 0), p.base2, [0, .78, -3.3]);
@@ -448,12 +501,14 @@ export function buildBoat(team, variant = 'patrol') {
     const nav2 = new THREE.Mesh(new THREE.SphereGeometry(.07, 6, 4), new THREE.MeshBasicMaterial({ color: 0x33ff66 })); nav2.position.set(-1.2, 1.1, -.4); group.add(nav2);
   }
   group.add(b.mesh(vertexMat()));
-  group.userData.dims = { w: landing ? 3.4 : 2.8, h: 2.6, l: landing ? 9.2 : 8.8 };
+  group.userData.dims = { w: landing ? 7.4 : 2.8, h: landing ? 5 : 2.6, l: landing ? 21 : 8.8 };
   return {
-    group, name: landing ? 'LCU-9 LANDING CRAFT' : 'CB-90 PATROL BOAT', type: 'boat', role: landing ? 'LANDING' : 'NAVAL', hp: landing ? 520 : 300,
-    speed: landing ? 15 : 28, accel: 4, seats: landing ? 10 : 4, markerY: 3.0,
-    camOffset: [0, 4.5, 13], cockpit: [0, 2.2, .5], exit: [0, 1.3, 1.5],
-    weapon: { name: '12.7MM NAVAL MG', dmg: 24, splash: 0, cooldown: .11, ammo: 400, cal: 'mg' }
+    group, ramp, landing, variant: landing ? 'landing' : 'patrol',
+    name: landing ? 'LCU-9 LANDING CRAFT' : 'CB-90 PATROL BOAT', type: 'boat', role: landing ? 'LANDING' : 'NAVAL', hp: landing ? 650 : 300,
+    speed: landing ? 16 : 28, accel: landing ? 3.5 : 4, seats: landing ? 14 : 4,
+    cargoMax: landing ? 3 : 0, markerY: landing ? 4.6 : 3.0,
+    camOffset: landing ? [0, 8, 22] : [0, 4.5, 13], cockpit: landing ? [0, 4.2, 6.4] : [0, 2.2, .5], exit: landing ? [0, 2.2, 4.2] : [0, 1.3, 1.5],
+    weapon: { name: landing ? '12.7MM DECK MG' : '12.7MM NAVAL MG', dmg: 24, splash: 0, cooldown: .11, ammo: 400, cal: 'mg' }
   };
 }
 
