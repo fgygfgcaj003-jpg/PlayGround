@@ -107,22 +107,41 @@ export class UI {
     for (const cp of g.capturePoints) {
       const st = g.captureState[cp.id];
       const owned = st.owner === this.team;
-      const btn = document.createElement('button');
-      btn.className = 'spawn-item' + (this.selectedSpawn === cp.id ? ' active' : '') + (owned ? '' : ' unavailable');
-      btn.innerHTML = `<i class="sdot" style="background:${OWNER[st.owner]}"></i><span>${cp.name}</span><small>${cp.id}</small>`;
-      btn.addEventListener('click', () => {
+      const row = document.createElement('div');
+      row.className = 'spawn-row' + (this.selectedSpawn === cp.id ? ' active' : '') + (owned ? '' : ' unavailable');
+      row.dataset.spawn = cp.id;
+      row.innerHTML = `<i class="sdot" style="background:${OWNER[st.owner]}"></i><span class="sname">${cp.name}</span><small>${cp.id}</small>` +
+        `<b class="sgo">${owned ? 'DEPLOY' : 'LOCKED'}</b>`;
+      row.title = owned ? `Deploy at ${cp.name}` : `${cp.name} is held by ${st.owner}`;
+      row.addEventListener('click', () => {
         if (!owned) { $('spawn-note').textContent = 'That point is not under your control. Choose another insertion point.'; return; }
         this.selectedSpawn = cp.id;
         this.game.selectedSpawnId = cp.id;
         this.renderSpawnList(); this.drawDeployMap();
         $('spawn-note').textContent = `${cp.name} — safe infantry insertion. Vehicles available at this point: ${this._vehicleSummary(cp.id)}.`;
       });
-      list.appendChild(btn);
+      const go = row.querySelector('.sgo');
+      go.addEventListener('click', e => {
+        e.stopPropagation();
+        if (!owned) { $('spawn-note').textContent = 'That point is not under your control. Choose another insertion point.'; return; }
+        this.selectedSpawn = cp.id;
+        this.game.selectedSpawnId = cp.id;
+        this._deployNow();
+      });
+      list.appendChild(row);
     }
     if (this.selectedSpawn) {
       const cp = g.capturePoints.find(c => c.id === this.selectedSpawn);
-      $('spawn-note').textContent = `${cp.name} — safe infantry insertion. Vehicles available at this point: ${this._vehicleSummary(cp.id)}.`;
+      if (cp) $('spawn-note').textContent = `${cp.name} — safe infantry insertion. Vehicles available at this point: ${this._vehicleSummary(cp.id)}.`;
     }
+  }
+
+  _deployNow() {
+    this.game.deploy({
+      mode: this.pendingMode, team: this.team, spawnId: this.selectedSpawn,
+      bots: this.game.settings.botCount, tickets: this.game.settings.tickets,
+      difficulty: this.game.settings.difficulty
+    });
   }
 
   _vehicleSummary(id) {
@@ -182,6 +201,14 @@ export class UI {
 
   drawDeployMap() {
     const cv = $('deploy-map'); if (!cv) return;
+    // Size the backing store to the on-screen panel so the whole square map is
+    // visible instead of being cropped or stretched by CSS.
+    const rect = cv.getBoundingClientRect();
+    if (rect.width > 20 && rect.height > 20) {
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const cw = Math.round(rect.width * dpr), ch = Math.round(rect.height * dpr);
+      if (cv.width !== cw || cv.height !== ch) { cv.width = cw; cv.height = ch; }
+    }
     const g = this.game, c = cv.getContext('2d');
     const W = cv.width, H = cv.height;
     c.clearRect(0, 0, W, H);
@@ -343,13 +370,7 @@ export class UI {
       this.qsa('#tickets button').forEach(x => x.classList.toggle('active', x === b));
       this.game.saveSettings(); this.game.audio.click();
     }));
-    $('deploy-go').addEventListener('click', () => {
-      this.game.deploy({
-        mode: this.pendingMode, team: this.team, spawnId: this.selectedSpawn,
-        bots: this.game.settings.botCount, tickets: this.game.settings.tickets,
-        difficulty: this.game.settings.difficulty
-      });
-    });
+    $('deploy-go').addEventListener('click', () => this._deployNow());
     $('deploy-map').addEventListener('mousemove', e => {
       const cv = e.currentTarget, r = cv.getBoundingClientRect();
       const px = (e.clientX - r.left) / r.width * cv.width;
@@ -431,6 +452,12 @@ export class UI {
     $('map-zoom-in').addEventListener('click', () => { this.game.hud.tacZoom = clamp(this.game.hud.tacZoom + .2, .7, 2.2); });
     $('map-zoom-out').addEventListener('click', () => { this.game.hud.tacZoom = clamp(this.game.hud.tacZoom - .2, .7, 2.2); });
     $('tac-objectives').addEventListener('click', e => {
+      const dep = e.target.closest('[data-tacdeploy]');
+      if (dep) {
+        e.stopPropagation();
+        this.game.requestDeploy(dep.dataset.tacdeploy);
+        return;
+      }
       const row = e.target.closest('[data-tacspawn]');
       if (!row) return;
       const id = row.dataset.tacspawn;

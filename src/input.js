@@ -32,6 +32,9 @@ export function bindInput(game) {
       case 'KeyG': pc?.throwGrenade(); break;
       case 'KeyE': pc?.toggleVehicle(); break;
       case 'KeyC': pc?.toggleCrouch(); break;
+      case 'KeyX': case 'KeyQ':
+        if (pc?.inVehicle) pc.dropFlares(); else pc?.fireIgla();
+        break;
       case 'KeyF': if (!pc?.inVehicle) pc?.startReload(); break;
       case 'KeyL':
         if (pc?.inVehicle && pc.inVehicle.type === 'jet') game.input.gearToggle = true;
@@ -175,6 +178,8 @@ function bindTouch(game) {
         case 'crouch': pc().toggleCrouch(); break;
         case 'use': pc().toggleVehicle(); break;
         case 'grenade': pc().throwGrenade(); break;
+        case 'igla': pc().fireIgla(); break;
+        case 'flare': pc().dropFlares(); break;
         case 'thrUp': pc().touchUp = true; break;
         case 'thrDown': pc().touchDown = true; break;
         case 'brake': pc().touchBrake = true; break;

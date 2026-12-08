@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import { clamp, lerp, rand, terrainHeight, formatTime } from './util.js';
+import {
+  clamp, lerp, rand, terrainHeight, formatTime, SEA_LEVEL, WORLD, PartBuilder, vertexMat
+} from './util.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const _v = new THREE.Vector3();
@@ -34,6 +36,9 @@ export class PlayerController {
     this.hoverAssist = true;
     this.stepClock = 0;
     this.recoil = 0;
+    this.swimming = false;
+    this.iglaAmmo = 2; this.iglaCd = 0;
+    this.safePos = new THREE.Vector3();
     this._grenadeGeo = new THREE.SphereGeometry(.09, 6, 5);
     this._grenadeMat = new THREE.MeshStandardMaterial({ color: 0x2c3327, roughness: .8 });
     this._muzzleLight = null;
@@ -51,14 +56,16 @@ export class PlayerController {
     this.s.reserve = ROLE_WEAPON[role]?.reserve || 210;
     this.s.reloading = false;
     this.s.squadSize = 4;
-    this.s.hidden = g.camPref === 'first';
-    this.s.group.visible = !this.s.hidden;
+    this.s.hidden = true; // on foot is always first person
+    this.s.group.visible = false;
     this.weapon = ROLE_WEAPON[role] || ROLE_WEAPON.rifleman;
     this.magSize = this.weapon.mag;
     this.dead = false; this.respawnT = 0;
     this.vy = 0; this.onGround = true;
     this.stamina = 100; this.aiming = false;
     this.reloading = false; this.reloadT = 0; this.fireCd = 0;
+    this.iglaAmmo = 2; this.iglaCd = 0; this.swimming = false;
+    if (this.s) this.s.swimming = false;
     this.nades = 3; this.grenades.forEach(n => g.scene.remove(n.mesh)); this.grenades.length = 0;
     this.vehicleTime = 0;
     this.placeCameraBehind();
@@ -102,6 +109,7 @@ export class PlayerController {
     const g = this.game, s = this.s;
     if (!s) return;
     this.fireCd -= dt;
+    this.iglaCd = Math.max(0, this.iglaCd - dt);
     const alive = !s.dead;
 
     const f = alive ? (this.key('KeyW', 'ArrowUp') ? 1 : 0) - (this.key('KeyS', 'ArrowDown') ? 1 : 0) + (-this.touchMove.y) : 0;
@@ -149,16 +157,22 @@ export class PlayerController {
     const f = g.input.forward, st = g.input.strafe;
     let move = Math.min(1, Math.hypot(f, st));
 
-    this.sprinting = this.key('ShiftLeft', 'ShiftRight') && f > .45 && !this.aiming && this.stamina > 3;
-    this.aiming = !!g.input.aim && !this.sprinting;
-    const gh = g.world.groundAt(s.pos.x, s.pos.z);
+    const ground = g.world.groundAt(s.pos.x, s.pos.z);
+    const deep = ground < SEA_LEVEL - .75;
+    this.swimming = deep;
+    s.swimming = deep;
+
+    this.sprinting = !deep && this.key('ShiftLeft', 'ShiftRight') && f > .45 && !this.aiming && this.stamina > 3;
+    this.aiming = !!g.input.aim && !this.sprinting && !deep;
     let speed = 6.3;
     if (s.crouch) speed = 2.9;
     if (this.aiming) speed = Math.min(speed, 4.1);
     if (this.sprinting) speed = 10.4;
-    if (gh < .55) speed *= .45;
+    if (deep) speed = 3.15;
+    else if (ground < .55) speed *= .55;
 
-    if (this.sprinting) this.stamina = Math.max(0, this.stamina - dt * 17);
+    if (deep) this.stamina = Math.max(0, this.stamina - dt * 3.5);
+    else if (this.sprinting) this.stamina = Math.max(0, this.stamina - dt * 17);
     else this.stamina = Math.min(100, this.stamina + dt * (move > .1 ? 7 : 15));
 
     const sin = Math.sin(this.lookYaw), cos = Math.cos(this.lookYaw);
@@ -166,38 +180,57 @@ export class PlayerController {
     let vz = (-cos * f - sin * st) * speed * move;
     if (this.aiming) { vx *= .75; vz *= .75; }
 
+    const limit = WORLD / 2 - 36;
     if (move > .05) {
-      const nx = s.pos.x + vx * dt, nz = s.pos.z + vz * dt;
-      const nh = g.world.groundAt(nx, nz);
-      if (nh > -.9) { s.pos.x = nx; s.pos.z = nz; }
-      else {
-        // slide along the shoreline
-        if (g.world.groundAt(s.pos.x + vx * dt, s.pos.z) > -.9) s.pos.x += vx * dt;
-        else if (g.world.groundAt(s.pos.x, s.pos.z + vz * dt) > -.9) s.pos.z += vz * dt;
+      s.pos.x = clamp(s.pos.x + vx * dt, -limit, limit);
+      s.pos.z = clamp(s.pos.z + vz * dt, -limit, limit);
+      if (!deep) {
+        g.world.resolveCollision(s.pos, .55);
+        g.world.resolveCollision(s.pos, 0);
       }
-      g.world.resolveCollision(s.pos, .55);
-      g.world.resolveCollision(s.pos, 0);
     }
 
-    const ground = g.world.groundAt(s.pos.x, s.pos.z);
-    if ((this.key('Space') || this.jumpQueued) && this.onGround && !this.inVehicle) {
-      this.vy = 5.9; this.onGround = false;
-    }
-    this.jumpQueued = false;
-    if (!this.onGround) {
-      this.vy -= 19 * dt;
-      s.pos.y += this.vy * dt;
-      if (s.pos.y <= ground) { s.pos.y = ground; this.vy = 0; this.onGround = true; }
+    const gh = g.world.groundAt(s.pos.x, s.pos.z);
+    const nowDeep = gh < SEA_LEVEL - .75;
+    this.swimming = nowDeep;
+    s.swimming = nowDeep;
+    if (nowDeep) {
+      // Tread water with the head and shoulders above the surface.
+      const surface = SEA_LEVEL + .46;
+      this.vy = 0; this.onGround = false;
+      s.pos.y = lerp(s.pos.y, Math.max(gh + .2, surface), Math.min(1, dt * 6));
     } else {
-      s.pos.y = lerp(s.pos.y, ground, Math.min(1, dt * 22));
-      if (Math.abs(s.pos.y - ground) > 1.2) { this.onGround = false; this.vy = 0; }
+      if ((this.key('Space') || this.jumpQueued) && this.onGround && !this.inVehicle) {
+        this.vy = 5.9; this.onGround = false;
+      }
+      this.jumpQueued = false;
+      if (!this.onGround) {
+        this.vy -= 19 * dt;
+        s.pos.y += this.vy * dt;
+        if (s.pos.y <= gh) { s.pos.y = gh; this.vy = 0; this.onGround = true; }
+      } else {
+        s.pos.y = lerp(s.pos.y, gh, Math.min(1, dt * 22));
+        if (Math.abs(s.pos.y - gh) > 1.2) { this.onGround = false; this.vy = 0; }
+      }
+      if (s.pos.y >= SEA_LEVEL - .2) this.safePos.copy(s.pos);
     }
+
+    // Never let the player fall through the map or leave the play area.
+    if (!Number.isFinite(s.pos.x) || !Number.isFinite(s.pos.z) || !Number.isFinite(s.pos.y) ||
+      s.pos.y < Math.min(gh, SEA_LEVEL) - 9) {
+      const team = s.team;
+      const base = g.capturePoints.find(c => g.captureState[c.id]?.owner === team) || g.capturePoints[0];
+      s.pos.set(base.x, g.world.groundAt(base.x, base.z), base.z);
+      this.vy = 0; this.onGround = true;
+    }
+    s.pos.x = clamp(s.pos.x, -limit, limit);
+    s.pos.z = clamp(s.pos.z, -limit, limit);
 
     s.group.position.copy(s.pos);
     s.yaw = this.lookYaw;
     s.running = this.sprinting;
     s.aiming = this.aiming;
-    s.crouch = !!g.crouch;
+    s.crouch = !!g.crouch && !this.swimming;
     s.speedVis = move * speed;
     s.animate(dt);
 
@@ -208,8 +241,6 @@ export class PlayerController {
 
     // health regen after a quiet spell
     if (g.time - this.lastDamage > 6.5 && s.health < 100) s.health = Math.min(100, s.health + dt * 7);
-
-    if (s.pos.y < -8) { s.pos.y = g.world.groundAt(s.pos.x, s.pos.z); }
   }
 
   // --------------------------------------------------------------- COMBAT
@@ -326,7 +357,7 @@ export class PlayerController {
     const exit = v.getExitPosition();
     s.pos.set(exit.x, Math.max(g.world.groundAt(exit.x, exit.z), v.pos.y - .4), exit.z);
     s.inVehicle = null; v.controlled = false; v.isPlayerVehicle = false;
-    s.hidden = g.camPref === 'first'; s.group.visible = !s.hidden;
+    s.hidden = true; s.group.visible = false;
     s.group.position.copy(s.pos);
     this.onGround = true; this.vy = 0;
     if (!v.onGround && (v.type === 'jet' || v.type === 'heli')) {
@@ -378,30 +409,14 @@ export class PlayerController {
       cam.up.set(0, 1, 0);
     } else {
       const crouch = s.crouch;
-      const eyeY = s.pos.y + (crouch ? 1.12 : 1.62);
-      if (g.camPref === 'first') {
-        cam.position.set(s.pos.x, eyeY, s.pos.z);
-        cam.rotation.order = 'YXZ';
-        cam.rotation.set(this.lookPitch, this.lookYaw, 0);
-        fovTarget = this.aiming ? 55 : 72;
-      } else {
-        const dist = this.aiming ? 2.4 : 5.6;
-        const pitch = this.lookPitch;
-        const tx = s.pos.x, ty = s.pos.y + (crouch ? 1.05 : 1.5), tz = s.pos.z;
-        _v.set(
-          tx + Math.sin(this.lookYaw) * Math.cos(pitch) * dist,
-          ty - Math.sin(pitch) * dist + .55,
-          tz + Math.cos(this.lookYaw) * Math.cos(pitch) * dist
-        );
-        const minY = g.world.groundAt(_v.x, _v.z) + .7;
-        if (_v.y < minY) _v.y = minY;
-        cam.position.lerp(_v, immediate ? 1 : Math.min(1, dt * 20));
-        _camTarget.set(tx, ty, tz);
-        _camTarget.x -= Math.sin(this.lookYaw) * 3.2;
-        _camTarget.z -= Math.cos(this.lookYaw) * 3.2;
-        cam.lookAt(_camTarget);
-        fovTarget = this.aiming ? 50 : 70;
-      }
+      // On foot the player is always in first person. Third person is reserved
+      // for vehicles so the character never occludes the player's aim.
+      const eyeY = s.pos.y + (this.swimming ? .78 : crouch ? 1.12 : 1.62);
+      const surfaceY = SEA_LEVEL + .58;
+      cam.position.set(s.pos.x, Math.max(eyeY, surfaceY), s.pos.z);
+      cam.rotation.order = 'YXZ';
+      cam.rotation.set(this.lookPitch, this.lookYaw, 0);
+      fovTarget = this.swimming ? 74 : this.aiming ? 55 : 72;
     }
 
     // screen shake
@@ -420,14 +435,35 @@ export class PlayerController {
 
   toggleCamera() {
     const g = this.game;
+    if (!this.s?.inVehicle) {
+      // On foot first person is mandatory.
+      g.camPref = 'first';
+      g.settings.camera = 'first';
+      g.hud?.notify('ON FOOT — FIRST-PERSON VIEW', 1.6);
+      return;
+    }
     g.camPref = g.camPref === 'first' ? 'third' : 'first';
     g.settings.camera = g.camPref;
     g.saveSettings();
-    if (this.s && !this.s.inVehicle) {
-      this.s.hidden = g.camPref === 'first';
-      this.s.group.visible = !this.s.hidden;
-    }
     g.hud.notify(g.camPref === 'first' ? 'FIRST PERSON' : 'THIRD PERSON');
+  }
+
+  fireIgla() {
+    const g = this.game;
+    if (!this.s || this.s.dead || this.inVehicle || this.dead) return;
+    if (this.iglaAmmo <= 0) { g.hud?.notify('IGLA — NO MISSILES REMAINING', 1.6); return; }
+    if (this.iglaCd > 0) return;
+    const launched = g.aa?.playerLaunch(this);
+    if (!launched) g.hud?.notify('IGLA — LAUNCH FAILED', 1.2);
+  }
+
+  dropFlares() {
+    const g = this.game, v = this.inVehicle;
+    if (!v) return;
+    if (v.type !== 'jet' && v.type !== 'heli') { g.hud?.notify('NO COUNTERMEASURES ON THIS VEHICLE', 1.6); return; }
+    if (v.flares <= 0) { g.hud?.notify('FLARES DEPLETED', 1.4); return; }
+    if (v.flareCd > 0) { g.hud?.notify('COUNTERMEASURES RECHARGING', 1.1); return; }
+    if (g.aa?.spawnFlares(v)) g.audio.click();
   }
 
   toggleCrouch() {
@@ -462,6 +498,7 @@ export class PlayerController {
     this.reloading = false; this.reloadT = 0; this.fireCd = 0;
     this.vy = 0; this.onGround = true;
     this.stamina = 100;
+    this.iglaAmmo = 2; this.iglaCd = 0; this.swimming = false; s.swimming = false;
     this.grenades.forEach(n => g.scene.remove(n.mesh)); this.grenades.length = 0;
     this.nades = 3;
     if (s.inVehicle) { s.inVehicle.controlled = false; s.inVehicle = null; }
@@ -469,8 +506,8 @@ export class PlayerController {
     s.health = 100;
     s.pos.set(x, g.world.groundAt(x, z), z);
     s.group.position.copy(s.pos);
-    s.hidden = g.camPref === 'first';
-    s.group.visible = !s.hidden;
+    s.hidden = true;
+    s.group.visible = false;
     s.marker && (s.marker.visible = false);
     s.ammo = this.magSize; s.reserve = this.weapon.reserve;
     s.weaponName = this.weapon.name;

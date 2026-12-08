@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import { rand } from './util.js';
+import { rand, clamp } from './util.js';
+
+const _tracerDir = new THREE.Vector3();
 
 function softTexture() {
   const c = document.createElement('canvas'); c.width = c.height = 64;
@@ -103,6 +105,14 @@ export class FX {
       const sp = new THREE.Sprite(mat); sp.scale.setScalar(1); sp.visible = false; scene.add(sp);
       this.flashes.push({ sp, life: 0 });
     }
+    // visible bullet heads (tracers ride behind these)
+    this.bulletPool = [];
+    for (let i = 0; i < 90; i++) {
+      const mat = new THREE.SpriteMaterial({ map: mt, color: 0xfff0b0, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0 });
+      const sp = new THREE.Sprite(mat); sp.scale.setScalar(.16); sp.visible = false; sp.renderOrder = 7; scene.add(sp);
+      this.bulletPool.push({ sp, busy: false });
+    }
+    this.bulletCursor = 0;
     // shockwaves
     this.waves = [];
     for (let i = 0; i < 6; i++) {
@@ -125,8 +135,29 @@ export class FX {
   }
 
   tracer(a, b, color = 0xffcc88) {
-    this.tracers.push({ a: a.clone(), b: b.clone(), life: .09, color: new THREE.Color(color) });
-    if (this.tracers.length > 150) this.tracers.shift();
+    const dir = _tracerDir.copy(b).sub(a);
+    const dist = dir.length();
+    if (dist < .01) return;
+    dir.multiplyScalar(1 / dist);
+    // Take a free bullet head, or recycle the oldest tracer's head so two
+    // tracers can never share (and flicker) the same sprite.
+    let pool = this.bulletPool.find(p => !p.busy);
+    if (!pool) {
+      const old = this.tracers.shift();
+      if (old?.head) { old.head.sp.visible = false; old.head.busy = false; pool = old.head; }
+    }
+    if (!pool) return;
+    pool.busy = true;
+    pool.sp.visible = true;
+    pool.sp.material.color.setHex(color);
+    pool.sp.material.opacity = 1;
+    pool.sp.position.copy(a);
+    pool.sp.scale.setScalar(.18);
+    const speed = clamp(dist * 16, 160, 760);
+    this.tracers.push({
+      a: a.clone(), b: b.clone(), dir: dir.clone(), dist, travelled: 0,
+      speed, life: Math.min(1.2, dist / speed + .075), color: new THREE.Color(color), head: pool
+    });
   }
 
   muzzle(pos, dir, scale = 1) {
@@ -198,19 +229,36 @@ export class FX {
   update(dt) {
     this.smokePool.update(dt);
     this.firePool.update(dt);
-    // tracers
+    // tracers / bullets
     for (let i = this.tracers.length - 1; i >= 0; i--) {
-      this.tracers[i].life -= dt;
-      if (this.tracers[i].life <= 0) this.tracers.splice(i, 1);
+      const t = this.tracers[i];
+      t.life -= dt;
+      t.travelled = Math.min(t.dist, t.travelled + t.speed * dt);
+      if (t.head) {
+        if (t.travelled < t.dist + 1) {
+          t.head.sp.position.copy(t.a).addScaledVector(t.dir, t.travelled);
+          t.head.sp.scale.setScalar(.14 + .1 * Math.min(1, t.speed / 760));
+        }
+      }
+      if (t.life <= 0) {
+        if (t.head) { t.head.busy = false; t.head.sp.visible = false; }
+        this.tracers.splice(i, 1);
+      }
     }
     const n = Math.min(this.tracers.length, 160);
     for (let i = 0; i < n; i++) {
       const t = this.tracers[i];
       const k = i * 6;
-      this.tracerPos[k] = t.a.x; this.tracerPos[k + 1] = t.a.y; this.tracerPos[k + 2] = t.a.z;
-      this.tracerPos[k + 3] = t.b.x; this.tracerPos[k + 4] = t.b.y; this.tracerPos[k + 5] = t.b.z;
+      const headD = t.travelled;
+      const tailD = Math.max(0, headD - 7);
+      this.tracerPos[k] = t.a.x + t.dir.x * tailD;
+      this.tracerPos[k + 1] = t.a.y + t.dir.y * tailD;
+      this.tracerPos[k + 2] = t.a.z + t.dir.z * tailD;
+      this.tracerPos[k + 3] = t.a.x + t.dir.x * headD;
+      this.tracerPos[k + 4] = t.a.y + t.dir.y * headD;
+      this.tracerPos[k + 5] = t.a.z + t.dir.z * headD;
       this.tracerCol[k] = t.color.r; this.tracerCol[k + 1] = t.color.g; this.tracerCol[k + 2] = t.color.b;
-      this.tracerCol[k + 3] = t.color.r; this.tracerCol[k + 4] = t.color.g; this.tracerCol[k + 5] = t.color.b;
+      this.tracerCol[k + 3] = t.color.r * 1.5; this.tracerCol[k + 4] = t.color.g * 1.5; this.tracerCol[k + 5] = t.color.b * 1.5;
     }
     this.tracerGeo.setDrawRange(0, n * 2);
     this.tracerGeo.attributes.position.needsUpdate = true;

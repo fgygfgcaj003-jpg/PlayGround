@@ -41,6 +41,8 @@ export class Vehicle {
     this.lastDamage = 0; this.smokeT = 0; this.fireT = 0; this.aiScan = 0;
     this.aiTarget = null; this.aiEnemy = null;
     this.gearDown = true; this.rotorAngle = 0; this.rotorSpeed = 0;
+    this.flares = (type === 'jet' || type === 'heli') ? 4 : 0;
+    this.flareCd = 0;
     this.wheelSpin = 0; this.trackOffset = 0;
     this.transport = spec.transport || null;
     this.landedForDrop = false;
@@ -78,6 +80,7 @@ export class Vehicle {
   get forward() { return _v.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw)); }
 
   update(dt, cameraYaw = 0, cameraPitch = 0) {
+    this.flareCd = Math.max(0, this.flareCd - dt);
     if (this.destroyed) { this.updateWreck(dt); return; }
     this.cooldown -= dt;
     const ctrl = this.controlled ? this.game.input : null;

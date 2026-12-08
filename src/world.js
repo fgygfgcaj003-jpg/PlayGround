@@ -45,6 +45,21 @@ function makeMapCanvas(size, roads) {
       else { r = 112; g = 107; b = 90; }
       r *= shade; g *= shade; b *= shade;
       if (h > 3 && h < 9) { r = lerp(r, 190, .25); g = lerp(g, 178, .25); b = lerp(b, 140, .25); }
+      // Elevation contours make the tactical map readable at a glance.
+      const step = WORLD / size;
+      const hl = terrainHeight(wx - step, wz), hu = terrainHeight(wx, wz - step);
+      for (let band = 10; band < 70; band += 10) {
+        if ((h >= band && (hl < band || hu < band)) || (h < band && (hl >= band || hu >= band))) {
+          const k = .2;
+          r = lerp(r, 228, k); g = lerp(g, 220, k); b = lerp(b, 188, k);
+          break;
+        }
+      }
+      // Reef / sandbar speckle around the southern atoll.
+      if (h > 2.4 && h < 7) {
+        const reef = fbm2(wx * .03 + 11, wz * .03 - 7, 2, 5);
+        if (reef > .58) { r = lerp(r, 116, .35); g = lerp(g, 150, .35); b = lerp(b, 112, .35); }
+      }
     }
     const i = (y * size + x) * 4; d[i] = r; d[i + 1] = g; d[i + 2] = b; d[i + 3] = 255;
   }
@@ -119,21 +134,31 @@ void main(){
   float dz = cos(vWorld.z*0.043-t*1.15)*0.043*0.24 + cos((vWorld.x+vWorld.z)*0.018+t*0.65)*0.018*0.42;
   float n1 = noise(vec2(vWorld.x, vWorld.z)*0.22 + vec2(t*0.12, -t*0.09));
   float n2 = noise(vec2(vWorld.x, vWorld.z)*0.7 - vec2(t*0.25, t*0.18));
-  dx += (n1-0.5)*0.16 + (n2-0.5)*0.08;
-  dz += (n2-0.5)*0.16 + (n1-0.5)*0.08;
+  float n3 = noise(vec2(vWorld.x, vWorld.z)*1.65 + vec2(-t*0.42, t*0.33));
+  float n4 = noise(vec2(vWorld.x, vWorld.z)*3.4 + vec2(t*0.8, -t*0.6));
+  dx += (n1-0.5)*0.16 + (n2-0.5)*0.08 + (n3-0.5)*0.028 + (n4-0.5)*0.012;
+  dz += (n2-0.5)*0.16 + (n1-0.5)*0.08 + (n3-0.5)*0.024 + (n4-0.5)*0.012;
   vec3 N = normalize(vec3(-dx, 1.0, -dz));
   float shallow = smoothstep(-9.0, -0.5, h);
   vec3 base = mix(uDeep, uShallow, shallow*0.9);
   base = mix(base, vec3(0.28,0.66,0.62), smoothstep(-2.5,-0.1,h)*0.55);
+  // Caustic bands over the reef shelf.
+  float reef = smoothstep(-0.4, -2.2, h) * smoothstep(-14.0, -4.0, h);
+  base += vec3(0.05, 0.11, 0.09) * reef * (0.55 + 0.45*sin((vWorld.x+vWorld.z)*0.11 + t*0.8));
   float fres = pow(1.0 - max(dot(view,N),0.0), 3.0);
-  vec3 col = mix(base, uSky, fres*0.55);
+  vec3 col = mix(base, uSky, fres*0.58);
   vec3 H = normalize(uSunDir + view);
-  float spec = pow(max(dot(N,H),0.0), 220.0) * 1.6;
+  float spec = pow(max(dot(N,H),0.0), 260.0) * 1.7;
+  // Fine sun glitter from the high-frequency wavelets.
+  spec += pow(max(dot(normalize(N + vec3((n4-0.5)*0.08, 0.0, (n3-0.5)*0.08)), H), 0.0), 900.0) * 2.4;
   col += uSunColor * spec;
   float band = smoothstep(1.8, -0.2, h) * smoothstep(-3.8, -0.3, h);
-  float foam = band * (0.35 + 0.65*smoothstep(0.42,0.75, noise(vec2(vWorld.x, vWorld.z)*0.32 + vec2(t*0.35, t*0.22))) + 0.25*smoothstep(0.5,0.85,n2));
-  foam += smoothstep(1.2,-0.6,h)*0.25*(0.5+0.5*sin(h*9.0+t*2.4));
-  col = mix(col, vec3(0.87,0.94,0.93), clamp(foam,0.0,1.0)*0.85);
+  float foam = band * (0.35 + 0.65*smoothstep(0.40,0.72, noise(vec2(vWorld.x, vWorld.z)*0.32 + vec2(t*0.35, t*0.22))) + 0.28*smoothstep(0.48,0.82,n2));
+  // Patchy surf instead of height-banded rings.
+  foam += smoothstep(1.4,-0.4,h) * 0.26 * smoothstep(0.52,0.92, noise(vec2(vWorld.x, vWorld.z)*0.55 + vec2(t*0.5,-t*0.37)));
+  // Sparse whitecaps driven by the extra noise octaves.
+  foam += smoothstep(0.92, 1.25, n3*0.65 + n4*0.45) * 0.16;
+  col = mix(col, vec3(0.87,0.94,0.93), clamp(foam,0.0,1.0)*0.86);
   col *= (1.0 - uNight*0.62);
   col = mix(col, uFogColor, smoothstep(900.0, 2600.0, length(cameraPosition - vWorld))*0.85);
   gl_FragColor = vec4(col, 1.0);
@@ -330,7 +355,7 @@ export class World {
   buildWater() {
     const dm = makeDepthMap(512);
     this.depthMap = dm;
-    const geo = new THREE.PlaneGeometry(7200, 7200, this.quality === 'low' ? 60 : 110, this.quality === 'low' ? 60 : 110);
+    const geo = new THREE.PlaneGeometry(7200, 7200, this.quality === 'low' ? 80 : 180, this.quality === 'low' ? 80 : 180);
     geo.rotateX(-Math.PI / 2);
     const uniforms = {
       uTime: { value: 0 }, uSunDir: { value: this.sunDir.clone() }, uSunColor: { value: new THREE.Color(0xffe6bf) },
@@ -476,7 +501,7 @@ export class World {
   }
 
   buildMap() {
-    this.mapCanvas = makeMapCanvas(420, this.roadPaths);
+    this.mapCanvas = makeMapCanvas(640, this.roadPaths);
     this.mapTexture = new THREE.CanvasTexture(this.mapCanvas);
     this.mapTexture.colorSpace = THREE.SRGBColorSpace;
   }

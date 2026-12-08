@@ -10,6 +10,7 @@ import {
 } from './util.js';
 import { PlayerController } from './player.js';
 import { BotDirector } from './ai.js';
+import { AirDefenseSystem } from './aa.js';
 import { MatchManager } from './match.js';
 import { UI } from './ui.js';
 import { bindInput } from './input.js';
@@ -115,6 +116,8 @@ export class Game {
     this.playerCtrl = null;
     this.player = null;
     this.ai = null;
+    this.aa = null;
+    this.lockTarget = null;
     this.matchMgr = null;
     this.hud = null;
     this.ui = null;
@@ -237,6 +240,7 @@ export class Game {
     this.matchMgr = new MatchManager(this);
     this.playerCtrl = new PlayerController(this);
     this.ai = new BotDirector(this);
+    this.aa = new AirDefenseSystem(this);
     this.applyRendererSettings();
     this.applyInputLayout();
     this.world.setWeather(this.settings.weather);
@@ -332,6 +336,8 @@ export class Game {
 
     this.ai.updateVehicleTargets(dt);
     for (const v of this.vehicles) v.update(dt, pc.lookYaw, pc.lookPitch);
+    this.aa?.update(dt);
+    this.constrainUnits();
 
     pc.updateCamera(dt);
     pc.updateWeapons(dt);
@@ -374,6 +380,29 @@ export class Game {
     if (this.ragdolls.length > 40) {
       const r = this.ragdolls.shift();
       this.scene.remove(r.group);
+    }
+  }
+
+  // Hard safety net for bots and vehicles so nothing can fall through the map.
+  constrainUnits() {
+    const limit = WORLD / 2 - 24;
+    for (const s of this.soldiers) {
+      if (!s || s.isPlayer) continue;
+      const bad = !Number.isFinite(s.pos.x) || !Number.isFinite(s.pos.z) || !Number.isFinite(s.pos.y) ||
+        Math.abs(s.pos.x) > limit || Math.abs(s.pos.z) > limit || s.pos.y < -70;
+      if (bad) {
+        const base = this.capturePoints.find(c => this.captureState[c.id]?.owner === s.team) || this.capturePoints[0];
+        const sp = this.pickSpawn(base, 'infantry') || { x: base.x, z: base.z };
+        s.pos.set(sp.x, this.world.groundAt(sp.x, sp.z), sp.z);
+        s.swimming = false;
+      }
+    }
+    for (const v of this.vehicles) {
+      if (!v || v.destroyed) continue;
+      if (!Number.isFinite(v.pos.x) || !Number.isFinite(v.pos.z) || !Number.isFinite(v.pos.y)) {
+        v.pos.copy(v.basePos); v.pos.y = this.world.groundAt(v.basePos.x, v.basePos.z);
+        v.group.position.copy(v.pos);
+      }
     }
   }
 
@@ -471,6 +500,8 @@ export class Game {
     this.playerCtrl?.dispose();
     this.player = null;
     this.interactVehicle = null;
+    this.lockTarget = null;
+    this.aa?.clear();
     this.replay = null;
     this.spectating = false;
     this.crouch = false;
@@ -489,8 +520,8 @@ export class Game {
     this.playerCtrl.spawn(team, sp.x + rand(-2, 2), sp.z + rand(-2, 2), 'rifleman');
     this.player = this.playerCtrl.s;
     this.player.squadSize = 4;
-    this.player.hidden = this.camPref === 'first';
-    this.player.group.visible = !this.player.hidden;
+    this.player.hidden = true;
+    this.player.group.visible = false;
     this.selectedSpawnId = base.id;
     this.lastSpawnBase = base.id;
   }
@@ -569,7 +600,10 @@ export class Game {
   // ------------------------------------------------------------- PLAYER EVENTS
   requestPointerLock() {
     if (this.touchEnabled) return;
-    try { this.canvas.requestPointerLock(); } catch (e) { }
+    try {
+      const p = this.canvas.requestPointerLock();
+      if (p && typeof p.catch === 'function') p.catch(() => { });
+    } catch (e) { }
   }
   exitPointerLock() {
     if (document.pointerLockElement) { try { document.exitPointerLock(); } catch (e) { } }
@@ -619,6 +653,30 @@ export class Game {
     this.hud.notify('NEXT DEPLOY — ' + id);
   }
 
+  // Deploy action used by the tactical capture-point list.
+  requestDeploy(id) {
+    const pc = this.playerCtrl;
+    if (!pc?.s) return;
+    const base = this.capturePoints.find(c => c.id === id);
+    if (!base) return;
+    if (this.captureState[id].owner !== pc.team) {
+      this.hud.notify(`${base.name} IS NOT UNDER ${pc.team.toUpperCase()} CONTROL`, 2);
+      return;
+    }
+    this.selectedSpawnId = id;
+    if (pc.dead) {
+      this.respawnPlayer();
+      this.closeMap();
+      return;
+    }
+    if (this.lastConfig?.mode === 'sandbox' || this.lastConfig?.mode === 'testing') {
+      this.respawnPlayer();
+      this.closeMap();
+      return;
+    }
+    this.hud.notify('INSERTION POINT SET — ' + base.name, 1.8);
+  }
+
   respawnPlayer() {
     const pc = this.playerCtrl;
     if (!pc || !pc.s) return;
@@ -641,8 +699,9 @@ export class Game {
     const pc = this.playerCtrl;
     if (!pc || !pc.s) return;
     if (!pc.s.inVehicle) {
-      pc.s.hidden = this.camPref === 'first';
-      pc.s.group.visible = !pc.s.hidden;
+      // On-foot rendering is always first person.
+      pc.s.hidden = true;
+      pc.s.group.visible = false;
     }
   }
 

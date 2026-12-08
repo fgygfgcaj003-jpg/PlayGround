@@ -13,7 +13,8 @@ export class HUD {
       'v-name', 'v-speed', 'v-hp', 'v-alt', 'v-alt-wrap', 'v-hint', 'interact', 'interact-text', 'notify', 'capture-toast',
       'toast-title', 'toast-sub', 'spectate', 'replay-banner', 'replay-time', 'perf-fps', 'perf-ms', 'perf-dev', 'crosshair',
       'vehicle-reticle', 'hud-team', 'hud-name', 'hud-role', 'squad-size', 'role-tag', 'mini-grid', 'minimap', 'tac-map',
-      'tac-objectives', 'tac-blue', 'tac-red', 'tac-vehicle-count', 'tac-selected', 'perf']) this.el[id] = $(id);
+      'tac-objectives', 'tac-blue', 'tac-red', 'tac-vehicle-count', 'tac-selected', 'perf', 'lock-target', 'lock-name',
+      'igla-hud', 'igla-ammo', 'igla-state', 'v-cm']) this.el[id] = $(id);
     this.mini = this.el.minimap.getContext('2d');
     this.tac = this.el['tac-map'].getContext('2d');
     this.tacZoom = 1;
@@ -128,6 +129,29 @@ export class HUD {
         this.el['v-hint'].textContent = g.touchEnabled
           ? (v.type === 'jet' ? 'STICK PITCH/ROLL · THR UP/DOWN · GEAR' : v.type === 'heli' ? 'THR UP/DOWN · STICK STEER · CAM' : v.type === 'boat' ? 'STICK THROTTLE · FIRE BUTTON' : 'STICK THROTTLE · FIRE BUTTON · CAM')
           : (v.type === 'jet' ? 'W/S PITCH · A/D ROLL · SHIFT THROTTLE · L GEAR' : v.type === 'heli' ? 'SPACE/CTRL COLLECTIVE · W/S FORWARD · A/D TURN' : v.type === 'boat' ? 'W/S THROTTLE · A/D STEER · LMB FIRE' : 'W/S THROTTLE · A/D STEER · MOUSE AIM · LMB FIRE');
+        const cm = v.type === 'jet' || v.type === 'heli';
+        this.el['v-cm'].classList.toggle('hidden', !cm);
+        if (cm) {
+          const recharging = v.flareCd > 0;
+          this.el['v-cm'].textContent = recharging ? `FLARES RECHARGING ${v.flareCd.toFixed(1)}s` : `FLARES ×${v.flares} · X`;
+          this.el['v-cm'].classList.toggle('empty', v.flares <= 0);
+        }
+      }
+      // Igla launcher readout + target lock cue (on foot only).
+      const pc = g.playerCtrl;
+      this.el['igla-hud'].classList.toggle('hidden', !!inVeh);
+      if (!inVeh && pc) {
+        this.el['igla-ammo'].textContent = '×' + pc.iglaAmmo;
+        const locked = !!g.lockTarget;
+        this.el['igla-state'].textContent = pc.iglaAmmo <= 0 ? 'EMPTY' : pc.iglaCd > 0 ? 'RELOADING' : locked ? 'LOCK' : 'NO LOCK';
+        this.el['igla-hud'].classList.toggle('locked', locked);
+        this.el['igla-hud'].classList.toggle('empty', pc.iglaAmmo <= 0);
+      }
+      const showLock = !inVeh && !!g.lockTarget;
+      this.el['lock-target'].classList.toggle('hidden', !showLock);
+      if (showLock) {
+        const tl = g.lockTarget;
+        this.el['lock-name'].textContent = (tl.name || 'AIRCRAFT') + ' · ' + Math.round(g.camera.position.distanceTo(tl.pos)) + 'm';
       }
       this.el.spectate.classList.toggle('hidden', !p.dead && !g.spectating);
       if (g.replay) {
@@ -342,9 +366,15 @@ export class HUD {
     const sel = g.selectedSpawnId || 'NONE';
     this.el['tac-selected'].textContent = 'NEXT DEPLOY: ' + (sel === 'NONE' ? 'AUTO' : sel);
     // objectives list
+    const team = g.playerCtrl?.team || 'blue';
     const rows = g.capturePoints.map(cp => {
       const st = g.captureState[cp.id];
-      return `<div class="tac-obj ${g.selectedSpawnId === cp.id ? 'active' : ''}" data-tacspawn="${cp.id}"><i class="sdot" style="background:${OWNER_COLOR[st.owner]}"></i>${cp.name}<b>${st.owner === 'neutral' ? 'NEUTRAL' : st.owner.toUpperCase()} ${Math.round(st.progress)}%</b></div>`;
+      const owned = st.owner === team;
+      return `<div class="tac-obj ${g.selectedSpawnId === cp.id ? 'active' : ''}" data-tacspawn="${cp.id}">` +
+        `<i class="sdot" style="background:${OWNER_COLOR[st.owner]}"></i><span class="tac-obj-name">${cp.name}</span>` +
+        `<b>${st.owner === 'neutral' ? 'NEUTRAL' : st.owner.toUpperCase()} ${Math.round(st.progress)}%</b>` +
+        (owned ? `<button class="tac-deploy" data-tacdeploy="${cp.id}">DEPLOY</button>` : `<small class="tac-locked">LOCKED</small>`) +
+        `</div>`;
     }).join('');
     if (rows !== this.objectiveRows) { this.objectiveRows = rows; this.el['tac-objectives'].innerHTML = rows; }
   }

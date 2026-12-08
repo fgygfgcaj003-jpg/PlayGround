@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { clamp, rand, terrainHeight, dist2, pick } from './util.js';
+import { clamp, rand, terrainHeight, dist2, pick, SEA_LEVEL, WORLD } from './util.js';
 
 const DIFF = { recruit: .65, regular: 1, veteran: 1.4 };
 const ROLES = ['rifleman', 'rifleman', 'rifleman', 'medic', 'support', 'scout', 'engineer'];
@@ -87,6 +87,7 @@ export class BotDirector {
   updateSoldiers(dt) {
     const g = this.game;
     const diff = DIFF[g.settings.difficulty] || 1;
+    const limit = WORLD / 2 - 48;
     this.objectiveT -= dt;
     if (this.objectiveT <= 0) { this.objectiveT = 9; this.pickSquadTargets(); }
 
@@ -96,8 +97,8 @@ export class BotDirector {
         s.aiSquad = Math.floor(Math.random() * 8);
         s.aiState = {
           scanT: rand(0, .5), target: null, targetVehicle: false, move: null,
-          stuckT: 0, lastX: s.pos.x, lastZ: s.pos.z, strafe: Math.random() < .5 ? 1 : -1,
-          hold: rand(0, 1.5), speed: rand(4.4, 5.4)
+          stuckT: 0, stuckCount: 0, lastX: s.pos.x, lastZ: s.pos.z,
+          strafe: Math.random() < .5 ? 1 : -1, hold: rand(0, 1.5), speed: rand(4.4, 5.4)
         };
       }
       const ai = s.aiState;
@@ -136,7 +137,13 @@ export class BotDirector {
           ai.targetObj = obj;
           const ang = Math.random() * 6.283;
           const rad = obj.r * .7 * Math.sqrt(Math.random());
-          ai.move = { x: obj.x + Math.cos(ang) * rad, z: obj.z + Math.sin(ang) * rad };
+          let mx = obj.x + Math.cos(ang) * rad, mz = obj.z + Math.sin(ang) * rad;
+          // Prefer dry land waypoints, but allow a shoreline landing spot.
+          for (let k = 0; k < 5 && g.world.groundAt(mx, mz) < -.5; k++) {
+            const a2 = Math.random() * 6.283, r2 = obj.r * .7 * Math.sqrt(Math.random());
+            mx = obj.x + Math.cos(a2) * r2; mz = obj.z + Math.sin(a2) * r2;
+          }
+          ai.move = { x: mx, z: mz };
         }
         const d = dist2(s.pos.x, s.pos.z, ai.move.x, ai.move.z);
         if (d > 4) { moveX = ai.move.x - s.pos.x; moveZ = ai.move.z - s.pos.z; }
@@ -144,39 +151,63 @@ export class BotDirector {
         s.aiming = false;
       }
 
-      // movement with shoreline / obstacle avoidance
+      // Movement. Bots may swim across water instead of freezing at the shore.
       let moving = false;
       const ml = Math.hypot(moveX, moveZ);
       if (ml > .6 && ai.hold <= 0) {
         let dx = moveX / ml, dz = moveZ / ml;
-        const probeX = s.pos.x + dx * 5.5, probeZ = s.pos.z + dz * 5.5;
-        if (g.world.groundAt(probeX, probeZ) < .45) {
-          const sign = ai.strafe;
-          const tx = -dz * sign, tz = dx * sign;
-          if (g.world.groundAt(s.pos.x + tx * 6, s.pos.z + tz * 6) > .45) { dx = tx; dz = tz; }
-          else { dx = -dx; dz = -dz; }
+        // Gently prefer dry detours when a shallow bank is available, but never
+        // refuse deep water outright: amphibious objectives must stay reachable.
+        const sign = ai.strafe;
+        const tx = -dz * sign, tz = dx * sign;
+        const probeH = g.world.groundAt(s.pos.x + dx * 6, s.pos.z + dz * 6);
+        if (probeH < SEA_LEVEL - 1.2 && probeH > -4.5 &&
+          g.world.groundAt(s.pos.x + tx * 7, s.pos.z + tz * 7) > SEA_LEVEL - .5) {
+          dx = tx; dz = tz;
         }
-        const speed = target ? (ai.dist > 55 ? ai.speed * 1.25 : ai.speed * .8) : ai.speed * (ml > 40 ? 1.3 : 1);
-        const nx = s.pos.x + dx * speed * dt;
-        const nz = s.pos.z + dz * speed * dt;
-        if (g.world.groundAt(nx, nz) > -.6) {
-          s.pos.x = nx; s.pos.z = nz;
-          g.world.resolveCollision(s.pos, .5);
-          const gh = g.world.groundAt(s.pos.x, s.pos.z);
-          s.pos.y = THREE.MathUtils.lerp(s.pos.y, gh, Math.min(1, dt * 18));
-          s.yaw = Math.atan2(-dx, -dz);
-          moving = true;
-        }
+        const here = g.world.groundAt(s.pos.x, s.pos.z);
+        const swimming = here < SEA_LEVEL - .75;
+        let speed = target ? (ai.dist > 55 ? ai.speed * 1.25 : ai.speed * .8) : ai.speed * (ml > 40 ? 1.3 : 1);
+        if (swimming) speed *= .42;
+        const nx = clamp(s.pos.x + dx * speed * dt, -limit, limit);
+        const nz = clamp(s.pos.z + dz * speed * dt, -limit, limit);
+        s.pos.x = nx; s.pos.z = nz;
+        if (!swimming) g.world.resolveCollision(s.pos, .5);
+        const gh = g.world.groundAt(s.pos.x, s.pos.z);
+        const deep = gh < SEA_LEVEL - .75;
+        s.swimming = deep;
+        const targetY = deep ? Math.max(gh + .2, SEA_LEVEL + .46) : gh;
+        s.pos.y = THREE.MathUtils.lerp(s.pos.y, targetY, Math.min(1, dt * (deep ? 5 : 18)));
+        s.yaw = Math.atan2(-dx, -dz);
+        moving = true;
+      } else {
+        const gh = g.world.groundAt(s.pos.x, s.pos.z);
+        const deep = gh < SEA_LEVEL - .75;
+        s.swimming = deep;
+        s.pos.y = THREE.MathUtils.lerp(s.pos.y, deep ? Math.max(gh + .2, SEA_LEVEL + .46) : gh, Math.min(1, dt * (deep ? 5 : 14)));
       }
 
+      // Last-resort safety net: no bot is ever allowed to leave the map or
+      // fall through the terrain/sea floor.
+      const gh2 = g.world.groundAt(s.pos.x, s.pos.z);
+      if (!Number.isFinite(s.pos.x) || !Number.isFinite(s.pos.z) || !Number.isFinite(s.pos.y) ||
+        s.pos.y < Math.min(gh2, SEA_LEVEL) - 6) {
+        const base = g.capturePoints.find(c => g.captureState[c.id]?.owner === s.team) || g.capturePoints[0];
+        const sp = g.pickSpawn(base, 'infantry') || { x: base.x, z: base.z };
+        s.pos.set(sp.x, g.world.groundAt(sp.x, sp.z), sp.z);
+        s.swimming = false;
+      }
+      s.pos.x = clamp(s.pos.x, -limit, limit);
+      s.pos.z = clamp(s.pos.z, -limit, limit);
+
       s.animate(dt);
-      s.speedVis = moving ? 5 : 0;
-      s.running = moving && (target ? ai.dist > 55 : ml > 50);
+      s.speedVis = moving ? (s.swimming ? 3 : 5) : 0;
+      s.running = moving && !s.swimming && (target ? ai.dist > 55 : ml > 50);
       s.crouch = false;
 
       // shooting
       s.fireT = (s.fireT || 0) - dt;
-      if (target && s.fireT <= 0) {
+      if (target && !s.swimming && s.fireT <= 0) {
         const tpos = target.inVehicle ? target.inVehicle.pos : target.pos;
         const tEye = target.inVehicle
           ? _b.set(tpos.x, tpos.y + 1.6, tpos.z)
@@ -200,13 +231,27 @@ export class BotDirector {
         }
       }
 
-      // stuck recovery
+      // Stuck recovery: probe sideways, then re-route, then reposition safely.
       ai.stuckT += dt;
-      if (ai.stuckT > 2.4) {
-        if (dist2(ai.lastX, ai.lastZ, s.pos.x, s.pos.z) < .5 && !target) {
+      if (ai.stuckT > 2.2) {
+        const travelled = dist2(ai.lastX, ai.lastZ, s.pos.x, s.pos.z);
+        if (travelled < .55 && !target) {
+          ai.stuckCount = (ai.stuckCount || 0) + 1;
           ai.move = null;
           ai.strafe *= -1;
           ai.hold = 0;
+          if (ai.stuckCount >= 3) {
+            const obj = ai.targetObj || this.objectiveFor(s);
+            const ang = Math.random() * 6.283;
+            let sx = obj.x + Math.cos(ang) * obj.r * .5;
+            let sz = obj.z + Math.sin(ang) * obj.r * .5;
+            if (g.world.groundAt(sx, sz) < -.5) { sx = obj.x; sz = obj.z; }
+            s.pos.set(sx, g.world.groundAt(sx, sz), sz);
+            ai.stuckCount = 0;
+            ai.lastX = sx; ai.lastZ = sz;
+          }
+        } else if (travelled >= .55) {
+          ai.stuckCount = 0;
         }
         ai.lastX = s.pos.x; ai.lastZ = s.pos.z; ai.stuckT = 0;
       }

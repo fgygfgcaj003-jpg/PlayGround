@@ -23,9 +23,9 @@ export class Soldier {
     this.phase = rand(0, 20); this.speedVis = 0;
     this.thinkT = rand(0, .5); this.target = null; this.fireT = 0;
     this.targetPoint = opts.targetPoint || null;
-    this.squad = opts.squad || 0; this.squadLeader = opts.squadLeader || false;
-    this.inVehicle = null; this.hidden = !!opts.hidden;
+    this.squad = opts.squad || 0; this.squadLeader = opts.squadLeader || false;    this.inVehicle = null; this.hidden = !!opts.hidden;
     this.vehicleTime = 0; this.lastShot = 0;
+    this.swimming = false;
     this.stamina = 100;
     this.deployedAt = game.time;
     this.marker = null;
@@ -71,7 +71,15 @@ export class Soldier {
       m.armR.rotation.x = lerp(m.armR.rotation.x, target + sw * .14, Math.min(1, dt * 10));
       m.armL.rotation.x = lerp(m.armL.rotation.x, -sw * .5 + .05, Math.min(1, dt * 10));
     }
-    if (moving) {
+    if (this.swimming) {
+      m.torso.rotation.x = lerp(m.torso.rotation.x, .52, Math.min(1, dt * 8));
+      m.torso.rotation.z = Math.sin(this.phase * .7) * .08;
+      m.legL.rotation.x = Math.sin(this.phase * 1.4) * .55;
+      m.legR.rotation.x = -Math.sin(this.phase * 1.4) * .55;
+      m.armL.rotation.x = -1.2 + Math.sin(this.phase * 1.4) * .5;
+      m.armR.rotation.x = 1.2 + Math.sin(this.phase * 1.4) * .5;
+      m.armL.rotation.z = -.35; m.armR.rotation.z = .35;
+    } else if (moving) {
       m.legL.rotation.x = sw * amp;
       m.legR.rotation.x = -sw * amp;
       m.torso.rotation.z = Math.sin(this.phase) * .03;
@@ -82,7 +90,7 @@ export class Soldier {
       m.torso.rotation.z = 0; m.torso.rotation.x = 0;
     }
     if (this.crouch) m.torso.rotation.x = .14;
-    m.group.position.y = this.pos.y + (moving ? Math.abs(Math.sin(this.phase)) * .035 : 0);
+    m.group.position.y = this.pos.y + (moving && !this.swimming ? Math.abs(Math.sin(this.phase)) * .035 : 0);
     m.group.rotation.y = lerp(m.group.rotation.y, this.yaw, Math.min(1, dt * 12));
     m.group.visible = !this.hidden && this.group.visible !== false;
   }

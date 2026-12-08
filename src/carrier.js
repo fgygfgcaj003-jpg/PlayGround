@@ -15,8 +15,11 @@ export function buildCarrier(world) {
   b.add(taperBox(30, 12, 62, .72, .18, 0), HULL, [0, 6.2, -145], [0, 0, 0]);
   b.add(taperBox(26, 9, 34, .58, .15, 0), HULL, [0, 5.2, -180]);
   b.box(58, 2.2, 280, HULL2, [0, 12.4, 0]);
-  b.box(8, 8, 4, HULL, [0, 8.5, 192]); // stern
-  b.box(4, 4, 10, DARK, [0, 9, 195]);
+  b.box(8, 8, 4, HULL, [0, 8.5, 138]); // stern housing inside the deck footprint
+  b.box(4, 4, 10, DARK, [0, 9, 143]);
+  // fantail / stern deck extension
+  b.box(44, 1.2, 16, HULL2, [0, 12.9, 143]);
+  b.box(40, .35, 14, DECK2, [0, 13.7, 143]);
   // hull band + waterline
   b.box(58.2, 1.0, 250, 0x2a3034, [0, 1.2, 10]);
   b.box(58.2, 1.3, 246, 0x5a6266, [0, 3.4, 10]);
@@ -80,6 +83,31 @@ export function buildCarrier(world) {
   for (let i = 0; i < 3; i++) b.box(42, .08, .08, 0x15191a, [0, 14.7, 80 + i * 12]);
   // jet blast deflector
   b.box(13, 2.6, .5, 0x4f585c, [16, 16.0, -65], [-.38, 0, 0]);
+  // deck tractors / tow tug
+  b.box(3.2, 1.5, 2.2, 0xb49a42, [-24, 15.55, 18]);
+  b.box(2.2, .8, 1.6, 0x2b3032, [-24, 16.6, 18]);
+  b.box(.7, .7, .7, 0x1d2224, [-25.1, 15.1, 18]);
+  b.box(.7, .7, .7, 0x1d2224, [-23.2, 15.1, 18]);
+  // deck crane / boom
+  b.box(1.2, 5.5, 1.2, 0x5b6366, [-27, 17.1, 96]);
+  b.box(.9, .9, 11, 0x6d7477, [-27, 19.6, 91], [.18, 0, 0]);
+  b.cyl(.12, .12, 6, 6, 0x2b3032, [-27, 20.4, 85.6]);
+  b.box(1.4, 2.6, 1.4, 0x343b3e, [-27, 15.8, 96]);
+  // anchor chains and hawse pipes
+  for (const s of [-1, 1]) {
+    b.cyl(.34, .42, .8, 8, 0x202527, [s * 21, 5.2, -132], [Math.PI / 2, 0, 0]);
+    b.box(.7, 2.2, .7, 0x2e3437, [s * 21, 3.6, -128]);
+    b.cyl(.28, .28, 1.4, 7, 0x22282a, [s * 25, 13.4, 112], [Math.PI / 2, 0, 0]);
+  }
+  // life-raft canisters along the island
+  for (let i = 0; i < 6; i++) b.cyl(.38, .38, 1.3, 8, 0xd8d5c2, [15.6, 17.1, 8 + i * 3.1], [0, 0, Math.PI / 2]);
+  // hangar bay openings under the island
+  for (let i = 0; i < 3; i++) b.box(1.0, 4.2, 7.5, 0x141a1c, [14.0, 16.4, 8 + i * 9]);
+  for (let i = 0; i < 3; i++) b.box(.4, .5, 8.2, 0x5b6366, [13.6, 18.6, 8 + i * 9]);
+  // bow hull number
+  b.box(7, 2.6, .22, 0x3d4549, [0, 10.5, -178]);
+  // span-wire supports
+  for (let i = 0; i < 4; i++) b.box(.16, 3.2, .16, 0x4e5659, [i % 2 ? 18 : -18, 16.6, 116 + i * 7]);
   const hull = b.mesh(vertexMat()); group.add(hull);
 
   // deck markings texture
@@ -124,14 +152,14 @@ export function buildCarrier(world) {
 
   // static aircraft
   try {
-    const jet1 = buildJet('blue'); jet1.group.position.set(18, 14.2, 52); jet1.group.rotation.y = .35; jet1.group.scale.setScalar(1.0); group.add(jet1.group);
-    const jet2 = buildJet('blue', 'attack'); jet2.group.position.set(-8, 14.2, 28); jet2.group.rotation.y = .35; group.add(jet2.group);
-    const heli = buildHelicopter('blue'); heli.group.position.set(18, 14.4, -40); heli.group.rotation.y = 1.2; heli.group.scale.setScalar(.9); group.add(heli.group);
+    const jet1 = buildJet('blue'); jet1.group.position.set(18, 15.95, 52); jet1.group.rotation.y = .35; jet1.group.scale.setScalar(1.0); group.add(jet1.group);
+    const jet2 = buildJet('blue', 'attack'); jet2.group.position.set(-8, 15.95, 28); jet2.group.rotation.y = .35; group.add(jet2.group);
+    const heli = buildHelicopter('blue'); heli.group.position.set(18, 15.75, -40); heli.group.rotation.y = 1.2; heli.group.scale.setScalar(.9); group.add(heli.group);
     world.carrierRotors = [heli.rotor];
   } catch (e) { console.warn('carrier aircraft', e); }
 
   // crew
-  const crewSpots = [[10, 14.3, 6], [-6, 14.3, 90], [24, 15.2, 4], [-20, 14.3, 110]];
+  const crewSpots = [[10, 14.56, 6], [-6, 14.56, 90], [24, 14.56, 4], [-20, 14.56, 110]];
   const crewModels = [];
   crewSpots.forEach((p, i) => {
     const s = buildSoldierModel('blue', i === 0 ? 'naval' : 'crew');
@@ -153,21 +181,22 @@ export function buildCarrier(world) {
   world.scene.add(group);
 
   // walkable deck + island block
-  world.addSurface(cx, cz, 31, 140, 14.35);
-  world.addSurface(cx - 13, cz - 55, 14, 65, 14.35, .13);
+  world.addSurface(cx, cz, 31, 142, 14.56);
+  world.addSurface(cx - 13, cz - 55, 14, 65, 14.56, .13);
+  world.addSurface(cx, cz + 143, 21, 7, 13.88);
   world.addCollider(cx + 23, cz - 18, 8.5, 22, 0);
   world.addCollider(cx + 22, cz - 12, 8, 17, 0);
   world.addCollider(cx + 20, cz - 4, 5, 4, 0);
 
   return {
     group, radar, dish, crewModels,
-    center: { x: cx, z: cz }, deckY: 14.35,
+    center: { x: cx, z: cz }, deckY: 14.56,
     spawns: {
       jets: [
-        { x: cx + 12, z: cz + 110, yaw: 0, y: 14.35 },
-        { x: cx - 12, z: cz + 95, yaw: 0, y: 14.35 },
+        { x: cx + 12, z: cz + 110, yaw: 0, y: 14.56 },
+        { x: cx - 12, z: cz + 95, yaw: 0, y: 14.56 },
       ],
-      helis: [{ x: cx + 16, z: cz + 130, yaw: 1.57, y: 14.35 }],
+      helis: [{ x: cx + 16, z: cz + 130, yaw: 1.57, y: 14.56 }],
       infantry: [
         { x: cx + 22, z: cz + 100 }, { x: cx + 26, z: cz + 92 }, { x: cx + 18, z: cz + 88 },
         { x: cx - 20, z: cz + 110 }, { x: cx - 26, z: cz + 100 }, { x: cx + 4, z: cz + 120 },
