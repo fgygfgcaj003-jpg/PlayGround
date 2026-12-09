@@ -84,6 +84,9 @@ export class PlayerController {
     this.weaponView = null;
     this.weaponRole = null;
     this._bob = 0;
+    this._camBob = 0;
+    this.boarding = null;
+    this.boardT = 0;
   }
 
   buildWeaponView(team, role) {
@@ -104,6 +107,15 @@ export class PlayerController {
   spawn(team, x, z, role = 'rifleman') {
     const g = this.game;
     if (this.s) { g.scene.remove(this.s.group); }
+    // Clear any lingering seat / boarding transition so a redeploy never
+    // leaves the player stuck in a vehicle or mid-clamber.
+    if (this.s?.inVehicle) {
+      if (this.s.inVehicle.controlled) this.s.inVehicle.controlled = false;
+      this.s.inVehicle.isPlayerVehicle = false;
+      this.s.inVehicle = null;
+    }
+    this.boarding = null;
+    this.boardT = 0;
     this.s = g.spawnSoldier(team, role, x, z, { isPlayer: true, yaw: this.lookYaw + Math.PI, marker: false });
     this.s.weaponName = ROLE_WEAPON[role]?.name || 'AR-14 CARBINE';
     this.s.ammo = ROLE_WEAPON[role]?.mag || 30;
@@ -167,6 +179,11 @@ export class PlayerController {
     if (!s) return;
     this.fireCd -= dt;
     this.iglaCd = Math.max(0, this.iglaCd - dt);
+    if (this.boarding) {
+      g.input.forward = 0; g.input.back = 0; g.input.strafe = 0;
+      g.input.fire = false; g.input.firePrimary = false; g.input.fireSecondary = false;
+      return;
+    }
     const alive = !s.dead;
 
     const f = alive ? (this.key('KeyW', 'ArrowUp') ? 1 : 0) - (this.key('KeyS', 'ArrowDown') ? 1 : 0) + (-this.touchMove.y) : 0;
@@ -414,14 +431,60 @@ export class PlayerController {
     const g = this.game;
     if (!this.s || this.s.dead) return;
     if (this.s.inVehicle) { this.exitVehicle(); return; }
+    if (this.boarding) return;
     const v = g.interactVehicle;
     if (!v) return;
-    this.enterVehicle(v);
+    this.beginBoard(v);
+  }
+
+  // Short visible transit into the vehicle before the camera cuts to the
+  // driver/gunner seat. The player walks to the door/ramp and the weapon is
+  // lowered while boarding.
+  beginBoard(v) {
+    const g = this.game;
+    if (!v || v.destroyed || this.boarding) return;
+    this.boarding = { v, from: this.s.pos.clone() };
+    this.boardT = 0;
+    this.aiming = false;
+    if (this.weaponView) this.weaponView.visible = false;
+    g.interactVehicle = null;
+    g.audio.click();
+    g.hud.notify('BOARDING — ' + v.name, 1.2);
+  }
+
+  // Returns true while the boarding transition owns player movement.
+  updateBoarding(dt) {
+    const b = this.boarding;
+    if (!b) return false;
+    const g = this.game, s = this.s, v = b.v;
+    if (!s || s.dead || !v || v.destroyed) {
+      this.boarding = null;
+      if (this.weaponView) this.weaponView.visible = true;
+      return false;
+    }
+    this.boardT += dt;
+    const dur = v.isLanding ? .85 : v.type === 'heli' ? .7 : .5;
+    const t = clamp(this.boardT / dur, 0, 1);
+    const entry = v.getExitPosition();
+    const entryY = Math.max(g.world.groundAt(entry.x, entry.z), v.pos.y - .4);
+    s.pos.x = lerp(b.from.x, entry.x, t);
+    s.pos.z = lerp(b.from.z, entry.z, t);
+    s.pos.y = lerp(b.from.y, entryY, t);
+    s.group.position.copy(s.pos);
+    // Face the hull while clambering in.
+    this.lookYaw = Math.atan2(-(v.pos.x - s.pos.x), -(v.pos.z - s.pos.z));
+    this.lookPitch = lerp(this.lookPitch, -.12, Math.min(1, dt * 5));
+    if (this.weaponView) this.weaponView.visible = t > .82 ? true : false;
+    if (t >= 1) {
+      this.boarding = null;
+      this.enterVehicle(v);
+    }
+    return true;
   }
 
   enterVehicle(v) {
     const g = this.game, s = this.s;
-    if (!v || v.destroyed) return;
+    if (!v || v.destroyed) { this.boarding = null; return; }
     s.inVehicle = v; v.controlled = true; v.isPlayerVehicle = true;
     s.hidden = true; s.group.visible = false;
     this.aiming = false;
@@ -439,6 +502,7 @@ export class PlayerController {
     s.hidden = true; s.group.visible = false;
     s.group.position.copy(s.pos);
     this.onGround = true; this.vy = 0;
+    if (this.weaponView) this.weaponView.visible = true;
     if (!v.onGround && (v.type === 'jet' || v.type === 'heli')) {
       // bail out in the air: let the player fall
       s.pos.y = v.pos.y; this.vy = -2; this.onGround = false;
@@ -495,7 +559,15 @@ export class PlayerController {
       cam.position.set(s.pos.x, Math.max(eyeY, surfaceY), s.pos.z);
       cam.rotation.order = 'YXZ';
       cam.rotation.set(this.lookPitch, this.lookYaw, 0);
-      fovTarget = this.swimming ? 74 : this.aiming ? 55 : 72;
+      // Footstep camera bob + a tiny breathing sway. This gives the first
+      // person view depth and motion instead of feeling locked "straight on".
+      const move = Math.hypot(g.input.forward, g.input.strafe);
+      this._camBob += dt * (move > .1 ? (this.sprinting ? 12 : 8.5) : 2.1);
+      const bobAmt = move > .1 ? (this.sprinting ? .05 : .03) : .008;
+      cam.position.y += Math.sin(this._camBob * 2) * bobAmt;
+      cam.position.x += Math.cos(this._camBob) * bobAmt * .55;
+      cam.rotation.z += Math.sin(this._camBob) * (move > .1 ? .009 : .003);
+      fovTarget = this.swimming ? 74 : this.aiming ? 55 : this.sprinting ? 77 : 71;
     }
 
     // screen shake
@@ -581,6 +653,7 @@ export class PlayerController {
     this.grenades.forEach(n => g.scene.remove(n.mesh)); this.grenades.length = 0;
     this.nades = 3;
     if (s.inVehicle) { s.inVehicle.controlled = false; s.inVehicle = null; }
+    this.boarding = null; this.boardT = 0;
     s.dead = false;
     s.health = 100;
     s.pos.set(x, g.world.groundAt(x, z), z);

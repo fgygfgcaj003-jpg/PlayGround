@@ -76,8 +76,9 @@ export class AirDefenseSystem {
       const model = launcherModel();
       // Site F is the carrier: mount the launcher on the flight deck instead of
       // the sea floor so it is not underwater.
+      const deck = this.game.world?.carrierDeck;
       const y = cp.type === 'carrier'
-        ? (cp.alt || 13) + 1.2
+        ? (deck != null ? deck + .02 : (cp.alt || 13) + 1.5)
         : this.game.world.groundAt(x, z);
       const face = Math.atan2(-(0 - x), -(0 - z));
       model.group.position.set(x, y, z);
@@ -141,7 +142,7 @@ export class AirDefenseSystem {
       site.cooldown -= dt;
       if (site.owner === 'neutral') { site.target = null; continue; }
       if (!site.target || site.target.destroyed) {
-        site.target = this.findAirTarget(site.owner, site.x, site.y, site.z, 720);
+        site.target = this.findAirTarget(site.owner, site.x, site.y, site.z, 560);
       }
       if (!site.target) continue;
       const dx = site.target.pos.x - site.x, dz = site.target.pos.z - site.z;
@@ -154,7 +155,7 @@ export class AirDefenseSystem {
       if (site.cooldown <= 0 && Math.abs(diff) < .55) {
         const origin = new THREE.Vector3(site.x, site.y + .1, site.z);
         this.launch(origin, site.target, site.owner, null, true);
-        site.cooldown = rand(7.5, 11.5);
+        site.cooldown = rand(11, 16);
       }
     }
 
@@ -164,9 +165,9 @@ export class AirDefenseSystem {
       let incoming = false;
       for (const m of this.missiles) {
         if (m.team === v.team) continue;
-        if (m.pos.distanceToSquared(v.pos) < 340 * 340) { incoming = true; break; }
+        if (m.pos.distanceToSquared(v.pos) < 480 * 480) { incoming = true; break; }
       }
-      if (incoming && Math.random() < dt * 2.4) this.spawnFlares(v);
+      if (incoming && Math.random() < dt * 4) this.spawnFlares(v);
     }
 
     // Decoys / flares.
@@ -243,7 +244,7 @@ export class AirDefenseSystem {
           continue;
         }
         _v2.normalize().multiplyScalar(m.speed);
-        m.vel.lerp(_v2, clamp(dt * 4.2, 0, 1));
+        m.vel.lerp(_v2, clamp(dt * 2.7, 0, 1));
         if (m.vel.lengthSq() < 1) m.vel.copy(_v2);
       } else {
         m.vel.y -= 4 * dt;
@@ -283,7 +284,7 @@ export class AirDefenseSystem {
     const dir = target ? new THREE.Vector3().copy(target.pos).sub(origin).normalize() : new THREE.Vector3(0, .2, -1).normalize();
     const m = {
       mesh, pos: origin.clone(), vel: dir.multiplyScalar(52), speed: 58,
-      target, team, source, life: 12, onDecoy: false, fromSite
+      target, team, source, life: 9.5, onDecoy: false, fromSite
     };
     this.missiles.push(m);
     this.game.audio.boom(origin, .18);
@@ -335,7 +336,7 @@ export class AirDefenseSystem {
   spawnFlares(v) {
     if (!v || v.destroyed || v.flareCd > 0 || v.flares <= 0) return false;
     v.flares--;
-    v.flareCd = 5.5;
+    v.flareCd = 3.5;
     const base = v.pos.clone();
     const side = new THREE.Vector3(Math.cos(v.yaw), 0, -Math.sin(v.yaw));
     const back = new THREE.Vector3(-Math.sin(v.yaw), 0, -Math.cos(v.yaw));

@@ -86,8 +86,8 @@ class ParticlePool {
 export class FX {
   constructor(scene) {
     this.scene = scene;
-    this.smokePool = new ParticlePool(scene, 420, false);
-    this.firePool = new ParticlePool(scene, 320, true);
+    this.smokePool = new ParticlePool(scene, 640, false);
+    this.firePool = new ParticlePool(scene, 460, true);
     this.tracers = [];
     const tgeo = new THREE.BufferGeometry();
     this.tracerPos = new Float32Array(160 * 2 * 3);
@@ -135,7 +135,7 @@ export class FX {
     this.bulletCursor = 0;
     // shockwaves
     this.waves = [];
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 8; i++) {
       const m = new THREE.Mesh(new THREE.RingGeometry(.6, 1, 28), new THREE.MeshBasicMaterial({ color: 0xffce95, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
       m.rotation.x = -Math.PI / 2; m.visible = false; scene.add(m);
       this.waves.push({ mesh: m, life: 0, max: 1, scale: 1 });
@@ -184,6 +184,7 @@ export class FX {
     const f = this.flashes.find(x => x.life <= 0) || this.flashes[0];
     f.life = .06; f.max = .06;
     f.sp.position.copy(pos); f.sp.visible = true; f.sp.scale.setScalar(.9 * scale);
+    f.sp.material.color.setHex(0xffc46a);
     f.sp.material.opacity = 1;
   }
 
@@ -246,22 +247,72 @@ export class FX {
   }
 
   explosion(pos, scale = 1, water = false) {
-    const n = Math.floor(14 * scale);
+    const n = Math.floor(18 * scale);
+    // core fireball
     for (let i = 0; i < n; i++) {
-      const c = new THREE.Color().setHSL(rand(.02, .12), 1, rand(.5, .7));
+      const c = new THREE.Color().setHSL(rand(.02, .12), 1, rand(.55, .78));
       this.firePool.spawn(pos.x + rand(-1, 1) * scale, pos.y + rand(0, 1.4) * scale, pos.z + rand(-1, 1) * scale,
-        rand(-4, 4) * scale, rand(2, 9) * scale, rand(-4, 4) * scale, rand(.6, 1.6) * scale, c, rand(.3, .8), scale * 1.5, .93);
+        rand(-5, 5) * scale, rand(3, 11) * scale, rand(-5, 5) * scale, rand(.7, 1.9) * scale, c, rand(.35, .95), scale * 1.9, .93);
     }
-    for (let i = 0; i < n; i++) {
-      this.smokePool.spawn(pos.x + rand(-1.5, 1.5) * scale, pos.y + rand(.2, 2) * scale, pos.z + rand(-1.5, 1.5) * scale,
-        rand(-1.5, 1.5), rand(1.6, 4), rand(-1.5, 1.5), rand(1.2, 2.4) * scale, new THREE.Color(water ? 0xd7e4e2 : 0x3d3b36), rand(1.4, 3), scale * 1.2, .96);
+    // white-hot core right at the point of impact
+    for (let i = 0; i < Math.floor(4 * scale); i++) {
+      this.firePool.spawn(pos.x + rand(-.5, .5) * scale, pos.y + rand(.2, 1.1) * scale, pos.z + rand(-.5, .5) * scale,
+        rand(-2, 2), rand(4, 9) * scale, rand(-2, 2), rand(1.4, 2.6) * scale,
+        new THREE.Color().setHSL(.11, .55, rand(.82, .96)), rand(.18, .4), scale * 2.4, .9);
     }
-    this.sparks(pos, Math.floor(10 * scale));
-    const w = this.waves.find(x => x.life <= 0) || this.waves[0];
-    w.life = .55; w.max = .55; w.scale = scale * 10; w.mesh.position.copy(pos); w.mesh.position.y += .2; w.mesh.visible = true;
+    // slow burning embers thrown outward
+    for (let i = 0; i < Math.floor(11 * scale); i++) {
+      const c = new THREE.Color().setHSL(rand(.01, .09), 1, rand(.55, .82));
+      this.firePool.spawn(pos.x, pos.y + rand(0, 1) * scale, pos.z,
+        rand(-11, 11) * scale, rand(5, 16) * scale, rand(-11, 11) * scale,
+        rand(.16, .42) * scale, c, rand(.8, 1.8), -.35, .985);
+    }
+    // dense smoke column + expanding ground ring
+    for (let i = 0; i < Math.floor(n * 1.4); i++) {
+      this.smokePool.spawn(pos.x + rand(-1.8, 1.8) * scale, pos.y + rand(.2, 2.4) * scale, pos.z + rand(-1.8, 1.8) * scale,
+        rand(-2, 2), rand(2, 5.5), rand(-2, 2), rand(1.4, 2.8) * scale, new THREE.Color(water ? 0xd7e4e2 : 0x3d3b36), rand(1.8, 3.8), scale * 1.4, .96);
+    }
+    // mushroom-shaped head that keeps climbing
+    for (let i = 0; i < Math.floor(4 * scale); i++) {
+      this.smokePool.spawn(pos.x + rand(-1.4, 1.4) * scale, pos.y + rand(3, 5) * scale, pos.z + rand(-1.4, 1.4) * scale,
+        rand(-.8, .8), rand(5, 8), rand(-.8, .8), rand(2.6, 4.0) * scale, new THREE.Color(water ? 0xe3eeec : 0x514d45), rand(2.6, 4.2), scale * 2.1, .975);
+    }
+    for (let i = 0; i < Math.floor(8 * scale); i++) {
+      const a = Math.random() * 6.283, r = rand(1.5, 3.8) * scale;
+      this.smokePool.spawn(pos.x + Math.cos(a) * r, pos.y + .3, pos.z + Math.sin(a) * r,
+        Math.cos(a) * scale * 5.5, rand(.4, 1.6), Math.sin(a) * scale * 5.5,
+        rand(1.8, 3.4) * scale, new THREE.Color(water ? 0xc8dcd9 : 0x8a8273), rand(1.2, 2.6), scale * 1.5, .95);
+    }
+    this.sparks(pos, Math.floor(16 * scale), 0xffd08a);
+    // bright bloom flash
+    const f = this.flashes.find(x => x.life <= 0) || this.flashes[0];
+    f.life = .22; f.max = .22;
+    f.sp.position.copy(pos); f.sp.position.y += 1.6 * scale; f.sp.visible = true;
+    f.sp.material.color.setHex(water ? 0xbfe8e4 : 0xffd486);
+    f.sp.scale.setScalar(15 * scale); f.sp.material.opacity = 1;
+    // ground scorch mark
+    if (!water) this.scorch(pos, 3.4 * scale);
+    // twin shockwave rings (tight bright + wide dust)
+    for (let k = 0; k < 2; k++) {
+      const w = this.waves.find(x => x.life <= 0) || this.waves[k % this.waves.length];
+      w.life = k ? .7 : .45; w.max = w.life; w.scale = scale * (k ? 17 : 8);
+      w.mesh.position.copy(pos); w.mesh.position.y += k ? .12 : .25; w.mesh.visible = true;
+    }
     const l = this.lights.find(x => x.life <= 0) || this.lights[0];
-    l.life = .4; l.max = .4; l.light.position.copy(pos); l.light.position.y += 2; l.light.intensity = 40 * scale;
-    this.shake = Math.min(1, (this.shake || 0) + .25 * scale);
+    l.life = .55; l.max = .55; l.light.position.copy(pos); l.light.position.y += 2.5; l.light.intensity = 75 * scale;
+    this.shake = Math.min(1, (this.shake || 0) + .38 * scale);
+  }
+
+  // Big, persistent black burn mark used by explosions and vehicle wrecks.
+  scorch(pos, scale = 3) {
+    const s = this.skids[this.skidIdx++ % this.skids.length];
+    s.life = 42; s.max = 42;
+    s.mesh.visible = true;
+    s.mesh.position.set(pos.x, pos.y + .04, pos.z);
+    s.mesh.rotation.set(0, rand(0, 6.28), 0);
+    s.mesh.scale.setScalar(scale);
+    s.mesh.material.color.setHex(0x15120e);
+    s.mesh.material.opacity = .82;
   }
 
   impact(pos, normal, surface = 'ground') {

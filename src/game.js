@@ -60,6 +60,8 @@ export class Game {
     };
 
     this.soldiers = []; this.vehicles = []; this.ragdolls = []; this.debris = [];
+    this.pendingBlasts = [];
+    this.debrisMat = new THREE.MeshStandardMaterial({ color: 0x2c2824, roughness: .92, metalness: .18 });
     this.captureState = {}; this.captureTime = {}; this.zoneCounts = {};
     this.blueFlags = 0; this.redFlags = 0;
     this.match = null; this.matchTime = 0;
@@ -177,7 +179,7 @@ export class Game {
     this.renderer.shadowMap.type = sh === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
     this.world?.setQuality(q);
     if (this.world?.sun) this.world.sun.castShadow = sh !== 'off';
-    this.camera.far = clamp(4300 * (this.settings.drawScale || 1), 3000, 5600);
+    this.camera.far = clamp(5300 * (this.settings.drawScale || 1), 4000, 6400);
     this.camera.updateProjectionMatrix();
     $('perf')?.classList.toggle('hidden', !this.settings.perf);
     if (save) this.saveSettings();
@@ -342,7 +344,8 @@ export class Game {
     if (!pc || !pc.s) return;
 
     pc.handleInput(dt);
-    if (!pc.s.inVehicle) pc.updateMovement(dt);
+    const boarding = pc.updateBoarding(dt);
+    if (!pc.s.inVehicle && !boarding) pc.updateMovement(dt);
 
     this.ai.updateVehicleTargets(dt);
     for (const v of this.vehicles) v.update(dt, pc.lookYaw, pc.lookPitch);
@@ -363,6 +366,7 @@ export class Game {
 
     this.updateInteract();
     this.cleanup(dt);
+    this.updatePendingBlasts(dt);
     const focus = pc.s.pos;
     this.world.update(dt, this.time, focus, this.camera);
     this.fx.update(dt);
@@ -554,6 +558,7 @@ export class Game {
     this.ragdolls.length = 0;
     for (const d of this.debris) this.scene.remove(d.obj);
     this.debris.length = 0;
+    this.pendingBlasts.length = 0;
     this.playerCtrl?.dispose();
     this.player = null;
     this.interactVehicle = null;
@@ -791,10 +796,24 @@ export class Game {
     if (d < 140) this.fx.shake = Math.min(1, (this.fx.shake || 0) + amount * (1 - d / 140));
   }
 
-  explode(pos, radius = 8, dmg = 100, team = 'none', source = null, big = false) {
+  explode(pos, radius = 8, dmg = 100, team = 'none', source = null, big = false, secondary = false) {
     this.fx.explosion(pos, radius / 7, pos.y < .4);
     this.audio.explosion(Math.hypot(pos.x - this.camera.position.x, pos.z - this.camera.position.z));
     this.shakeAt(pos, clamp(radius / 16, .15, .9));
+    // Physical chunks and rolling secondary fireballs make armour kills read
+    // as a chain of detonations instead of a single puff.
+    if (!secondary) {
+      if (big || radius >= 10) this.spawnBlastDebris(pos, radius);
+      if (radius >= 11 && this.pendingBlasts.length < 30) {
+        for (let i = 0; i < 3; i++) {
+          this.pendingBlasts.push({
+            t: rand(.18, .95),
+            pos: new THREE.Vector3(pos.x + rand(-4, 4), pos.y + rand(0, 2.2), pos.z + rand(-4, 4)),
+            radius: radius * rand(.32, .5), dmg: dmg * .3, team, source
+          });
+        }
+      }
+    }
     const r2 = radius * radius;
     for (const s of this.soldiers) {
       if (s.dead) continue;
@@ -819,6 +838,32 @@ export class Game {
         const broke = this.world.damageBuilding(b, dmg * .55);
         if (broke) this.fx.dust(new THREE.Vector3(b.x, this.world.groundAt(b.x, b.z) + 4, b.z), 2);
       }
+    }
+  }
+
+  // Throw a handful of dark metal/earth chunks out of a big detonation.
+  spawnBlastDebris(pos, radius) {
+    const count = clamp(Math.round(radius / 2.2), 3, 10);
+    for (let i = 0; i < count; i++) {
+      const geo = new THREE.DodecahedronGeometry(rand(.28, .8), 0);
+      const mesh = new THREE.Mesh(geo, this.debrisMat);
+      mesh.position.set(pos.x + rand(-1.2, 1.2), pos.y + rand(.2, 1.6), pos.z + rand(-1.2, 1.2));
+      mesh.scale.set(rand(.7, 1.5), rand(.5, 1.2), rand(.7, 1.5));
+      this.scene.add(mesh);
+      this.addDebris(mesh,
+        new THREE.Vector3(rand(-9, 9), rand(6, 15), rand(-9, 9)),
+        new THREE.Vector3(rand(-5, 5), rand(-5, 5), rand(-5, 5)),
+        rand(7, 13));
+    }
+  }
+
+  updatePendingBlasts(dt) {
+    for (let i = this.pendingBlasts.length - 1; i >= 0; i--) {
+      const b = this.pendingBlasts[i];
+      b.t -= dt;
+      if (b.t > 0) continue;
+      this.pendingBlasts.splice(i, 1);
+      this.explode(b.pos, b.radius, b.dmg, b.team, b.source, false, true);
     }
   }
 

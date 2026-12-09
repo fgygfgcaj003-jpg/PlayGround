@@ -18,12 +18,148 @@ export class BotDirector {
     this.boardT = 0;
     this.transportT = 0;
     this.landingPickT = 0;
+    this._land = null;
+  }
+
+  // --------------------------------------------------------- LANDMASS MAP
+  // Coarse flood-fill of connected dry land. Used to stop infantry from trying
+  // to swim hundreds of metres of open ocean toward an objective: if the goal
+  // is on another island and there is no transport, the squad patrols/defends
+  // the ground it can actually reach instead of treading water forever.
+  ensureLandmass() {
+    if (this._land) return;
+    const W = this.game.world;
+    const N = 120;
+    const half = WORLD / 2;
+    const cell = WORLD / N;
+    const ids = new Int16Array(N * N).fill(-1);
+    const dry = new Uint8Array(N * N);
+    for (let j = 0; j < N; j++) {
+      for (let i = 0; i < N; i++) {
+        const x = -half + (i + .5) * cell, z = -half + (j + .5) * cell;
+        const h = Math.max(
+          W.groundAt(x, z), W.groundAt(x - cell * .35, z), W.groundAt(x + cell * .35, z),
+          W.groundAt(x, z - cell * .35), W.groundAt(x, z + cell * .35)
+        );
+        if (h > -1.4) dry[j * N + i] = 1;
+      }
+    }
+    let comp = 0;
+    const stack = [];
+    for (let idx = 0; idx < N * N; idx++) {
+      if (!dry[idx] || ids[idx] !== -1) continue;
+      comp++;
+      ids[idx] = comp; stack.push(idx);
+      while (stack.length) {
+        const c = stack.pop(), ci = c % N, cj = (c / N) | 0;
+        if (ci > 0) { const n = c - 1; if (dry[n] && ids[n] === -1) { ids[n] = comp; stack.push(n); } }
+        if (ci < N - 1) { const n = c + 1; if (dry[n] && ids[n] === -1) { ids[n] = comp; stack.push(n); } }
+        if (cj > 0) { const n = c - N; if (dry[n] && ids[n] === -1) { ids[n] = comp; stack.push(n); } }
+        if (cj < N - 1) { const n = c + N; if (dry[n] && ids[n] === -1) { ids[n] = comp; stack.push(n); } }
+      }
+    }
+    this._land = { N, half, cell, ids };
+  }
+
+  landmassAt(x, z) {
+    this.ensureLandmass();
+    const { N, half, cell, ids } = this._land;
+    const ci = clamp(Math.floor((x + half) / cell), 0, N - 1);
+    const cj = clamp(Math.floor((z + half) / cell), 0, N - 1);
+    let id = ids[cj * N + ci];
+    if (id > 0) return id;
+    // Point sits in shallow water next to shore: borrow the nearest land cell.
+    for (let r = 1; r <= 2 && id <= 0; r++) {
+      for (let dj = -r; dj <= r; dj++) for (let di = -r; di <= r; di++) {
+        const i2 = ci + di, j2 = cj + dj;
+        if (i2 < 0 || j2 < 0 || i2 >= N || j2 >= N) continue;
+        const v = ids[j2 * N + i2];
+        if (v > 0) { id = v; break; }
+      }
+    }
+    return id > 0 ? id : -1;
+  }
+
+  sameLand(a, b) {
+    const la = this.landmassAt(a.x, a.z), lb = this.landmassAt(b.x, b.z);
+    return la > 0 && la === lb;
+  }
+
+  nearestLandPoint(x, z) {
+    this.ensureLandmass();
+    const { N, half, cell, ids } = this._land;
+    const ci = clamp(Math.floor((x + half) / cell), 0, N - 1);
+    const cj = clamp(Math.floor((z + half) / cell), 0, N - 1);
+    for (let r = 1; r <= 46; r++) {
+      for (let dj = -r; dj <= r; dj++) {
+        for (let di = -r; di <= r; di++) {
+          if (Math.max(Math.abs(di), Math.abs(dj)) !== r) continue;
+          const i2 = ci + di, j2 = cj + dj;
+          if (i2 < 0 || j2 < 0 || i2 >= N || j2 >= N) continue;
+          if (ids[j2 * N + i2] > 0) {
+            return { x: -half + (i2 + .5) * cell, z: -half + (j2 + .5) * cell };
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  // Is the bot standing on the carrier flight deck? Infantry spawned there
+  // must defend the ship, not walk off the edge and swim for the mainland.
+  onCarrier(s) {
+    const c = this.game.world.carrier;
+    if (!c) return false;
+    const cx = c.position ? c.position.x : (c.x ?? -1120);
+    const cz = c.position ? c.position.z : (c.z ?? -220);
+    if (dist2(s.pos.x, s.pos.z, cx, cz) > 158) return false;
+    return this.game.world.groundAt(s.pos.x, s.pos.z) > 3;
+  }
+
+  // Choose an objective the bot can actually walk to. Used when the squad's
+  // assigned flag is across deep water and no transport is available.
+  reachableObjective(s, fallback) {
+    const g = this.game;
+    let best = null, bd = Infinity;
+    for (const c of g.capturePoints) {
+      if (c.type === 'carrier') continue;
+      if (!this.sameLand(s.pos, c)) continue;
+      // Prefer flags not already ours (something to attack), then nearest.
+      const owner = g.captureState[c.id]?.owner;
+      const d = dist2(s.pos.x, s.pos.z, c.x, c.z) + (owner === s.team ? 220 : 0);
+      if (d < bd) { bd = d; best = c; }
+    }
+    if (best) return { ...best, defend: g.captureState[best.id]?.owner === s.team };
+    // Island with no capturable point: garrison the nearest friendly ground.
+    let own = null, od = Infinity;
+    for (const c of g.capturePoints) {
+      if (c.type === 'carrier') continue;
+      if (g.captureState[c.id]?.owner !== s.team) continue;
+      const d = dist2(s.pos.x, s.pos.z, c.x, c.z);
+      if (d < od) { od = d; own = c; }
+    }
+    if (own) return { ...own, defend: true };
+    return { ...fallback, defend: true };
+  }
+
+  // Is there a friendly transport the bot could plausibly use to cross water?
+  transportAvailable(s) {
+    const g = this.game;
+    for (const v of g.vehicles) {
+      if (v.destroyed || v.team !== s.team || v.controlled || v.inTransport) continue;
+      if (!(v.isLanding || v.type === 'truck' || v.type === 'apc' || v.type === 'heli')) continue;
+      if (v.isLanding && v.transportPhase !== 'load') continue;
+      if (v.passengerSpace() <= 0) continue;
+      const d = dist2(v.pos.x, v.pos.z, s.pos.x, s.pos.z);
+      if (d < (v.isLanding ? 320 : 60)) return true;
+    }
+    return false;
   }
 
   // Hold the initial formation for a few seconds so squads can sort out
   // who boards the landing craft / trucks and who walks.
   beginDeployment() {
-    this.deployT = 7;
+    this.deployT = 2.5;
     this.boardT = .4;
     this.transportT = .2;
     this.pickSquadTargets();
@@ -31,28 +167,33 @@ export class BotDirector {
     for (const s of g.soldiers) {
       if (s.isPlayer || s.dead) continue;
       if (!s.aiState) {
-        s.aiSquad = s.aiSquad ?? Math.floor(Math.random() * 8);
+        s.aiSquad = s.aiSquad ?? Math.floor(Math.random() * 10);
         s.aiState = {
           scanT: rand(0, .5), target: null, targetVehicle: false, move: null,
           stuckT: 0, stuckCount: 0, lastX: s.pos.x, lastZ: s.pos.z,
-          strafe: Math.random() < .5 ? 1 : -1, hold: rand(0, 1.2), speed: rand(4.4, 5.4),
+          strafe: Math.random() < .5 ? 1 : -1, hold: rand(0, .3), speed: rand(5.2, 6.2),
           rally: { x: s.pos.x + rand(-6, 6), z: s.pos.z + rand(-6, 6) }
         };
       }
     }
-    // Assign the soldiers nearest each friendly landing craft to board it, and
-    // point them at the ramp. Other squads form up normally.
+    // Assign soldiers nearest each friendly landing craft to board it, and
+    // point them at the ramp. Other squads form up normally. Each craft gets
+    // its own group so both vessels actually carry troops.
     for (const team of ['blue', 'red']) {
       const crafts = g.vehicles.filter(v => v.isLanding && v.team === team && !v.destroyed);
       if (!crafts.length) continue;
-      const craft = crafts[0];
-      const candidates = g.soldiers
-        .filter(s => !s.isPlayer && !s.dead && s.team === team)
-        .sort((a, b) => dist2(a.pos.x, a.pos.z, craft.pos.x, craft.pos.z) - dist2(b.pos.x, b.pos.z, craft.pos.x, craft.pos.z))
-        .slice(0, Math.min(14, craft.seats));
-      for (const s of candidates) {
-        s.boardCraft = craft;
-        if (s.aiState) s.aiState.rally = { x: craft.pos.x, z: craft.pos.z };
+      const assigned = new Set();
+      for (const craft of crafts) {
+        const candidates = g.soldiers
+          .filter(s => !s.isPlayer && !s.dead && s.team === team && !assigned.has(s) &&
+            dist2(s.pos.x, s.pos.z, craft.pos.x, craft.pos.z) < 260)
+          .sort((a, b) => dist2(a.pos.x, a.pos.z, craft.pos.x, craft.pos.z) - dist2(b.pos.x, b.pos.z, craft.pos.x, craft.pos.z))
+          .slice(0, Math.min(12, craft.seats));
+        for (const s of candidates) {
+          s.boardCraft = craft;
+          assigned.add(s);
+          if (s.aiState) s.aiState.rally = { x: craft.pos.x, z: craft.pos.z };
+        }
       }
     }
   }
@@ -62,18 +203,29 @@ export class BotDirector {
     const g = this.game;
     for (const team of ['blue', 'red']) {
       const enemy = team === 'blue' ? 'red' : 'blue';
-      const targets = g.capturePoints
-        .filter(c => g.captureState[c.id].owner !== team)
-        .sort((a, b) => {
-          const da = Math.min(...g.capturePoints.filter(c => g.captureState[c.id].owner === team).map(c => dist2(a.x, a.z, c.x, c.z)));
-          const db = Math.min(...g.capturePoints.filter(c => g.captureState[c.id].owner === team).map(c => dist2(b.x, b.z, c.x, c.z)));
-          return da - db;
-        });
-      const owned = g.capturePoints.filter(c => g.captureState[c.id].owner === team);
-      const fallback = owned[0] || g.capturePoints[0];
+      const ownPoints = g.capturePoints.filter(c => g.captureState[c.id].owner === team);
+      const targetPoints = g.capturePoints
+        .filter(c => g.captureState[c.id].owner !== team && c.type !== 'carrier');
+      const nearestOwn = c => {
+        if (!ownPoints.length) return 9999;
+        return Math.min(...ownPoints.map(o => dist2(c.x, c.z, o.x, o.z)));
+      };
+      const targets = targetPoints.slice().sort((a, b) => nearestOwn(a) - nearestOwn(b)).slice(0, 4);
+      // Defensive squads garrison the towns we already hold. Prefer the big
+      // settlements so CITY / INDUSTRY / DOCKS visibly have patrols.
+      const guardOrder = { city: 0, industry: 0, port: 1, fort: 2, beach: 3 };
+      const guards = ownPoints
+        .filter(c => c.type !== 'carrier')
+        .sort((a, b) => (guardOrder[a.type] ?? 4) - (guardOrder[b.type] ?? 4));
+      const fallback = ownPoints[0] || g.capturePoints[0];
       const list = [];
-      for (let squad = 0; squad < 8; squad++) {
-        let t = targets.length ? targets[squad % targets.length] : fallback;
+      for (let squad = 0; squad < 10; squad++) {
+        const defending = squad >= 7;
+        let t;
+        if (defending && guards.length) t = guards[squad % guards.length];
+        else if (targets.length) t = targets[squad % targets.length];
+        else t = fallback;
+        t = { ...t, defend: defending };
         list.push(t);
       }
       this.squadTarget[team] = list;
@@ -100,7 +252,7 @@ export class BotDirector {
 
   findTarget(s) {
     const g = this.game;
-    let best = null, bd = 190;
+    let best = null, bd = 230;
     const sx = s.pos.x, sz = s.pos.z;
     for (const o of g.soldiers) {
       if (o.dead || o === s || o.team === s.team) continue;
@@ -143,11 +295,11 @@ export class BotDirector {
     for (const s of g.soldiers) {
       if (s.isPlayer || s.dead || s.inVehicle || s.knocked || s.bailing) continue;
       if (!s.aiState) {
-        s.aiSquad = Math.floor(Math.random() * 8);
+        s.aiSquad = Math.floor(Math.random() * 10);
         s.aiState = {
           scanT: rand(0, .5), target: null, targetVehicle: false, move: null,
           stuckT: 0, stuckCount: 0, lastX: s.pos.x, lastZ: s.pos.z,
-          strafe: Math.random() < .5 ? 1 : -1, hold: rand(0, 1.5), speed: rand(4.4, 5.4)
+          strafe: Math.random() < .5 ? 1 : -1, hold: rand(0, .35), speed: rand(5.2, 6.2)
         };
       }
       const ai = s.aiState;
@@ -165,7 +317,14 @@ export class BotDirector {
 
       let moveX = 0, moveZ = 0;
       const target = this.deployT > 0 ? null : ai.target;
-      const craft = s.boardCraft && !s.boardCraft.destroyed && !s.boardCraft.inTransport ? s.boardCraft : null;
+      let craft = s.boardCraft && !s.boardCraft.destroyed && !s.boardCraft.inTransport ? s.boardCraft : null;
+      // Only chase a craft that is still loading at the beach. Once it puts to
+      // sea, would-be passengers switch to walking/swimming to the objective.
+      if (craft && (craft.transportPhase !== 'load' ||
+        dist2(s.pos.x, s.pos.z, craft.pos.x, craft.pos.z) > 110)) {
+        s.boardCraft = null;
+        craft = null;
+      }
       if (craft) {
         // Walk (or swim) to the landing craft ramp until picked up.
         const d = dist2(s.pos.x, s.pos.z, craft.pos.x, craft.pos.z);
@@ -193,12 +352,37 @@ export class BotDirector {
         s.aiming = true;
         s.yaw = Math.atan2(-(tx - s.pos.x), -(tz - s.pos.z));
       } else {
-        const obj = this.objectiveFor(s);
+        // Carrier crew patrol the flight deck instead of jumping overboard.
+        if (this.onCarrier(s)) {
+          if (!ai.move || dist2(s.pos.x, s.pos.z, ai.move.x, ai.move.z) < 3.5) {
+            ai.targetObj = { id: 'F', x: s.pos.x, z: s.pos.z, r: 12, defend: true };
+            ai.defend = true;
+            let mx = s.pos.x, mz = s.pos.z;
+            for (let k = 0; k < 8; k++) {
+              const a = Math.random() * 6.283, r = 5 + Math.random() * 22;
+              const tx = s.pos.x + Math.cos(a) * r, tz = s.pos.z + Math.sin(a) * r;
+              if (g.world.groundAt(tx, tz) > 3.2) { mx = tx; mz = tz; break; }
+            }
+            ai.move = { x: mx, z: mz };
+          }
+          const dd = dist2(s.pos.x, s.pos.z, ai.move.x, ai.move.z);
+          if (dd > 1.6) { moveX = ai.move.x - s.pos.x; moveZ = ai.move.z - s.pos.z; }
+          s.aiming = false;
+        } else {
+        let obj = this.objectiveFor(s);
+        // Don't march infantry into deep water toward an unreachable flag.
+        // If the objective is on another island and no transport is around,
+        // fall back to a flag/garrison the bot can actually reach on foot.
+        if (!this.sameLand(s.pos, obj) && !this.transportAvailable(s)) {
+          obj = this.reachableObjective(s, obj);
+        }
+        const defend = !!obj.defend;
         if (!ai.move || (!ai.targetObj || ai.targetObj.id !== obj.id) ||
           dist2(s.pos.x, s.pos.z, ai.move.x, ai.move.z) < 6) {
           ai.targetObj = obj;
+          ai.defend = defend;
           const ang = Math.random() * 6.283;
-          const rad = obj.r * .7 * Math.sqrt(Math.random());
+          const rad = obj.r * (defend ? 1.08 : .7) * Math.sqrt(Math.random());
           let mx = obj.x + Math.cos(ang) * rad, mz = obj.z + Math.sin(ang) * rad;
           // Prefer dry land waypoints, but allow a shoreline landing spot.
           for (let k = 0; k < 5 && g.world.groundAt(mx, mz) < -.5; k++) {
@@ -209,8 +393,14 @@ export class BotDirector {
         }
         const d = dist2(s.pos.x, s.pos.z, ai.move.x, ai.move.z);
         if (d > 4) { moveX = ai.move.x - s.pos.x; moveZ = ai.move.z - s.pos.z; }
-        else { ai.hold = 1; }
+        else {
+          ai.move = null;
+          // Only pause briefly at a captured objective; keep patrolling so
+          // infantry never looks frozen on the flag.
+          ai.hold = defend ? rand(.5, 1.6) : 0;
+        }
         s.aiming = false;
+        }
       }
 
       // Movement. Bots may swim across water instead of freezing at the shore.
@@ -229,8 +419,8 @@ export class BotDirector {
         }
         const here = g.world.groundAt(s.pos.x, s.pos.z);
         const swimming = here < SEA_LEVEL - .75;
-        let speed = target ? (ai.dist > 55 ? ai.speed * 1.25 : ai.speed * .8) : ai.speed * (ml > 40 ? 1.3 : 1);
-        if (swimming) speed *= .42;
+        let speed = target ? (ai.dist > 55 ? ai.speed * 1.4 : ai.speed * .8) : ai.speed * (ml > 40 ? 1.45 : 1);
+        if (swimming) speed *= .5;
         const nx = clamp(s.pos.x + dx * speed * dt, -limit, limit);
         const nz = clamp(s.pos.z + dz * speed * dt, -limit, limit);
         s.pos.x = nx; s.pos.z = nz;
@@ -264,6 +454,33 @@ export class BotDirector {
       // Last-resort safety net: no bot is ever allowed to leave the map or
       // fall through the terrain/sea floor.
       const gh2 = g.world.groundAt(s.pos.x, s.pos.z);
+      if (s.swimming) {
+        s.swimT = (s.swimT || 0) + dt;
+        // If a bot has been swimming for a long time with no transport, it is
+        // probably chasing an objective across open sea. Turn it back toward
+        // land so infantry keeps fighting instead of treading water forever.
+        if (s.swimT > 20 && !ai.target) {
+          // Head to the nearest reachable shore instead of the nearest flag
+          // (which may be on the far side of the ocean).
+          let land = null, ld = 1e9;
+          for (const c of g.capturePoints) {
+            if (c.type === 'carrier' || c.id === ai.targetObj?.id) continue;
+            if (!this.sameLand({ x: s.pos.x, z: s.pos.z }, c)) continue;
+            const d = dist2(s.pos.x, s.pos.z, c.x, c.z);
+            if (d < ld) { ld = d; land = c; }
+          }
+          if (land) {
+            ai.targetObj = { ...land, defend: ai.targetObj?.owner === s.team };
+            ai.defend = ai.targetObj.defend;
+            ai.move = { x: land.x, z: land.z };
+          } else {
+            // No reachable flag: make for the closest dry cell on this island.
+            const spot = g.ai?.nearestLandPoint?.(s.pos.x, s.pos.z);
+            if (spot) ai.move = spot;
+          }
+          s.swimT = 0;
+        }
+      } else s.swimT = 0;
       if (!Number.isFinite(s.pos.x) || !Number.isFinite(s.pos.z) || !Number.isFinite(s.pos.y) ||
         s.pos.y < Math.min(gh2, SEA_LEVEL) - 6) {
         const base = g.capturePoints.find(c => g.captureState[c.id]?.owner === s.team) || g.capturePoints[0];
@@ -295,7 +512,7 @@ export class BotDirector {
             ? _b.set(target.pos.x, target.pos.y + 1.8, target.pos.z)
             : target.aimPos;
         const d = dist2(s.pos.x, s.pos.z, tpos.x, tpos.z);
-        if (d < 175 && this.los(s.aimPos, tEye)) {
+        if (d < 200 && this.los(s.aimPos, tEye)) {
           s.fireT = rand(.32, .62) * (s.role === 'support' ? .7 : 1);
           _a.copy(tEye);
           _a.x += rand(-1.4, 1.4); _a.y += rand(-1.2, 1.2); _a.z += rand(-1.4, 1.4);
@@ -344,6 +561,9 @@ export class BotDirector {
     const g = this.game;
     for (const s of g.soldiers) {
       if (s.isPlayer || s.dead || s.inVehicle || s.knocked || s.bailing) continue;
+      // Already committed to a loading landing craft: don't peel off to a truck.
+      if (s.boardCraft && !s.boardCraft.destroyed && s.boardCraft.transportPhase === 'load' &&
+        s.boardCraft.team === s.team) continue;
       const obj = this.objectiveFor(s);
       const far = obj && dist2(s.pos.x, s.pos.z, obj.x, obj.z) > 165;
       const wet = g.world.groundAt(s.pos.x, s.pos.z) < 1.2;
@@ -351,16 +571,33 @@ export class BotDirector {
       let bestV = null, bd = 999;
       for (const v of g.vehicles) {
         if (v.destroyed || v.controlled || v.inTransport || v.team !== s.team) continue;
-        if (!(v.isLanding || v.type === 'truck' || v.type === 'apc' || v.type === 'heli' || v.type === 'boat')) continue;
+        if (!(v.isLanding || v.type === 'truck' || v.type === 'apc' || v.type === 'heli')) continue;
+        if (v.isLanding && v.transportPhase !== 'load') continue;
         if (v.passengerSpace() <= 0) continue;
         const d = dist2(v.pos.x, v.pos.z, s.pos.x, s.pos.z);
-        if (d > 32) continue;
+        // Landing craft may be a beach walk away; other transports must be close.
+        const reach = v.isLanding ? (this.sameLand(s.pos, v.pos) ? 320 : 36) : 32;
+        if (d > reach) continue;
         if (!v.isLanding && d > 12 && Math.abs(v.speed) > 5) continue;
         if (d < bd) { bd = d; bestV = v; }
       }
-      if (bestV && bestV.addPassenger(s)) {
-        s.aiState = null;
-        s.swimming = false;
+      if (bestV) {
+        const d = dist2(bestV.pos.x, bestV.pos.z, s.pos.x, s.pos.z);
+        if (d > 4.2) {
+          // Walk to the ramp / door first; visible boarding run instead of
+          // teleporting straight into the hull.
+          s.boardCraft = bestV;
+          if (s.aiState) s.aiState.rally = { x: bestV.pos.x, z: bestV.pos.z };
+        } else {
+          if (!s.boardAt) s.boardAt = g.time + rand(.35, .85);
+          if (g.time >= s.boardAt && bestV.addPassenger(s)) {
+            s.boardAt = 0;
+            s.aiState = null;
+            s.swimming = false;
+            s.group.visible = false;
+            g.fx?.dust?.(new THREE.Vector3(s.pos.x, s.pos.y + .1, s.pos.z), .35, 0xb9b3a2);
+          }
+        }
       }
     }
   }
@@ -378,6 +615,8 @@ export class BotDirector {
       s.hidden = false;
       s.group.visible = true;
       s.swimming = false;
+      s.boardCraft = null;
+      s.boardAt = 0;
       s.aiState = null;
     });
     v.aiTarget = null;
@@ -406,7 +645,8 @@ export class BotDirector {
           v.aiTarget = { x: craft.pos.x, z: craft.pos.z };
         }
       }
-      if (craft.cargoSpace() > 0) {
+      // Only load while the ramp is actually down at the friendly beach.
+      if (loading && craft.cargoSpace() > 0) {
         for (const v of g.vehicles) {
           if (v === craft || v.destroyed || v.controlled || v.inTransport) continue;
           if (v.type === 'jet' || v.type === 'heli' || v.type === 'boat') continue;
@@ -416,13 +656,18 @@ export class BotDirector {
           if (craft.embarkCargo(v)) v.speed = 0;
         }
       }
-      if (craft.passengerSpace() > 0) {
+      if (loading && craft.passengerSpace() > 0) {
         for (const s of g.soldiers) {
           if (s.isPlayer || s.dead || s.inVehicle || s.knocked || s.bailing) continue;
           if (s.team !== craft.team) continue;
           const d = dist2(craft.pos.x, craft.pos.z, s.pos.x, s.pos.z);
-          if (d > loadRadius) continue;
-          craft.addPassenger(s);
+          if (d > loadRadius || d > 18) continue;
+          if (!s.boardAt) s.boardAt = g.time + rand(.3, .7);
+          if (g.time < s.boardAt) continue;
+          if (craft.addPassenger(s)) {
+            s.boardAt = 0;
+            g.fx?.dust?.(new THREE.Vector3(s.pos.x, s.pos.y + .1, s.pos.z), .3, 0xb9b3a2);
+          }
         }
       }
     }
@@ -463,6 +708,9 @@ export class BotDirector {
           if (o.type !== 'jet' && o.type !== 'heli') continue;
           if (o.onGround && o.pos.y < 22) continue;
           const d = dist2(v.pos.x, v.pos.z, o.pos.x, o.pos.z);
+          // Helicopters are not interceptors: only engage low, nearby aircraft
+          // instead of climbing to 200 m to chase a jet across the map.
+          if (v.type === 'heli' && (o.pos.y > 68 || d > 560)) continue;
           if (d < bad) { bad = d; bestAir = o; }
         }
         v.aiAirTarget = bestAir;
@@ -474,25 +722,50 @@ export class BotDirector {
         const loaded = v.cargo.length || v.passengers.length;
         v.transportT = (v.transportT || 0) + 1.2;
         if (v.transportPhase === 'load') {
-          // Wait near the friendly beach for troops and vehicles to swim/walk
-          // out to the ramp.
+          // Wait near the friendly beach for troops and vehicles to walk out
+          // to the ramp. Do not launch the assault until squads have had time
+          // to clamber aboard (or the embark deadline expires).
           v.aiTarget = v.basePos;
-          if ((loaded >= 4 || v.cargo.length >= 1 || v.transportT > 42) && v.transportT > 6) {
+          if (v.loadStart == null) v.loadStart = g.time;
+          const waited = g.time - v.loadStart;
+          const troopsAboard = v.passengers.length >= Math.min(10, v.seats);
+          if (waited > 6 && (troopsAboard || v.passengers.length >= 7 || waited > 26)) {
             v.transportPhase = 'assault';
             v.transportT = 0;
+            v.loadStart = null;
+            // Abandon any stragglers so they fall back to normal movement
+            // instead of chasing the boat across the ocean forever. Those
+            // close enough to the ramp clamber aboard as it comes up.
+            for (const s of g.soldiers) {
+              if (s.boardCraft !== v || s.inVehicle) continue;
+              if (v.passengerSpace() > 0 && !s.isPlayer && !s.dead && s.team === v.team &&
+                dist2(s.pos.x, s.pos.z, v.pos.x, v.pos.z) < 55) {
+                if (v.addPassenger(s)) {
+                  s.boardCraft = null;
+                  s.swimming = false;
+                  continue;
+                }
+              }
+              s.boardCraft = null;
+            }
           }
         } else if (v.transportPhase === 'assault') {
-          if (!v.aiTarget || reached || v.aiTarget.owner === v.team || Math.random() < .05) {
-            const targets = g.capturePoints.filter(c => c.type !== 'carrier' &&
-              c.id !== 'B' && g.captureState[c.id].owner !== v.team);
-            const all = g.capturePoints.filter(c => c.type !== 'carrier' && c.id !== 'B');
-            v.aiTarget = targets.length ? pick(targets) : (all.length ? pick(all) : null);
+          if (!v.aiTarget || reached || v.aiTarget.owner === v.team) {
+            // Send every craft to the nearest hostile/neutral beach so the
+            // landing force concentrates on one contested flag instead of
+            // scattering troops across far islands.
+            const base = v.basePos || v.pos;
+            const targets = g.capturePoints
+              .filter(c => c.type !== 'carrier' && g.captureState[c.id].owner !== v.team)
+              .sort((a, b) => dist2(base.x, base.z, a.x, a.z) - dist2(base.x, base.z, b.x, b.z));
+            const all = g.capturePoints.filter(c => c.type !== 'carrier');
+            v.aiTarget = targets.length ? targets[0] : (all.length ? pick(all) : null);
           }
         } else {
           // Return to the home beach and reload.
           v.aiTarget = v.basePos;
           if (dist2(v.pos.x, v.pos.z, v.basePos.x, v.basePos.z) < 45 || v.transportT > 90) {
-            v.transportPhase = 'load'; v.transportT = 0; v.beached = false;
+            v.transportPhase = 'load'; v.transportT = 0; v.beached = false; v.loadStart = null;
           }
         }
       } else if (!v.aiTarget || reached || Math.random() < .06) {

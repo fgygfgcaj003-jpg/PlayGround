@@ -275,7 +275,7 @@ export class World {
     this.sun.shadow.bias = -0.00045; this.sun.shadow.normalBias = .05;
     s.add(this.sun); s.add(this.sun.target);
     this.ambient = new THREE.AmbientLight(0x5c7386, .22); s.add(this.ambient);
-    s.fog = new THREE.FogExp2(0xa8c0c8, .0006);
+    s.fog = new THREE.FogExp2(0xa8c0c8, .00036);
     this.fogColor = new THREE.Color(0xa8c0c8);
   }
 
@@ -294,6 +294,10 @@ export class World {
     this.sun.color.copy(sunCol);
     this.sun.intensity = 2.5 * day + .05;
     this.hemi.intensity = .85 * day + .12;
+    // Remember the time-of-day baseline so weather can scale it without
+    // compounding every time the weather is changed mid-match.
+    this.baseSun = this.sun.intensity;
+    this.baseHemi = this.hemi.intensity;
     this.hemi.color.setHSL(.57, .25, lerp(.18, .72, day));
     this.ambient.intensity = .1 + .16 * day;
     const top = new THREE.Color().setHSL(.58, .48, lerp(.03, .3, day));
@@ -305,7 +309,7 @@ export class World {
     this.skyUniforms.uNight.value = night;
     this.fogColor.copy(hor).lerp(new THREE.Color(0x9fb8c2), .5);
     this.scene.fog.color.copy(this.fogColor);
-    if (this.cloudMat) { this.cloudMat.color.copy(new THREE.Color(0xffffff)).multiplyScalar(.3 + .7 * day); this.cloudMat.opacity = .2 + .6 * day; }
+    if (this.cloudMat) { this.cloudMat.color.copy(new THREE.Color(0xffffff)).multiplyScalar(.3 + .7 * day); this.cloudMat.opacity = .2 + .6 * day; this.baseCloudOpacity = this.cloudMat.opacity; }
     if (this.waterUniforms) {
       this.waterUniforms.uSunDir.value.copy(dir);
       this.waterUniforms.uSunColor.value.copy(sunCol);
@@ -317,11 +321,12 @@ export class World {
     this.night = night;
     if (this.runwayLights) this.runwayLights.visible = night > .25;
     if (this.carrierLights) this.carrierLights.visible = night > .2;
+    this.applyWeatherLight();
   }
 
   buildTerrain() {
     const q = this.quality;
-    const seg = q === 'low' ? 150 : q === 'medium' ? 200 : q === 'ultra' ? 300 : 250;
+    const seg = q === 'low' ? 160 : q === 'medium' ? 220 : q === 'ultra' ? 330 : 280;
     const geo = new THREE.PlaneGeometry(WORLD, WORLD, seg, seg);
     geo.rotateX(-Math.PI / 2);
     const pos = geo.attributes.position;
@@ -341,10 +346,13 @@ export class World {
     geo.computeVertexNormals();
     const noiseTex = makeCanvasTexture(128, 128, (ctx, w, h) => {
       for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-        const v = 205 + Math.random() * 50;
+        const v = 200 + Math.random() * 55;
         ctx.fillStyle = `rgb(${v},${v},${v})`; ctx.fillRect(x, y, 1, 1);
       }
     }, 150);
+    noiseTex.wrapS = noiseTex.wrapT = THREE.RepeatWrapping;
+    noiseTex.repeat.set(WORLD / 16, WORLD / 16);
+    noiseTex.anisotropy = Math.min(8, this.renderer?.capabilities?.getMaxAnisotropy?.() || 4);
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, map: noiseTex, roughness: .95, metalness: .02 });
     this.terrain = new THREE.Mesh(geo, mat);
     this.terrain.receiveShadow = true; this.terrain.name = 'terrain';
@@ -376,6 +384,14 @@ export class World {
       { name: 'east-south', pts: [[450, 70], [438, 150], [400, 240], [340, 330], [275, 405]] },
       { name: 'central', pts: [[0, -360], [-25, -270], [-5, -160], [15, -40], [55, 90], [115, 220], [180, 330], [245, 415]] },
       { name: 'landing', pts: [[-880, 130], [-820, 170], [-800, 230]] },
+      // expansion settlements
+      { name: 'city-harbor', pts: [[245, 415], [220, 360], [180, 300], [120, 270], [60, 280], [0, 300], [-60, 320], [-120, 330], [-180, 330], [-250, 320]] },
+      { name: 'industry-loop', pts: [[-1500, 640], [-1560, 670], [-1560, 760], [-1500, 790], [-1440, 760], [-1440, 680], [-1500, 640]] },
+      { name: 'ridge-loop', pts: [[300, 1500], [350, 1530], [360, 1580], [320, 1605], [260, 1598], [230, 1560], [250, 1520], [300, 1500]] },
+      { name: 'docks-loop', pts: [[1350, -1000], [1300, -1040], [1280, -1090], [1320, -1130], [1380, -1120], [1410, -1070], [1390, -1020], [1350, -1000]] },
+      { name: 'resort-loop', pts: [[1750, 860], [1710, 890], [1690, 930], [1710, 970], [1750, 994], [1792, 980], [1814, 944], [1806, 900], [1780, 870], [1750, 860]] },
+      { name: 'quarry-loop', pts: [[-1720, -960], [-1764, -976], [-1790, -1010], [-1776, -1048], [-1740, -1064], [-1700, -1050], [-1676, -1014], [-1684, -978], [-1720, -960]] },
+      { name: 'station-loop', pts: [[760, -1740], [722, -1756], [706, -1790], [720, -1822], [756, -1838], [794, -1826], [812, -1792], [800, -1760], [760, -1740]] },
     ];
     this.roadPaths = [];
     const roadMat = new THREE.MeshStandardMaterial({ color: 0x3f4038, roughness: .94, metalness: .02, polygonOffset: true, polygonOffsetFactor: -2 });
@@ -426,23 +442,28 @@ export class World {
 
   buildVegetation() {
     const rng = (() => { let s = 4242; return () => { s = (s * 16807) % 2147483647; return s / 2147483647; }; })();
+    const q = this.quality;
+    const palmN = q === 'low' ? 380 : q === 'ultra' ? 1250 : 900;
+    const shrubN = q === 'low' ? 1000 : q === 'ultra' ? 3200 : 2400;
+    const rockN = q === 'low' ? 220 : q === 'ultra' ? 560 : 440;
+    const spread = WORLD - 240;
     const palms = buildPalmGeometry();
-    const N = this.quality === 'low' ? 300 : 520;
+    const N = palmN;
     const trunkMat = new THREE.MeshStandardMaterial({ color: 0x6a5237, roughness: 1, vertexColors: false });
     const leafMat = new THREE.MeshStandardMaterial({ color: 0x486f37, roughness: .9, side: THREE.DoubleSide });
     const trunks = new THREE.InstancedMesh(palms.trunk, trunkMat, N);
     const leaves = new THREE.InstancedMesh(palms.leaves, leafMat, N);
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), p = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+    const m = new THREE.Matrix4(), qq = new THREE.Quaternion(), sc = new THREE.Vector3(), p = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
     let n = 0, guard = 0;
-    while (n < N && guard++ < 8000) {
-      const x = (rng() - .5) * 2250, z = (rng() - .5) * 2250;
+    while (n < N && guard++ < 20000) {
+      const x = (rng() - .5) * spread, z = (rng() - .5) * spread;
       const h = terrainHeight(x, z);
-      if (h < 2.5 || h > 52) continue;
+      if (h < 2.5 || h > 60) continue;
       if (this.nearRoad(x, z, 7)) continue;
       if (this.nearBase(x, z, 46)) continue;
       const s = .68 + rng() * .85;
-      p.set(x, h - .1, z); q.setFromAxisAngle(up, rng() * 6.28); sc.set(s, s * (0.9 + rng() * .25), s);
-      m.compose(p, q, sc); trunks.setMatrixAt(n, m); leaves.setMatrixAt(n, m); n++;
+      p.set(x, h - .1, z); qq.setFromAxisAngle(up, rng() * 6.28); sc.set(s, s * (0.9 + rng() * .25), s);
+      m.compose(p, qq, sc); trunks.setMatrixAt(n, m); leaves.setMatrixAt(n, m); n++;
     }
     trunks.count = n; leaves.count = n;
     trunks.instanceMatrix.needsUpdate = true; leaves.instanceMatrix.needsUpdate = true;
@@ -453,15 +474,15 @@ export class World {
     // rocks
     const rockGeo = buildRockGeometry();
     const rockMat = new THREE.MeshStandardMaterial({ color: 0x6d6c60, roughness: 1, vertexColors: false });
-    const rocks = new THREE.InstancedMesh(rockGeo, rockMat, 260);
+    const rocks = new THREE.InstancedMesh(rockGeo, rockMat, rockN);
     n = 0; guard = 0;
-    while (n < 260 && guard++ < 5000) {
-      const x = (rng() - .5) * 2350, z = (rng() - .5) * 2350;
+    while (n < rockN && guard++ < 12000) {
+      const x = (rng() - .5) * spread, z = (rng() - .5) * spread;
       const h = terrainHeight(x, z);
-      if (h < .5 || h > 66) continue;
+      if (h < .5 || h > 70) continue;
       const s = .7 + rng() * 2.8;
-      p.set(x, h, z); q.setFromAxisAngle(up, rng() * 6.28); sc.set(s, s * (.5 + rng() * .6), s * (.8 + rng() * .5));
-      m.compose(p, q, sc); rocks.setMatrixAt(n++, m);
+      p.set(x, h, z); qq.setFromAxisAngle(up, rng() * 6.28); sc.set(s, s * (.5 + rng() * .6), s * (.8 + rng() * .5));
+      m.compose(p, qq, sc); rocks.setMatrixAt(n++, m);
     }
     rocks.count = n; rocks.instanceMatrix.needsUpdate = true; rocks.castShadow = false; rocks.receiveShadow = true;
     this.scene.add(rocks);
@@ -469,16 +490,16 @@ export class World {
     // shrubs / grass clumps
     const shGeo = new THREE.IcosahedronGeometry(.6, 0);
     const shMat = new THREE.MeshStandardMaterial({ color: 0x4a6636, roughness: 1, flatShading: true });
-    const shrubs = new THREE.InstancedMesh(shGeo, shMat, 800);
+    const shrubs = new THREE.InstancedMesh(shGeo, shMat, shrubN);
     n = 0; guard = 0;
-    while (n < 800 && guard++ < 10000) {
-      const x = (rng() - .5) * 2250, z = (rng() - .5) * 2250;
+    while (n < shrubN && guard++ < 22000) {
+      const x = (rng() - .5) * spread, z = (rng() - .5) * spread;
       const h = terrainHeight(x, z);
-      if (h < 2 || h > 45) continue;
+      if (h < 2 || h > 56) continue;
       if (this.nearRoad(x, z, 3)) continue;
-      const s = .5 + rng() * 1.2;
-      p.set(x, h + .2, z); q.setFromAxisAngle(up, rng() * 6.28); sc.set(s, s * (.6 + rng() * .8), s);
-      m.compose(p, q, sc); shrubs.setMatrixAt(n++, m);
+      const s = .45 + rng() * 1.1;
+      p.set(x, h + .2, z); qq.setFromAxisAngle(up, rng() * 6.28); sc.set(s, s * (.6 + rng() * .8), s);
+      m.compose(p, qq, sc); shrubs.setMatrixAt(n++, m);
     }
     shrubs.count = n; shrubs.instanceMatrix.needsUpdate = true;
     this.scene.add(shrubs);
@@ -493,8 +514,8 @@ export class World {
       const h = terrainHeight(x, z);
       if (h > -0.8 || h < -8) continue;
       const s = .6 + rng() * 2;
-      p.set(x, h + .6, z); q.setFromAxisAngle(up, rng() * 6.28); sc.set(s, s, s);
-      m.compose(p, q, sc); coral.setMatrixAt(n++, m);
+      p.set(x, h + .6, z); qq.setFromAxisAngle(up, rng() * 6.28); sc.set(s, s, s);
+      m.compose(p, qq, sc); coral.setMatrixAt(n++, m);
     }
     coral.count = n; coral.instanceMatrix.needsUpdate = true;
     this.scene.add(coral);
@@ -521,24 +542,24 @@ export class World {
   setWeather(w) {
     this.weather = w;
     const fog = this.scene.fog;
-    const clear = { fog: .0006, sun: 1, hemi: 1, rain: 0, storm: 0, wind: 0 };
-    const rain = { fog: .0016, sun: .55, hemi: .75, rain: 1, storm: 0, wind: 3 };
-    const foggy = { fog: .0045, sun: .5, hemi: .85, rain: 0, storm: .2, wind: 1 };
-    const storm = { fog: .003, sun: .26, hemi: .55, rain: 2, storm: 1, wind: 8 };
+    const clear = { fog: .00022, sun: 1, hemi: 1, rain: 0, storm: 0, wind: 0 };
+    const rain = { fog: .0012, sun: .55, hemi: .75, rain: 1, storm: 0, wind: 3 };
+    const foggy = { fog: .0035, sun: .5, hemi: .85, rain: 0, storm: .2, wind: 1 };
+    const storm = { fog: .0022, sun: .26, hemi: .55, rain: 2, storm: 1, wind: 8 };
     const p = w === 'rain' ? rain : w === 'fog' ? foggy : w === 'storm' ? storm : clear;
     fog.density = p.fog;
-    this.weatherSun = p.sun; this.weatherHemi = p.hemi;
+    this.weatherSun = p.sun; this.weatherHemi = p.hemi; this.weatherCloud = w === 'clear' ? 1 : 1.25;
     if (this.rain) { this.rain.visible = p.rain > 0; this.rain.material.opacity = p.rain === 2 ? .7 : .42; this.rain.material.size = p.rain === 2 ? .24 : .3; }
     if (this.skyUniforms) this.skyUniforms.uStorm.value = p.storm;
     if (this.waterUniforms) this.waterUniforms.uStorm.value = p.storm;
-    if (this.cloudMat) this.cloudMat.opacity = (this.cloudMat.opacity || .5) * (w === 'clear' ? 1 : 1.25);
     this.stormLevel = p.storm; this.wind = p.wind;
     this.applyWeatherLight();
   }
 
   applyWeatherLight() {
-    if (this.sun) this.sun.intensity *= (this.weatherSun || 1);
-    if (this.hemi) this.hemi.intensity *= (this.weatherHemi || 1);
+    if (this.sun) this.sun.intensity = (this.baseSun ?? this.sun.intensity) * (this.weatherSun || 1);
+    if (this.hemi) this.hemi.intensity = (this.baseHemi ?? this.hemi.intensity) * (this.weatherHemi || 1);
+    if (this.cloudMat) this.cloudMat.opacity = Math.min(1, (this.baseCloudOpacity ?? this.cloudMat.opacity) * (this.weatherCloud || 1));
   }
 
   // ------------------------------------------------------------ HELPERS

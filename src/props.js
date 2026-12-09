@@ -627,7 +627,8 @@ export function buildTankTrap(world, x, z, rot = 0) {
 export function buildHut(world, x, z, rot = 0, scale = 1) {
   const g = new THREE.Group(); g.position.set(x, world.groundAt(x, z), z); g.rotation.y = rot; g.scale.setScalar(scale);
   const b = new PartBuilder();
-  const y = world.groundAt(x, z);
+  // Geometry is local to the group, which is already sitting on the terrain.
+  const y = 0;
   b.cyl(3.2, 3.4, 3.4, 10, 0xa59a7c, [0, y + 1.8, 0]);
   b.cyl(3.6, 3.7, .4, 10, 0x8c826a, [0, y + 3.6, 0]);
   b.cone(4.3, 3.0, 10, 0x8a7444, [0, y + 5.2, 0]);
@@ -735,3 +736,137 @@ export function buildVillage(world, cx, cz) {
   for (const [x, z, r] of huts) buildHut(world, cx + x, cz + z, r, .85 + Math.random() * .3);
   buildSandbagWall(world, cx - 4, cz + 30, cx + 12, cz + 30, 1, false);
 }
+
+// A denser settlement than buildVillage: a paved square, a church tower,
+// market stalls and two rows of houses. Used for the CITY objective so the
+// neutral town reads as a real place bots can garrison and patrol.
+export function buildTown(world, cx, cz) {
+  const y = world.groundAt(cx, cz);
+  const g = new THREE.Group(); g.position.set(cx, 0, cz);
+  // plaza slab
+  const plaza = new THREE.Mesh(new THREE.CylinderGeometry(13, 13.4, .18, 20),
+    new THREE.MeshStandardMaterial({ color: 0x8f876f, roughness: .95 }));
+  plaza.position.set(cx, y + .05, cz); plaza.receiveShadow = true; world.scene.add(plaza);
+  // church tower / town hall on the north side
+  const b = new PartBuilder();
+  const ty = world.groundAt(cx, cz - 20);
+  b.box(7.5, 9, 8, 0x9d9580, [0, ty + 4.5, -20]);
+  b.box(8.1, .5, 8.6, 0x817a67, [0, ty + 9.1, -20]);
+  b.box(3.0, 7.5, 3.0, 0x9d9580, [0, ty + 12.6, -22]);
+  b.box(3.4, .35, 3.4, 0x817a67, [0, ty + 16.5, -22]);
+  addGableRoof(b, 8.1, 8.6, 2.6, ty + 9.35, 0x6d4c34, {
+    thickness: .22, overhang: .5, gableColor: 0x9d9580, fasciaColor: 0x7b6a54
+  });
+  b.cone(3.6, 1.9, 4, 0x6d4c34, [0, ty + 17.3, -22], [0, Math.PI / 4, 0]);
+  b.box(1.5, 2.6, .18, 0x4a3828, [0, ty + 1.4, -15.9]);
+  for (const sx of [-2.4, 2.4]) b.box(.9, 1.4, .16, 0x20282c, [sx, ty + 5.4, -15.9]);
+  b.box(.16, 1.1, .16, 0x54564c, [0, ty + 18.5, -22]);
+  b.box(1.4, .2, .2, 0x54564c, [.6, ty + 18.9, -22]);
+  const hall = b.mesh(vertexMat());
+  hall.position.set(cx, 0, cz); world.scene.add(hall);
+  world.addCollider(cx, cz - 20, 4.2, 4.4, 0);
+  world.addCollider(cx, cz - 22, 1.8, 1.8, 0);
+  // market stalls along the square
+  for (const [x, z, rot, col] of [[-9, -2, .2, 0xb1493b], [9, 1, -.3, 0x3f6e8a], [-3, 9, .1, 0xb08b3a], [7, -8, -.15, 0x4a7a54]]) {
+    const sy = world.groundAt(cx + x, cz + z);
+    const sb = new PartBuilder();
+    for (const sx of [-1.4, 1.4]) for (const sz of [-1.1, 1.1]) sb.cyl(.07, .08, 2.3, 5, 0x6a5335, [sx, sy + 1.15, sz]);
+    sb.box(3.4, .12, 2.6, 0x7a5d3c, [0, sy + 1.0, 0]);
+    sb.box(3.8, .14, 3.0, col, [0, sy + 2.5, 0], [0, 0, .06]);
+    sb.box(.7, .55, .7, 0x8c7d55, [-.9, sy + 1.35, .2]);
+    sb.box(.5, .38, .55, 0x76694a, [.8, sy + 1.28, -.1]);
+    const sm = sb.mesh(vertexMat()); sm.position.set(cx + x, 0, cz + z); sm.rotation.y = rot; world.scene.add(sm);
+    world.addCollider(cx + x, cz + z, 1.5, 1.2, rot);
+  }
+  // houses ringing the square, leaving the flag circle and roads clear
+  const ring = [
+    [-30, -6, .12, 1.05], [-34, 20, -.2, .9], [-20, 34, .25, 1.1],
+    [0, 38, .1, .95], [24, 32, -.3, 1.0], [35, 12, .2, 1.15],
+    [31, -18, -.1, .9], [12, -34, .3, 1.05], [-16, -35, -.15, .95]
+  ];
+  for (const [x, z, r, sc] of ring) buildHut(world, cx + x, cz + z, r, sc);
+  // low perimeter wall fragments and crates
+  buildSandbagWall(world, cx - 18, cz + 44, cx + 4, cz + 44, 1.4, false);
+  buildSandbagWall(world, cx - 44, cz - 8, cx - 44, cz + 10, 1.4, false);
+  buildCrateStack(world, cx + 12, cz + 8, .3);
+  buildCrateStack(world, cx - 12, cz - 6, -.4);
+  return g;
+}
+
+// Industrial yard: warehouses, silos, cranes and a container park.
+export function buildIndustrialYard(world, cx, cz) {
+  buildWarehouse(world, cx - 34, cz - 18, .05, 1.15);
+  buildWarehouse(world, cx + 18, cz - 24, -.08, 1.0);
+  buildWarehouse(world, cx + 44, cz + 20, .12, .9);
+  buildFuelTank(world, cx - 46, cz + 26, 1.1);
+  buildFuelTank(world, cx - 30, cz + 34, .85);
+  buildFuelTank(world, cx - 14, cz + 38, .7);
+  buildCrane(world, cx + 28, cz + 40, .35);
+  buildCrane(world, cx + 4, cz + 44, -.25);
+  buildWatchtower(world, cx - 58, cz - 2, .35);
+  buildWatchtower(world, cx + 58, cz - 2, -.35);
+  buildBarracks(world, cx - 10, cz + 14, Math.PI);
+  buildCrateStack(world, cx + 32, cz + 4, .2);
+  buildCrateStack(world, cx + 38, cz + 1, -.3);
+  buildSandbagWall(world, cx - 60, cz + 52, cx - 30, cz + 52, 1.8, false);
+  buildSandbagWall(world, cx + 12, cz + 55, cx + 44, cz + 55, 1.8, false);
+  // container park
+  for (let i = 0; i < 6; i++) {
+    const b = new PartBuilder();
+    const x = cx + 10 + (i % 3) * 9, z = cz - 2 + Math.floor(i / 3) * 7;
+    const y = world.groundAt(x, z);
+    const col = i % 2 ? 0x7a4035 : 0x36566b;
+    b.box(8.2, 2.7, 4.2, col, [0, 1.35, 0]);
+    b.box(8.3, .18, 4.3, 0x22282a, [0, 2.75, 0]);
+    for (let k = 0; k < 5; k++) b.box(.22, 2.5, 4.24, 0x1f2628, [-3.2 + k * 1.6, 1.35, 0]);
+    const m = b.mesh(vertexMat()); m.position.set(x, y, z); world.scene.add(m);
+    world.addCollider(x, z, 4.2, 2.2, 0);
+  }
+}
+
+// Hilltop fort: stone walls, gun emplacements and a command post.
+export function buildFortress(world, cx, cz) {
+  buildObservationPost(world, cx, cz - 12, 0);
+  buildBarracks(world, cx - 28, cz + 26, 0);
+  buildBarracks(world, cx + 30, cz + 24, Math.PI);
+  buildWatchtower(world, cx - 52, cz - 28, .35);
+  buildWatchtower(world, cx + 52, cz - 28, -.35);
+  buildWatchtower(world, cx - 52, cz + 42, .65);
+  buildWatchtower(world, cx + 52, cz + 42, -.65);
+  buildRadar(world, cx + 26, cz - 34, 0, .85);
+  buildFuelTank(world, cx - 30, cz - 30, .7);
+  buildHelipad(world, cx + 50, cz - 4);
+  buildSandbagRing(world, cx, cz, 34, 18, 2.8);
+  buildSandbagWall(world, cx - 62, cz + 8, cx - 62, cz + 46, 2, false);
+  buildSandbagWall(world, cx + 62, cz + 8, cx + 62, cz + 46, 2, false);
+  buildTankTrap(world, cx - 16, cz + 50, .4);
+  buildTankTrap(world, cx + 18, cz + 52, -.3);
+  buildCrateStack(world, cx - 6, cz + 12, .2);
+}
+
+// Deep-water dock complex with long piers and a warehouse apron.
+export function buildDockyard(world, cx, cz, facing = 0) {
+  const y0 = world.groundAt(cx, cz);
+  buildWarehouse(world, cx - 26, cz + 24, 0, 1.05);
+  buildWarehouse(world, cx + 24, cz + 26, 0, .9);
+  buildCrane(world, cx - 8, cz + 58, facing);
+  buildCrane(world, cx + 22, cz + 60, facing + .2);
+  buildPier(world, cx, cz + 128, 190, 24, facing, y0 + .5);
+  buildPier(world, cx + 40, cz + 120, 120, 14, facing + .25, y0 + .5);
+  buildFuelTank(world, cx - 48, cz + 46, .75);
+  buildBarracks(world, cx + 44, cz + 6, Math.PI);
+  buildWatchtower(world, cx - 58, cz + 64, .2);
+  buildWatchtower(world, cx + 58, cz + 64, -.2);
+  buildCrateStack(world, cx + 2, cz + 34, .3);
+  buildCrateStack(world, cx - 20, cz + 36, -.25);
+  buildSandbagWall(world, cx - 62, cz - 4, cx - 34, cz - 4, 1.8, false);
+  const b = new PartBuilder();
+  for (let i = 0; i < 5; i++) {
+    const x = cx - 36 + i * 12, z = cz + 4, y = world.groundAt(x, z), col = i % 2 ? 0x36566b : 0x7a4035;
+    b.box(8.2, 2.7, 4.2, col, [x, y + 1.35, z]);
+    b.box(8.3, .18, 4.3, 0x22282a, [x, y + 2.75, z]);
+    world.addCollider(x, z, 4.2, 2.2, 0);
+  }
+  const m = b.mesh(vertexMat()); world.scene.add(m);
+}
+

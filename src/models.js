@@ -122,12 +122,10 @@ export function buildTank(team) {
   turret.add(barrelPivot);
   group.add(turret);
 
-  // muzzle light
-  const muzzle = new THREE.PointLight(0xffb060, 0, 30, 2); muzzle.position.set(0, 2.3, -5.2); group.add(muzzle);
   group.userData.dims = { w: 3.9, h: 2.9, l: 7.2 };
   return {
-    group, turret, barrel: barrelPivot, tracks, muzzle, name: 'M1A3 ABRAMS', type: 'tank', role: 'MBT',
-    hp: 900, speed: 13, reverse: 6, accel: 5, seats: 2, markerY: 3.4,
+    group, turret, barrel: barrelPivot, tracks, muzzle: null, name: 'M1A3 ABRAMS', type: 'tank', role: 'MBT',
+    hp: 900, speed: 9.5, reverse: 4.2, accel: 3.0, seats: 2, markerY: 3.4,
     camOffset: [0, 3.4, 10], cockpit: [0, 2.62, .5], exit: [0, 1.2, 3.8],
     weapon: { name: '120MM SMOOTHBORE', dmg: 260, splash: 8, cooldown: 3.2, ammo: 20, cal: 'cannon' }
   };
@@ -178,7 +176,7 @@ export function buildAPC(team) {
 
   group.userData.dims = { w: 2.9, h: 2.6, l: 6.7 };
   return {
-    group, turret, name: 'M1126 STRYKER', type: 'apc', role: 'APC', hp: 460, speed: 19, reverse: 9, accel: 8, seats: 8,
+    group, turret, name: 'M1126 STRYKER', type: 'apc', role: 'APC', hp: 460, speed: 11.5, reverse: 5.5, accel: 4.2, seats: 8,
     amphibious: true, waterSpeed: 1.7,
     markerY: 3.2, camOffset: [0, 3.0, 9], cockpit: [0, 2.35, -1.6], exit: [0, 1.2, 3.8],
     wheels: [], weapon: { name: 'M2 .50 CAL', dmg: 26, splash: 0, cooldown: .11, ammo: 400, cal: 'mg' }
@@ -219,7 +217,7 @@ export function buildTruck(team) {
   const mesh = b.mesh(vertexMat()); group.add(mesh);
   group.userData.dims = { w: 2.6, h: 3.0, l: 6.3 };
   return {
-    group, turret: null, name: 'M1083 MTV', type: 'truck', role: 'TRANSPORT', hp: 260, speed: 23, reverse: 10, accel: 9, seats: 8,
+    group, turret: null, name: 'M1083 MTV', type: 'truck', role: 'TRANSPORT', hp: 260, speed: 14, reverse: 6, accel: 5, seats: 8,
     markerY: 3.4, camOffset: [0, 3.4, 10], cockpit: [0, 2.0, -1.8], exit: [1.8, 1.2, 0],
     weapon: { name: 'M240B LMG', dmg: 18, splash: 0, cooldown: .1, ammo: 300, cal: 'mg' }
   };
@@ -251,7 +249,7 @@ export function buildBuggy(team) {
   for (const s of [-1, 1]) for (const z of [-1.25, 1.25]) wheel(b, s * 1.02, .62, z, .5, .36);
   group.add(b.mesh(vertexMat()));
   group.userData.dims = { w: 2.4, h: 2.1, l: 4.4 };
-  return { group, turret, name: 'M-GATOR RECON', type: 'buggy', role: 'RECON', hp: 170, speed: 26, reverse: 12, accel: 12, seats: 3, markerY: 2.5, camOffset: [0, 2.6, 7], cockpit: [0, 1.7, -.4], exit: [1.4, .8, 0], weapon: { name: 'M2 .50 CAL', dmg: 24, splash: 0, cooldown: .12, ammo: 250, cal: 'mg' } };
+  return { group, turret, name: 'M-GATOR RECON', type: 'buggy', role: 'RECON', hp: 170, speed: 16, reverse: 7, accel: 7, seats: 3, markerY: 2.5, camOffset: [0, 2.6, 7], cockpit: [0, 1.7, -.4], exit: [1.4, .8, 0], weapon: { name: 'M2 .50 CAL', dmg: 24, splash: 0, cooldown: .12, ammo: 250, cal: 'mg' } };
 }
 
 // ============================================================ JET
@@ -539,7 +537,7 @@ export function buildBoat(team, variant = 'patrol') {
   return {
     group, ramp, landing, variant: landing ? 'landing' : 'patrol',
     name: landing ? 'LCU-9 LANDING CRAFT' : 'CB-90 PATROL BOAT', type: 'boat', role: landing ? 'LANDING' : 'NAVAL', hp: landing ? 650 : 300,
-    speed: landing ? 16 : 28, accel: landing ? 3.5 : 4, seats: landing ? 14 : 4,
+    speed: landing ? 7 : 16, accel: landing ? 2.2 : 3.0, seats: landing ? 14 : 4,
     cargoMax: landing ? 3 : 0, markerY: landing ? 4.6 : 3.0,
     camOffset: landing ? [0, 8, 22] : [0, 4.5, 13], cockpit: landing ? [0, 4.2, 6.4] : [0, 2.2, .5], exit: landing ? [0, 2.2, 4.2] : [0, 1.3, 1.5],
     weapon: { name: landing ? '12.7MM DECK MG' : '12.7MM NAVAL MG', dmg: 24, splash: 0, cooldown: .11, ammo: 400, cal: 'mg' }

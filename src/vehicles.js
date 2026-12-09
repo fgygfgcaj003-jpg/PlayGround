@@ -42,7 +42,7 @@ export class Vehicle {
     this.lastDamage = 0; this.smokeT = 0; this.fireT = 0; this.aiScan = 0;
     this.aiTarget = null; this.aiEnemy = null;
     this.gearDown = true; this.rotorAngle = 0; this.rotorSpeed = 0;
-    this.flares = (type === 'jet' || type === 'heli') ? 4 : 0;
+    this.flares = (type === 'jet' || type === 'heli') ? 7 : 0;
     this.flareCd = 0;
     this.wheelSpin = 0; this.trackOffset = 0;
     this.transport = spec.transport || null;
@@ -72,7 +72,7 @@ export class Vehicle {
     this.bombCd = rand(3, 7); this.bombsLeft = def.bombs ? def.bombs.count : 0;
     this.cargo = []; this.cargoMax = def.cargoMax || 0; this.inTransport = null;
     this.boarding = false; this.ejectPending = false; this.beached = false;
-    this.transportPhase = 'load'; this.transportT = 0;
+    this.transportPhase = 'load'; this.transportT = 0; this.reverseT = 0;
 
     const baseY = this.groundY(spec.x || 0, spec.z || 0);
     if (type === 'jet') this.y = baseY + 1.45;
@@ -199,6 +199,12 @@ export class Vehicle {
     const nz = this.pos.z + fwd.z * this.speed * dt;
     const gh = this.groundY(nx, nz);
     const cur = this.groundY(this.pos.x, this.pos.z);
+    // Slope resistance: climbing costs speed, descending adds a little. Heavy
+    // armour is less affected than wheeled vehicles.
+    const stepDist = Math.max(.8, Math.hypot(nx - this.pos.x, nz - this.pos.z));
+    const grade = clamp((gh - cur) / stepDist, -1.1, 1.1);
+    this.speed -= grade * (isTank ? 5.2 : 8.8) * dt;
+    this.speed = clamp(this.speed, -this.def.reverse, max);
     const enterWater = gh < SEA_LEVEL + .35 && cur > SEA_LEVEL + .2;
     // Amphibious APCs/BTRs keep going into the sea; other vehicles stop at
     // the shoreline. Cliffs still block everything that cannot climb them.
@@ -246,14 +252,17 @@ export class Vehicle {
     }
     this.y = lerp(this.y, gy + (this.type === 'truck' ? .1 : .05), Math.min(1, dt * 12));
     this.pos.y = this.y;
-    // suspension tilt
+    // suspension tilt: smooth toward the terrain normal so the hull hugs the
+    // slope without snapping between polygons.
     const n = terrainNormal(this.pos.x, this.pos.z);
     const fwd2 = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
     const right = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
-    const pitch = -Math.asin(clamp(n.dot(fwd2), -1, 1));
-    const roll = Math.asin(clamp(n.dot(right), -1, 1));
+    const pitchTarget = clamp(-Math.asin(clamp(n.dot(fwd2), -1, 1)), -.55, .55);
+    const rollTarget = clamp(Math.asin(clamp(n.dot(right), -1, 1)), -.5, .5);
+    this.groundPitch = lerp(this.groundPitch ?? pitchTarget, pitchTarget, Math.min(1, dt * 9));
+    this.groundRoll = lerp(this.groundRoll ?? rollTarget, rollTarget, Math.min(1, dt * 9));
     this.group.position.copy(this.pos);
-    this.group.rotation.set(pitch, this.yaw, roll, 'YXZ');
+    this.group.rotation.set(this.groundPitch, this.yaw, this.groundRoll, 'YXZ');
     if (this.def.tracks) {
       this.trackOffset += this.speed * dt * .55;
       for (const tr of this.def.tracks) {
@@ -286,6 +295,14 @@ export class Vehicle {
         this.roll = lerp(this.roll, -.6, dt * 2.0);
         this.speed = Math.max(16, this.speed * (1 - dt * .68));
         throttle = 0;
+      } else if (m.type === 'break') {
+        // Hard defensive break: bank and dive away from the attacker, then
+        // level out. Used by both teams when a missile or bandit closes in.
+        const dir = m.dir || 1;
+        this.pitch = lerp(this.pitch, -.3 + Math.sin(m.t * 5) * .08, dt * 2.6);
+        this.roll = lerp(this.roll, dir * 1.25, dt * 3.4);
+        this.speed = Math.min(maxSpeed, this.speed + 18 * dt);
+        throttle = 1;
       } else {
         this.pitch = lerp(this.pitch, -.16, dt * 2.7);
         this.roll = lerp(this.roll, 0, dt * 2.5);
@@ -293,8 +310,32 @@ export class Vehicle {
         throttle = 1;
       }
       if (m.t <= 0) {
-        if (m.type === 'cobra') { this.maneuver = { type: 'recover', t: 1.0 }; this.speed = Math.max(this.speed, 30); }
-        else { this.maneuver = null; this.maneuverCd = rand(9, 15); }
+        if (m.type === 'recover') { this.maneuver = null; this.maneuverCd = rand(9, 15); }
+        else { this.maneuver = { type: 'recover', t: .9 }; this.speed = Math.max(this.speed, 30); }
+      }
+    }
+
+    // Defensive reaction: a missile in the air or a bandit closing on our six
+    // forces an out-of-cycle break.
+    if (this.ai && !this.maneuver) {
+      let threat = false;
+      if (this.game.aa) {
+        for (const mm of this.game.aa.missiles) {
+          if (mm.team === this.team) continue;
+          if (mm.pos.distanceToSquared(this.pos) < 520 * 520) { threat = true; break; }
+        }
+      }
+      if (!threat && aiAir) {
+        const ed = this.pos.distanceTo(aiAir.pos);
+        if (ed < 300) {
+          const ef = _v.set(-Math.sin(aiAir.yaw), 0, -Math.cos(aiAir.yaw));
+          const toUs = _v2.set(this.pos.x - aiAir.pos.x, 0, this.pos.z - aiAir.pos.z).normalize();
+          if (ef.dot(toUs) > .5) threat = true;
+        }
+      }
+      if (threat && Math.random() < dt * 4.5) {
+        this.maneuver = { type: 'break', t: rand(1.1, 1.8), dir: Math.random() < .5 ? -1 : 1 };
+        this.maneuverCd = rand(7, 12);
       }
     }
 
@@ -349,6 +390,15 @@ export class Vehicle {
         if (!ctrl && !this.ai) this.roll *= (1 - dt * .5);
         this.pitch += pitchIn * dt * 1.15 * authority;
         this.pitch = clamp(this.pitch, -1.25, 1.25);
+      }
+      // Last-ditch terrain guard: force the nose up if the jet is skimming a
+      // ridge, regardless of what the attack AI asked for.
+      if (this.ai && !maneuverActive && !this.controlled) {
+        const heat = Math.max(this.groundY(this.pos.x, this.pos.z),
+          this.groundY(this.pos.x - Math.sin(this.yaw) * 90, this.pos.z - Math.cos(this.yaw) * 90));
+        const agl = this.pos.y - heat;
+        if (agl < 70) this.pitch = Math.max(this.pitch, .16 + (70 - agl) * .006);
+        if (agl < 35) this.pitch = Math.max(this.pitch, .45);
       }
       // banking turns
       const bankTurn = -Math.sin(this.roll) * 1.15 * authority;
@@ -525,24 +575,87 @@ export class Vehicle {
     let throttle = 0, steer = 0;
     if (ctrl) { throttle = (ctrl.forward || 0) - (ctrl.back || 0); steer = ctrl.strafe || 0; }
     else if (this.ai) { const r = this.aiBoat(dt); throttle = r.throttle; steer = r.steer; }
+    // If the hull has been shoved up onto dry land, steer for the nearest
+    // deeper water instead of grinding against the same shoal forever.
+    this.refloating = false;
+    if (!ctrl && this.transportPhase !== 'load') {
+      const hereH = terrainHeight(this.pos.x, this.pos.z);
+      if (hereH > .9) {
+        let bh = hereH, bx = 0, bz = 0;
+        for (let i = 0; i < 16; i++) {
+          const a = i / 16 * Math.PI * 2;
+          const h = terrainHeight(this.pos.x + Math.cos(a) * 36, this.pos.z + Math.sin(a) * 36);
+          if (h < bh) { bh = h; bx = Math.cos(a); bz = Math.sin(a); }
+        }
+        if (bx || bz) {
+          const want = Math.atan2(-bx, -bz);
+          let diff = ((want - this.yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+          steer = clamp(diff * 1.5, -1, 1);
+          throttle = .8;
+          this.refloating = true;
+        }
+      }
+    }
     if (throttle > 0) this.speed += this.def.accel * throttle * dt;
     else if (throttle < 0) this.speed -= this.def.accel * .8 * dt;
     else this.speed *= (1 - dt * .5);
     this.speed = clamp(this.speed, -8, this.def.speed);
     this.yaw += steer * dt * .55 * clamp(Math.abs(this.speed) / 8, .2, 1);
+    this.reverseT = Math.max(0, (this.reverseT || 0) - dt);
     const fwd = this.forward;
-    const nx = this.pos.x + fwd.x * this.speed * dt, nz = this.pos.z + fwd.z * this.speed * dt;
-    const ahead = terrainHeight(nx, nz);
     const shallowOk = this.isLanding ? 1.8 : -.6;
-    if (ahead < shallowOk) { this.pos.x = nx; this.pos.z = nz; }
-    else { this.speed *= -.2; }
+    if (this.reverseT > 0) {
+      // Backing off a shoal: briefly override forward throttle so the hull
+      // actually clears the sand instead of juddering against it forever.
+      this.speed = -3.2;
+      const bx = this.pos.x - fwd.x * 3.2 * dt, bz = this.pos.z - fwd.z * 3.2 * dt;
+      if (terrainHeight(bx, bz) < shallowOk + .6) { this.pos.x = bx; this.pos.z = bz; }
+    } else {
+      const nx = this.pos.x + fwd.x * this.speed * dt, nz = this.pos.z + fwd.z * this.speed * dt;
+      const ahead = terrainHeight(nx, nz);
+      if (ahead < shallowOk ||
+        (this.refloating && this.speed > 0 && ahead < terrainHeight(this.pos.x, this.pos.z) + .12)) {
+        this.pos.x = nx; this.pos.z = nz;
+      } else if (this.speed > .4) {
+        // Aground under power: reverse for a moment before trying again.
+        this.speed = 0;
+        this.reverseT = 1.1;
+      } else {
+        this.speed = Math.max(this.speed, -3.2);
+        const bx = this.pos.x + fwd.x * this.speed * dt, bz = this.pos.z + fwd.z * this.speed * dt;
+        if (this.speed < 0 && terrainHeight(bx, bz) < shallowOk + .5) { this.pos.x = bx; this.pos.z = bz; }
+      }
+    }
     // A landing craft can run its bow up the beach and unload.
     this.beached = this.isLanding && this.transportPhase !== 'return' &&
       terrainHeight(this.pos.x, this.pos.z) > -1.4 && Math.abs(this.speed) < 9;
     if (this.beached) {
       this.speed *= (1 - dt * 3.4);
-      const canUnload = !this.isLanding || this.transportPhase === 'assault';
+      // Slide the hull toward deeper water if it is truly stuck on the sand
+      // (e.g. beached side-on by a wave). Without this a landing craft can
+      // sit on the beach forever with troops aboard.
+      if (this.isLanding && Math.abs(this.speed) < 1.2) {
+        let bx = 0, bz = 0, bh = terrainHeight(this.pos.x, this.pos.z);
+        for (let i = 0; i < 8; i++) {
+          const a = i / 8 * Math.PI * 2;
+          const h = terrainHeight(this.pos.x + Math.cos(a) * 16, this.pos.z + Math.sin(a) * 16);
+          if (h < bh) { bh = h; bx = Math.cos(a); bz = Math.sin(a); }
+        }
+        if (bx || bz) {
+          this.pos.x += bx * dt * 5;
+          this.pos.z += bz * dt * 5;
+          this.yaw = Math.atan2(-bx, -bz);
+        }
+      }
+      const away = this.basePos ? Math.hypot(this.pos.x - this.basePos.x, this.pos.z - this.basePos.z) : 999;
+      const canUnload = !this.isLanding || (this.transportPhase === 'assault' && away > 70);
       if (canUnload && (this.cargo.length || this.passengers.length)) this.unloadAtShore();
+    }
+    // Animate the bow ramp: down for beaching / loading, raised while the
+    // craft is underway so it reads unmistakably as a landing craft.
+    if (this.def.ramp) {
+      const rampTarget = (this.beached || this.transportPhase === 'load' || this.transportPhase === 'return') ? 0 : .72;
+      this.def.ramp.rotation.x = lerp(this.def.ramp.rotation.x || 0, rampTarget, Math.min(1, dt * 2.2));
     }
     const t = this.game.time;
     this.pos.y = Math.sin(t * 1.4 + this.pos.x * .01) * .35 + Math.sin(t * .8 + this.pos.z * .02) * .2;
@@ -599,11 +712,12 @@ export class Vehicle {
 
     if (heli) {
       // Air-to-air: climb to the bandit's altitude and pitch the nose up so
-      // the door gun can shoot at aircraft above the rotor disc.
+      // the door gun can shoot at aircraft above the rotor disc. Keep the
+      // engagement shallow so helicopters stay in the fight near the ground.
       let targetAlt = 30 + Math.sin(this.game.time * .5 + this.warp) * 6;
       let attackPitch = 0;
       if (air) {
-        targetAlt = Math.max(air.pos.y + 8, this.groundY(this.pos.x, this.pos.z) + 22);
+        targetAlt = clamp(air.pos.y + 6, 26, 56);
         const dy = air.pos.y - this.pos.y;
         attackPitch = clamp(Math.atan2(dy, Math.max(8, dist)) * .8, -.5, .7);
       } else if (groundTarget) {
@@ -646,14 +760,17 @@ export class Vehicle {
       yaw = clamp(diff * .35, -.45, .45);
     } else if (groundTarget) {
       const ed = this.pos.distanceTo(groundTarget.pos);
+      const agl = this.pos.y - gy;
       if (ed < 420 && groundTarget.pos.y > this.pos.y - 40 && !this.onGround) {
         const aimYaw = Math.atan2(-(groundTarget.pos.x - this.pos.x), -(groundTarget.pos.z - this.pos.z));
         diff = ((aimYaw - this.yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
         roll = clamp(diff * -1.2, -1, 1);
-        pitch = clamp((groundTarget.pos.y - this.pos.y) * .008 - .06, -.32, .28);
+        // Shallow attack dive: never nose straight at the deck.
+        const dive = clamp((groundTarget.pos.y - this.pos.y) * .006 - .04, -.16, .24);
+        pitch = agl < 85 ? Math.max(dive, .12) : dive;
       } else {
-        const targetAlt = Math.max(gy + 75, 95);
-        pitch = clamp((targetAlt - this.pos.y) * .02, -.2, .4);
+        const targetAlt = Math.max(gy + 85, 105);
+        pitch = clamp((targetAlt - this.pos.y) * .02, -.18, .4);
         roll = clamp(diff * -.8, -1, 1);
       }
     } else {
@@ -662,10 +779,15 @@ export class Vehicle {
       roll = clamp(diff * -.9, -1, 1);
       if (dist < 140) { roll = clamp(diff, -.8, .8); pitch = clamp((targetAlt - this.pos.y) * .015, -.2, .3); }
     }
-    // Hard floor: never let a fighter fly itself into the deck.
-    const minAlt = gy + 38;
-    if (this.pos.y < minAlt) pitch = Math.max(pitch, .38);
-    else if (this.pos.y < minAlt + 20) pitch = Math.max(pitch, .14);
+    // Hard floor: never let a fighter fly itself into the deck. Look ahead so
+    // rising ridges are cleared before they fill the windscreen.
+    const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw);
+    const gyAhead = Math.max(gy,
+      this.groundY(this.pos.x + fx * 110, this.pos.z + fz * 110),
+      this.groundY(this.pos.x + fx * 220, this.pos.z + fz * 220));
+    const minAlt = gyAhead + 55;
+    if (this.pos.y < minAlt) pitch = Math.max(pitch, .5);
+    else if (this.pos.y < minAlt + 30) pitch = Math.max(pitch, .18);
     return { pitch, roll, throttle: 1, yaw };
   }
 
@@ -676,10 +798,17 @@ export class Vehicle {
     const d = Math.hypot(dx, dz);
     const want = Math.atan2(-dx, -dz);
     let diff = ((want - this.yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+    // Loading at the home beach: hold station with the ramp down instead of
+    // trying to back off the sand every time the hull touches bottom.
+    if (this.isLanding && this.transportPhase === 'load') {
+      if (d > 26) return { throttle: .45, steer: clamp(diff * 1.2, -1, 1) };
+      return { throttle: 0, steer: 0 };
+    }
     // Landing craft deliberately run aground to put troops and vehicles on
-    // the beach; patrol boats steer around shoals.
-    if (this.isLanding && this.beached && Math.abs(diff) > 1.5) {
-      return { throttle: -.7, steer: clamp(-diff * 1.2, -1, 1) };
+    // the beach; patrol boats steer around shoals. Once ashore (and not
+    // loading) back off the sand with reverse thrust.
+    if (this.isLanding && this.beached) {
+      return { throttle: -.65, steer: clamp(-diff * 1.1, -1, 1) };
     }
     if (this.isLanding && d < 80) {
       return { throttle: d > 12 ? .8 : .25, steer: clamp(diff * 1.4, -1, 1) };
@@ -729,7 +858,6 @@ export class Vehicle {
     this.game.fx.muzzle(origin, dir, w.cal === 'cannon' ? 2.2 : .9);
     if (w.cal === 'cannon') {
       this.game.shakeAt(this.pos, .4);
-      if (this.def.muzzle) { }
       // recoil
       if (this.def.barrel) { this.barrelPitch -= .06; }
       this.game.audio.boom(this.pos, .35);
@@ -790,6 +918,9 @@ export class Vehicle {
 
   crash() {
     if (this.destroyed) return;
+    // Tear the airframe apart on impact before the wreck is charred.
+    this.detachPart();
+    if (Math.random() < .7) this.detachPart();
     this.destroy(null, true);
     if (this.controlled) this.game.playerVehicleCrash(this);
   }
@@ -818,7 +949,7 @@ export class Vehicle {
 
     this.group.rotation.z += rand(-.25, .25);
     if (this.marker) this.marker.visible = false;
-    this.game.explode(this.pos.clone(), crashed ? 13 : 8.5, crashed ? 150 : 105, 'none', this, true);
+    this.game.explode(this.pos.clone(), crashed ? (air ? 18 : 15) : 10.5, crashed ? 165 : 115, 'none', this, true);
     this.game.onVehicleDestroyed(this);
     if (air && !crashed) {
       // Keep the wreck flying. The crew gets a chance to bail out.

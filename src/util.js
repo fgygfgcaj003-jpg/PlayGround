@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
-export const WORLD = 3400;
+export const WORLD = 5400;
 export const SEA_LEVEL = 0;
 export const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 export const lerp = (a, b, t) => a + (b - a) * t;
@@ -52,6 +52,20 @@ export const ISLANDS = [
   { x: 290, z: 930, rx: 85, rz: 75, peak: 8, seed: 43 },
   { x: 790, z: 210, rx: 120, rz: 95, peak: 15, seed: 51 },
   { x: -440, z: -760, rx: 85, rz: 70, peak: 9, seed: 61 },
+  // --- expansion landmasses: industrial west, southern fortress, eastern docks
+  { x: -1500, z: 700, rx: 380, rz: 320, peak: 44, seed: 71 },
+  { x: 300, z: 1550, rx: 400, rz: 330, peak: 62, seed: 81 },
+  { x: 1350, z: -1050, rx: 420, rz: 340, peak: 46, seed: 91 },
+  // low connecting shoals so the far islands read as one archipelago
+  { x: -1180, z: 380, rx: 240, rz: 180, peak: 12, seed: 72 },
+  { x: 880, z: -700, rx: 230, rz: 180, peak: 11, seed: 92 },
+  // --- second expansion ring: resort coast, western quarry, southern station
+  { x: 1750, z: 900, rx: 400, rz: 330, peak: 46, seed: 101 },
+  { x: -1720, z: -1000, rx: 420, rz: 340, peak: 54, seed: 102 },
+  { x: 760, z: -1780, rx: 380, rz: 320, peak: 44, seed: 103 },
+  { x: 1520, z: 1080, rx: 180, rz: 140, peak: 12, seed: 104 },
+  { x: -1500, z: -780, rx: 220, rz: 170, peak: 13, seed: 105 },
+  { x: 900, z: -1500, rx: 200, rz: 160, peak: 11, seed: 106 },
 ];
 
 export const CAPTURE_POINTS = [
@@ -61,6 +75,13 @@ export const CAPTURE_POINTS = [
   { id: 'D', key: 'outpost', name: 'OUTPOST', x: 450, z: 70, r: 56, start: 'red', alt: 26, type: 'fort' },
   { id: 'E', key: 'reef', name: 'REEF', x: 430, z: 820, r: 58, start: 'neutral', alt: 6, type: 'reef' },
   { id: 'F', key: 'carrier', name: 'CARRIER', x: -1120, z: -220, r: 70, start: 'blue', alt: 13, type: 'carrier' },
+  { id: 'G', key: 'city', name: 'CITY', x: -250, z: 320, r: 76, start: 'neutral', alt: 8, type: 'city' },
+  { id: 'H', key: 'industry', name: 'INDUSTRY', x: -1500, z: 700, r: 66, start: 'red', alt: 18, type: 'industry' },
+  { id: 'I', key: 'ridge', name: 'RIDGE', x: 300, z: 1550, r: 62, start: 'neutral', alt: 36, type: 'fort' },
+  { id: 'J', key: 'docks', name: 'DOCKS', x: 1350, z: -1050, r: 66, start: 'blue', alt: 14, type: 'port' },
+  { id: 'K', key: 'resort', name: 'RESORT', x: 1750, z: 900, r: 70, start: 'neutral', alt: 12, type: 'city' },
+  { id: 'L', key: 'quarry', name: 'QUARRY', x: -1720, z: -1000, r: 68, start: 'red', alt: 20, type: 'industry' },
+  { id: 'M', key: 'station', name: 'STATION', x: 760, z: -1780, r: 68, start: 'neutral', alt: 24, type: 'city' },
 ];
 
 export function baseById(id) { return CAPTURE_POINTS.find(b => b.id === id || b.key === id); }
@@ -72,6 +93,16 @@ const FLATS = [
   { x: 450, z: 70, rx: 105, rz: 92, y: 26, feather: .3 },
   { x: -880, z: 150, rx: 115, rz: 88, y: 11, feather: .3 },
   { x: 430, z: 820, rx: 74, rz: 60, y: 5, feather: .35 },
+  // expansion settlements: level town squares so buildings and spawns sit
+  // flush with the ground instead of hanging off a hillside.
+  { x: -250, z: 320, rx: 108, rz: 92, y: 8, feather: .3 },
+  { x: -1500, z: 700, rx: 112, rz: 96, y: 18, feather: .3 },
+  { x: 300, z: 1550, rx: 104, rz: 92, y: 36, feather: .32 },
+  { x: 1350, z: -1050, rx: 112, rz: 96, y: 14, feather: .3 },
+  // second ring settlements
+  { x: 1750, z: 900, rx: 116, rz: 96, y: 12, feather: .3 },
+  { x: -1720, z: -1000, rx: 114, rz: 96, y: 20, feather: .3 },
+  { x: 760, z: -1780, rx: 112, rz: 94, y: 24, feather: .3 },
 ];
 
 function flatWeight(x, z, f) {
@@ -121,15 +152,22 @@ export function waterDepth(x, z) { return -terrainHeight(x, z); }
 export function landColor(h, slope, x, z) {
   const c = new THREE.Color();
   const n = fbm2(x * .045, z * .045, 2, 5);
-  if (h < -2) c.setHex(0x3b4a44);
-  else if (h < 1.4) c.setHex(0xbfae83);
-  else if (h < 2.6) c.setHex(0xd6c79a);
-  else if (h > 58) c.setHex(0x5c5a4b);
-  else if (h > 42) c.setHex(0x565f42);
-  else c.setHex(0x56683f);
-  if (h > 3 && h < 45 && slope > .42) c.setHex(0x6b6a56);
-  if (h > 20 && slope > .55) c.setHex(0x5d5c50);
-  c.offsetHSL((n - .5) * .035, (n - .5) * .1, (n - .5) * .09);
+  const macro = fbm2(x * .006 + 13.7, z * .006 - 4.2, 3, 4);
+  if (h < -2) c.setHex(0x35514c);
+  else if (h < 1.4) c.setHex(0xc4b389);
+  else if (h < 2.6) c.setHex(0xd9cb9f);
+  else if (h > 58) c.setHex(0x625f50);
+  else if (h > 42) c.setHex(0x5c6647);
+  else {
+    // Macro patches of lusher/drier grass plus a hint of exposed soil.
+    c.setHex(0x56683f);
+    if (macro > .58) c.lerp(new THREE.Color(0x6f7d45), .55);
+    else if (macro < .4) c.lerp(new THREE.Color(0x45592f), .5);
+    if (macro > .72 && n > .5) c.lerp(new THREE.Color(0x8a7f52), .4);
+  }
+  if (h > 3 && h < 45 && slope > .42) c.lerp(new THREE.Color(0x6b6a56), .7);
+  if (h > 20 && slope > .55) c.lerp(new THREE.Color(0x5d5c50), .7);
+  c.offsetHSL((n - .5) * .05, (n - .5) * .14, (n - .5) * .12);
   return c;
 }
 
@@ -178,7 +216,10 @@ export function vertexMat(opts = {}) {
   return new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .72, metalness: .18, ...opts });
 }
 export function glassMat(opts = {}) {
-  return new THREE.MeshStandardMaterial({ color: 0x152833, roughness: .12, metalness: .85, transparent: true, opacity: .62, ...opts });
+  return new THREE.MeshStandardMaterial({
+    color: 0x2d5063, roughness: .18, metalness: .55, transparent: true, opacity: .58,
+    emissive: 0x0b1d26, emissiveIntensity: .8, ...opts
+  });
 }
 
 // tapered box (still a box topology, but hull-like silhouette)
