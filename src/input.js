@@ -57,7 +57,7 @@ export function bindInput(game) {
   });
 
   window.addEventListener('keyup', e => { game.keys[e.code] = false; });
-  window.addEventListener('blur', () => { game.keys = {}; game.mouseDown = false; });
+  window.addEventListener('blur', () => { game.keys = {}; game.mouseDown = false; game.input.fireTertiary = false; });
 
   // ---------------------------------------------------------------- MOUSE
   canvas.addEventListener('mousedown', e => {
@@ -70,12 +70,17 @@ export function bindInput(game) {
         return;
       }
     }
+    if (e.button === 1) {
+      e.preventDefault();
+      game.input.fireTertiary = true;
+    }
     if (e.button === 2) {
       if (game.playerCtrl) game.playerCtrl.aimHeld = true;
     }
   });
   window.addEventListener('mouseup', e => {
     if (e.button === 0) game.mouseDown = false;
+    if (e.button === 1) game.input.fireTertiary = false;
     if (e.button === 2 && game.playerCtrl) game.playerCtrl.aimHeld = false;
   });
   canvas.addEventListener('contextmenu', e => e.preventDefault());

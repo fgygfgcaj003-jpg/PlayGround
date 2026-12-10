@@ -61,6 +61,7 @@ export class AirDefenseSystem {
     this.sites = [];
     this.missiles = [];
     this.rockets = [];
+    this.atgms = [];
     this.decoys = [];
     this.trailT = 0;
     this.buildSites();
@@ -95,8 +96,9 @@ export class AirDefenseSystem {
   clear() {
     for (const m of this.missiles) { this.game.scene.remove(m.mesh); m.mesh.material?.dispose?.(); }
     for (const r of this.rockets) { this.game.scene.remove(r.mesh); r.mesh.material?.dispose?.(); }
+    for (const a of this.atgms) { this.game.scene.remove(a.mesh); a.mesh.material?.dispose?.(); }
     for (const d of this.decoys) { this.game.scene.remove(d.mesh); d.mesh.material?.dispose?.(); }
-    this.missiles.length = 0; this.rockets.length = 0; this.decoys.length = 0;
+    this.missiles.length = 0; this.rockets.length = 0; this.atgms.length = 0; this.decoys.length = 0;
     for (const s of this.sites) { s.target = null; s.cooldown = rand(1, 4); s.owner = 'neutral'; }
     this.game.lockTarget = null;
   }
@@ -210,6 +212,44 @@ export class AirDefenseSystem {
     }
     if (this.trailT <= 0) this.trailT = .035;
 
+    // Guided anti-tank missiles (Ataka / Hellfire).  These only track ground
+    // hulls; if the launcher fired without a lock they fly straight to the
+    // pointed-at position and detonate there.
+    for (let i = this.atgms.length - 1; i >= 0; i--) {
+      const m = this.atgms[i];
+      m.life -= dt;
+      let targetPos = null;
+      if (m.target && !m.target.destroyed) targetPos = _v.copy(m.target.pos).setY(m.target.pos.y + 1.4);
+      else if (m.targetPos) targetPos = _v.copy(m.targetPos);
+      if (targetPos) {
+        _v2.copy(targetPos).sub(m.pos);
+        const dist = _v2.length();
+        if (dist < 5 || m.life <= 0) {
+          this.detonateATGM(m);
+          this.atgms.splice(i, 1);
+          continue;
+        }
+        _v2.normalize().multiplyScalar(m.speed);
+        m.vel.lerp(_v2, clamp(dt * 4.2, 0, 1));
+      } else {
+        m.vel.y -= 5 * dt;
+      }
+      m.pos.addScaledVector(m.vel, dt);
+      m.mesh.position.copy(m.pos);
+      _q.setFromUnitVectors(Z_AXIS, m.vel.clone().normalize());
+      m.mesh.quaternion.copy(_q);
+      if (this.trailT <= 0) {
+        g.fx.smoke(m.pos.clone(), .17, .85, 0xc0beb2);
+        g.fx.fire(m.pos.clone(), .13);
+      }
+      const ground = g.world.groundAt(m.pos.x, m.pos.z);
+      if (m.pos.y < ground + .3 || m.pos.y < SEA_LEVEL - .5) {
+        this.detonateATGM(m);
+        this.atgms.splice(i, 1);
+      }
+    }
+    if (this.trailT <= 0) this.trailT = .035;
+
     // Missiles.
     for (let i = this.missiles.length - 1; i >= 0; i--) {
       const m = this.missiles[i];
@@ -317,6 +357,33 @@ export class AirDefenseSystem {
     return this.rockets[this.rockets.length - 1];
   }
 
+  // Heavy guided anti-tank missile launched from helicopter stub wings.
+  // `target` is an enemy ground vehicle; `opts.targetPos` is the fallback
+  // impact point when no lock was acquired.
+  launchATGM(origin, target, team, source = null, opts = {}) {
+    const mesh = new THREE.Mesh(MISSILE_GEO, new THREE.MeshStandardMaterial({
+      color: 0xd8d2bd, roughness: .45, metalness: .35, emissive: 0x431410, emissiveIntensity: .45
+    }));
+    mesh.scale.setScalar(1.15);
+    mesh.position.copy(origin);
+    mesh.castShadow = true;
+    this.game.scene.add(mesh);
+    const aim = target?.pos
+      ? new THREE.Vector3(target.pos.x, target.pos.y + 1.4, target.pos.z)
+      : (opts.targetPos ? new THREE.Vector3().copy(opts.targetPos) : origin.clone().add(new THREE.Vector3(0, 0, -400)));
+    const dir = aim.clone().sub(origin);
+    dir.normalize();
+    const atgm = {
+      mesh, pos: origin.clone(), vel: dir.multiplyScalar(115), speed: 150,
+      team, source, target: target || null, targetPos: aim,
+      life: Math.min(9, Math.max(3, origin.distanceTo(aim) / 150 + 2.5)),
+      dmg: opts.dmg || 250, splash: opts.splash || 4.5
+    };
+    this.atgms.push(atgm);
+    this.game.audio.boom(origin, .22);
+    return atgm;
+  }
+
   playerLaunch(playerCtrl, target = null) {
     const g = this.game, s = playerCtrl.s;
     if (!s || s.dead || playerCtrl.iglaAmmo <= 0 || playerCtrl.iglaCd > 0) return false;
@@ -367,6 +434,13 @@ export class AirDefenseSystem {
     this.game.explode(pos, r.splash || 7, r.dmg || 62, r.team, r.source, false);
     if (r.mesh.parent) this.game.scene.remove(r.mesh);
     r.mesh.material?.dispose?.();
+  }
+
+  detonateATGM(m) {
+    const pos = m.pos.clone();
+    this.game.explode(pos, m.splash || 4.5, m.dmg || 250, m.team, m.source, false);
+    if (m.mesh.parent) this.game.scene.remove(m.mesh);
+    m.mesh.material?.dispose?.();
   }
 
   detonate(m) {

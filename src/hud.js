@@ -128,7 +128,7 @@ export class HUD {
         this.el['v-alt-wrap'].style.display = (v.type === 'jet' || v.type === 'heli') ? 'flex' : 'none';
         this.el['v-hint'].textContent = g.touchEnabled
           ? (v.type === 'jet' ? 'STICK PITCH/ROLL · THR UP/DOWN · GEAR' : v.type === 'heli' ? 'THR UP/DOWN · STICK STEER · CAM' : v.type === 'boat' ? 'STICK THROTTLE · FIRE BUTTON' : 'STICK THROTTLE · FIRE BUTTON · CAM')
-          : (v.type === 'jet' ? 'W/S PITCH · A/D ROLL · SHIFT THROTTLE · L GEAR' : v.type === 'heli' ? 'SPACE/CTRL COLLECTIVE · W/S FORWARD · A/D TURN' : v.type === 'boat' ? 'W/S THROTTLE · A/D STEER · LMB FIRE' : 'W/S THROTTLE · A/D STEER · MOUSE AIM · LMB FIRE');
+          : (v.type === 'jet' ? 'W/S PITCH · A/D ROLL · SHIFT THROTTLE · L GEAR' : v.type === 'heli' ? (v.def?.missiles ? 'SPACE/CTRL COLLECTIVE · LMB CANNON · RMB ROCKETS · MMB ATGM' : 'SPACE/CTRL COLLECTIVE · W/S FORWARD · A/D TURN') : v.type === 'boat' ? 'W/S THROTTLE · A/D STEER · LMB FIRE' : 'W/S THROTTLE · A/D STEER · MOUSE AIM · LMB FIRE');
         const cm = v.type === 'jet' || v.type === 'heli';
         this.el['v-cm'].classList.toggle('hidden', !cm);
         if (cm) {

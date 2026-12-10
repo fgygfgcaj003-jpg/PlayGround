@@ -69,6 +69,7 @@ export class Vehicle {
     this.wreckSpin = 0; this.detachT = 0; this.lastSkid = 0; this.wreckT = 0;
     this.missileCd = rand(4, 9); this.aiAirTarget = null; this.airScan = 0;
     this.rocketCd = rand(2, 5); this.rocketsLeft = def.rockets ? def.rockets.count : 0;
+    this.atgmCd = rand(2, 6); this.atgmLeft = def.missiles ? def.missiles.count : 0; this.atgmSide = 0;
     this.bombCd = rand(3, 7); this.bombsLeft = def.bombs ? def.bombs.count : 0;
     this.cargo = []; this.cargoMax = def.cargoMax || 0; this.inTransport = null;
     this.boarding = false; this.ejectPending = false; this.beached = false;
@@ -494,7 +495,9 @@ export class Vehicle {
     this.rotorSpeed = lerp(this.rotorSpeed, rotorTarget, dt * 1.4);
     this.rotorAngle += this.rotorSpeed * dt * 34;
     if (this.def.rotor) this.def.rotor.rotation.y = this.rotorAngle;
-    if (this.def.tailRotor) this.def.tailRotor.rotation.x += this.rotorSpeed * dt * 48;
+    if (this.def.tailRotor) this.def.tailRotor.rotation[this.def.tailAxis || 'x'] += this.rotorSpeed * dt * 48;
+    if (this.def.rotorDisc) this.def.rotorDisc.material.opacity = this.rotorSpeed * .14;
+    if (this.def.tailDisc) this.def.tailDisc.material.opacity = this.rotorSpeed * .11;
     let lift = 0, pitchIn = 0, rollIn = 0, yawIn = 0, fwdIn = 0;
     if (ctrl) {
       lift = (ctrl.up ? 1 : 0) - (ctrl.down ? 1 : 0);
@@ -552,6 +555,65 @@ export class Vehicle {
         this.fireRockets(tp, 2);
       }
     }
+    // Guided anti-tank missiles (Ataka / Hellfire).
+    if (this.def.missiles) this.updateATGM(dt, ctrl, aiAir);
+  }
+
+  // Pick an enemy ground vehicle in front of the nose/camera.  ATGMs are far
+  // too expensive to waste on infantry, so only hulls are considered.
+  acquireATGMTarget(range, cone = .4) {
+    const fwd = this.controlled
+      ? this.game.camera.getWorldDirection(new THREE.Vector3())
+      : this.forward;
+    let best = null, bestScore = -Infinity;
+    for (const v of this.game.vehicles || []) {
+      if (v === this || v.destroyed || v.team === this.team) continue;
+      if (v.type === 'jet' || v.type === 'heli') continue;
+      const dx = v.pos.x - this.pos.x, dy = v.pos.y - this.pos.y, dz = v.pos.z - this.pos.z;
+      const d = Math.hypot(dx, dy, dz);
+      if (d < 55 || d > range) continue;
+      const dot = (dx * fwd.x + dy * fwd.y + dz * fwd.z) / Math.max(1, d);
+      if (dot < cone) continue;
+      const score = dot * 2.2 - d / range * .8 + (v.type === 'tank' ? .35 : 0);
+      if (score > bestScore) { bestScore = score; best = v; }
+    }
+    return best;
+  }
+
+  updateATGM(dt, ctrl, aiAir) {
+    const m = this.def.missiles;
+    this.atgmCd = Math.max(0, this.atgmCd - dt);
+    if (this.atgmCd > 0 || this.atgmLeft <= 0) return;
+    if (this.ai && !aiAir) {
+      const tgt = this.acquireATGMTarget(m.range, .4);
+      if (tgt) this.fireATGM(tgt);
+    } else if (ctrl && ctrl.fireTertiary) {
+      const tgt = this.acquireATGMTarget(m.range, .86);
+      if (tgt) this.fireATGM(tgt);
+      else {
+        const dir = this.game.camera.getWorldDirection(new THREE.Vector3());
+        const point = this.pos.clone().addScaledVector(dir, Math.min(680, m.range));
+        this.fireATGM(null, point);
+      }
+    }
+  }
+
+  fireATGM(target, point = null) {
+    if (!this.def.missiles || this.atgmLeft <= 0 || this.atgmCd > 0) return false;
+    const m = this.def.missiles;
+    const pts = this.def.atgmPoints || [[-2, .4, 0], [2, .4, 0]];
+    const off = new THREE.Vector3(...pts[this.atgmSide++ % pts.length])
+      .applyEuler(new THREE.Euler(0, this.yaw, 0));
+    const origin = this.pos.clone().add(off);
+    this.game.aa?.launchATGM?.(origin, target, this.team, this, {
+      dmg: m.dmg, splash: m.splash, targetPos: point
+    });
+    this.atgmLeft--;
+    this.atgmCd = m.cooldown;
+    this.game.audio?.boom?.(origin, .3);
+    this.game.fx?.muzzle?.(origin, this.forward, 1.05);
+    if (this.controlled) this.game.hud?.notify?.(`${m.name} FIRED · ${this.atgmLeft} LEFT`);
+    return true;
   }
 
   // Unguided 70 mm rocket salvo from the helicopter pods.

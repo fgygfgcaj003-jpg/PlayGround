@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { PartBuilder, vertexMat, glassMat, taperBox } from './util.js';
+import { helicopterTemplate, modelHelicopterDef } from './heliModels.js';
 
 const teamPaint = (team) => team === 'blue'
   ? { base: 0x425562, base2: 0x35434d, dark: 0x222b30, accent: 0x4b9fe8, camo: 0x2f3d42, metal: 0x4a4f51 }
@@ -373,7 +374,16 @@ export function buildJet(team, variant = 'fighter') {
 }
 
 // ============================================================ HELICOPTER
+// Rotary airframes: the Mi-35M flies for BLUE and the AH-64D for RED.  If the
+// GLB airframes could not be loaded the old procedural UH-60 is used so the
+// game stays playable offline.
 export function buildHelicopter(team, variant = 'transport') {
+  const template = helicopterTemplate(team);
+  if (template) return modelHelicopterDef(team, template);
+  return buildProceduralHelicopter(team, variant);
+}
+
+function buildProceduralHelicopter(team, variant = 'transport') {
   const p = teamPaint(team);
   const group = new THREE.Group();
   const b = new PartBuilder();

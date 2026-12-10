@@ -5,6 +5,7 @@ import { AudioManager } from './audio.js';
 import { HUD } from './hud.js';
 import { Soldier, Ragdoll } from './entities.js';
 import { Vehicle } from './vehicles.js';
+import { preloadHelicopterModels } from './heliModels.js';
 import {
   detectDevice, clamp, lerp, rand, randInt, pick, dist2, terrainHeight, formatTime, WORLD
 } from './util.js';
@@ -235,6 +236,12 @@ export class Game {
   // ------------------------------------------------------------- BOOT
   async init() {
     this.updateLoading(.03, 'INITIALIZING SYSTEMS');
+    try {
+      await preloadHelicopterModels();
+    } catch (err) {
+      console.warn('[RAVENFIELD] helicopter models unavailable, using procedural airframes', err);
+    }
+    this.updateLoading(.08, 'BUILDING TERRAIN');
     this.world = new World(this.scene, this.renderer, this.settings.quality, (p, s) => this.updateLoading(p, s));
     await this.world.ready;
     this.capturePoints = this.world.capturePoints;
