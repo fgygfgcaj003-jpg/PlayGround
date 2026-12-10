@@ -257,7 +257,7 @@ export class UI {
       c.fillStyle = '#071014'; c.fillRect(-2, -22, 4, 24); c.restore();
     }
     c.font = '9px "Courier New"'; c.fillStyle = 'rgba(150,180,190,.55)'; c.textAlign = 'left';
-    c.fillText('RAVEN ARCHIPELAGO // TACTICAL OVERVIEW', fit.x + 10, fit.y + 18);
+    c.fillText('RAVEN ISLAND // TACTICAL OVERVIEW', fit.x + 10, fit.y + 18);
     c.textAlign = 'right';
     c.fillText('CLICK A FRIENDLY FLAG TO SELECT', fit.x + fit.size - 10, fit.y + fit.size - 10);
   }
@@ -574,8 +574,8 @@ export class UI {
     $('results').classList.toggle('defeat', !won && !draw);
     $('res-title').textContent = draw ? 'STALEMATE' : won ? 'VICTORY' : 'DEFEAT';
     $('res-sub').textContent = draw
-      ? 'OPERATION ENDS IN A DRAW — NO SIDE CONTROLS THE ARCHIPELAGO'
-      : won ? `${g.playerCtrl.team.toUpperCase()} FEDERATION HOLDS THE ARCHIPELAGO` : 'THE ISLAND CHAIN HAS FALLEN';
+      ? 'OPERATION ENDS IN A DRAW — NO SIDE CONTROLS THE ISLAND'
+      : won ? `${g.playerCtrl.team.toUpperCase()} FEDERATION HOLDS THE ISLAND` : 'THE ISLAND HAS FALLEN';
     const m = g.match;
     $('res-time').textContent = formatTime(g.matchTime);
     $('res-tickets').textContent = `${Math.ceil(m.blueTickets)} — ${Math.ceil(m.redTickets)}`;
@@ -587,9 +587,9 @@ export class UI {
     $('res-caps').textContent = pc.captures;
     $('res-vehicle').textContent = formatTime(pc.vehicleTime);
     $('res-report').textContent = draw
-      ? 'Both fleets exhausted their reserves. The archipelago remains contested; a new operation will decide its fate.'
+      ? 'Both fleets exhausted their reserves. The island remains contested; a new operation will decide its fate.'
       : won
-        ? `Blue forces broke the Red Coalition's hold on the island chain. ${g.blueFlags} of ${g.capturePoints.length} flags were held at the close of the operation.`
+        ? `Blue forces broke the Red Coalition's hold on the island. ${g.blueFlags} of ${g.capturePoints.length} flags were held at the close of the operation.`
         : `Red Coastal Defence outlasted the naval expeditionary force. Blue held ${g.blueFlags} flags when tickets ran dry.`;
     $('hud').classList.add('hidden');
     $('touch-controls').classList.add('hidden');

@@ -1,10 +1,12 @@
 import * as THREE from 'three';
-import { PartBuilder, vertexMat, glassMat, taperBox } from './util.js';
+import { PartBuilder, vertexMat, glassMat, taperBox, baseById } from './util.js';
 import { buildJet, buildHelicopter } from './models.js';
 import { buildSoldierModel } from './soldier.js';
 
-export function buildCarrier(world) {
-  const cx = -1120, cz = -220;
+export function buildCarrier(world, centerX, centerZ) {
+  const f = baseById('F');
+  const cx = centerX ?? f?.x ?? 0;
+  const cz = centerZ ?? f?.z ?? 2100;
   const group = new THREE.Group();
   group.position.set(cx, 0, cz);
   const b = new PartBuilder();
@@ -191,6 +193,7 @@ export function buildCarrier(world) {
 
   return {
     group, radar, dish, crewModels,
+    x: cx, z: cz,
     center: { x: cx, z: cz }, deckY: 14.56,
     spawns: {
       jets: [

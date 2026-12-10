@@ -1181,7 +1181,7 @@ export class Game {
     const team = pc.team;
     const targets = this.capturePoints.filter(c => this.captureState[c.id].owner !== team);
     if (!targets.length) {
-      return { title: 'Hold the archipelago', sub: 'All capture points secured — defend the flags' };
+      return { title: 'Hold the island', sub: 'All capture points secured — defend the flags' };
     }
     targets.sort((a, b) => dist2(p.x, p.z, a.x, a.z) - dist2(p.x, p.z, b.x, b.z));
     const t = targets[0];

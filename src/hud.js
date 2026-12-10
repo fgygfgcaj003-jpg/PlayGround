@@ -355,7 +355,7 @@ export class HUD {
     }
     // corner coordinates
     c.font = '9px "Courier New"'; c.fillStyle = 'rgba(150,180,190,.6)'; c.textAlign = 'left';
-    c.fillText('N ↑   RAVEN ARCHIPELAGO   //   SCALE 1:' + Math.round(9000 / this.tacZoom), 16, H - 14);
+    c.fillText('N ↑   RAVEN ISLAND   //   SCALE 1:' + Math.round(9000 / this.tacZoom), 16, H - 14);
     // tactical counts
     const blue = g.soldiers.filter(s => s.team === 'blue' && !s.dead).length;
     const red = g.soldiers.filter(s => s.team === 'red' && !s.dead).length;

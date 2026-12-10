@@ -110,8 +110,8 @@ export class BotDirector {
   onCarrier(s) {
     const c = this.game.world.carrier;
     if (!c) return false;
-    const cx = c.position ? c.position.x : (c.x ?? -1120);
-    const cz = c.position ? c.position.z : (c.z ?? -220);
+    const cx = c.position ? c.position.x : (c.x ?? 0);
+    const cz = c.position ? c.position.z : (c.z ?? 2100);
     if (dist2(s.pos.x, s.pos.z, cx, cz) > 158) return false;
     return this.game.world.groundAt(s.pos.x, s.pos.z) > 3;
   }

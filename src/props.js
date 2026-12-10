@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { PartBuilder, vertexMat, glassMat, taperBox, makeCanvasTexture, clamp } from './util.js';
+import { PartBuilder, vertexMat, glassMat, taperBox, makeCanvasTexture, clamp, mulberry32 } from './util.js';
 
 const C = {
   concrete: 0x9b9a8c, concrete2: 0x7f7f74, darkCon: 0x5f615b,
@@ -640,6 +640,10 @@ export function buildHut(world, x, z, rot = 0, scale = 1) {
   const mesh = b.mesh(vertexMat()); g.add(mesh);
   world.scene.add(g);
   world.addCollider(x, z, 3.2 * scale, 3.2 * scale, rot);
+  world.addBuilding(g, {
+    x, z, rot, hw: 2.7 * scale, hd: 2.7 * scale, hp: 200,
+    radius: 5 * scale, name: 'DWELLING', collide: false, ground: false, height: 6 * scale
+  });
   return g;
 }
 
@@ -707,24 +711,25 @@ export function buildRunway(world, cx, cz, len = 350, width = 44, rot = 0) {
   ctx.strokeStyle = 'rgba(226,222,198,.8)'; ctx.lineWidth = 5;
   ctx.strokeRect(5, 5, 1014, 118);
   const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+  const baseY = world.groundAt(cx, cz);
   const geo = new THREE.PlaneGeometry(len, width);
   const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: .85, metalness: .05 });
   const mesh = new THREE.Mesh(geo, mat);
-  mesh.rotation.x = -Math.PI / 2; mesh.rotation.z = rot; mesh.position.set(cx, 24.32, cz);
+  mesh.rotation.x = -Math.PI / 2; mesh.rotation.z = rot; mesh.position.set(cx, baseY + .32, cz);
   mesh.receiveShadow = true; world.scene.add(mesh);
   // taxiway
   const tg = new THREE.Mesh(new THREE.PlaneGeometry(len * .75, 16), new THREE.MeshStandardMaterial({ color: 0x373931, roughness: .9 }));
-  tg.rotation.x = -Math.PI / 2; tg.rotation.z = rot; tg.position.set(cx + 22, 24.28, cz - 52); tg.receiveShadow = true; world.scene.add(tg);
+  tg.rotation.x = -Math.PI / 2; tg.rotation.z = rot; tg.position.set(cx + 22, baseY + .28, cz - 52); tg.receiveShadow = true; world.scene.add(tg);
   // apron
   const ap = new THREE.Mesh(new THREE.PlaneGeometry(120, 34), new THREE.MeshStandardMaterial({ color: 0x3a3c34, roughness: .9 }));
-  ap.rotation.x = -Math.PI / 2; ap.position.set(cx + 40, 24.27, cz - 62); ap.receiveShadow = true; world.scene.add(ap);
+  ap.rotation.x = -Math.PI / 2; ap.position.set(cx + 40, baseY + .27, cz - 62); ap.receiveShadow = true; world.scene.add(ap);
   // edge lights
   const lg = new THREE.SphereGeometry(.18, 5, 4);
   const lm = new THREE.MeshBasicMaterial({ color: 0xffe2a0 });
   const lights = new THREE.InstancedMesh(lg, lm, 80);
   const m = new THREE.Matrix4(); let n = 0;
   for (let i = 0; i < 18; i++) {
-    for (const s of [-1, 1]) { m.makeTranslation(cx - len / 2 + 10 + i * (len - 20) / 17, 24.55, cz + s * (width / 2 + 1)); lights.setMatrixAt(n++, m); }
+    for (const s of [-1, 1]) { m.makeTranslation(cx - len / 2 + 10 + i * (len - 20) / 17, baseY + .55, cz + s * (width / 2 + 1)); lights.setMatrixAt(n++, m); }
   }
   lights.count = n; lights.instanceMatrix.needsUpdate = true; lights.visible = false; world.scene.add(lights);
   world.runwayLights = lights;
@@ -736,6 +741,146 @@ export function buildVillage(world, cx, cz) {
   for (const [x, z, r] of huts) buildHut(world, cx + x, cz + z, r, .85 + Math.random() * .3);
   buildSandbagWall(world, cx - 4, cz + 30, cx + 12, cz + 30, 1, false);
 }
+
+// A single multi-storey city block. Built from one merged geometry so the
+// whole building is one draw call, then registered with world.addBuilding so
+// it takes damage, darkens and collapses into rubble when destroyed.
+const CITY_WALLS = [0x9a9184, 0x8b8378, 0xa39a8b, 0x827a70, 0x93897b, 0x7d766e];
+const CITY_TRIMS = [0x6a625a, 0x746b61, 0x5f5852];
+const CITY_ROOFS = [0x4d4b46, 0x58554e, 0x45443f];
+function cityBuilding(world, x, z, w, d, h, rot, tone, seed) {
+  const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = rot;
+  const b = new PartBuilder();
+  const wall = CITY_WALLS[tone % CITY_WALLS.length];
+  const trim = CITY_TRIMS[tone % CITY_TRIMS.length];
+  const roof = CITY_ROOFS[tone % CITY_ROOFS.length];
+  const glass = 0x2b3a40;
+  const base = wall;
+  // plinth + main mass
+  b.box(w + 1.2, .7, d + 1.2, trim, [0, .35, 0]);
+  b.box(w, h, d, wall, [0, h / 2 + .7, 0]);
+  // floor bands and windows on all four faces
+  const floorH = 3.1, floors = Math.max(2, Math.floor((h - 1) / floorH));
+  for (let f = 0; f < floors; f++) {
+    const wy = 1.5 + f * floorH;
+    if (wy + 1.2 > h) break;
+    b.box(w + .12, .18, d + .12, trim, [0, wy + 1.15, 0]);
+    b.box(w * .64, 1.15, .16, glass, [0, wy, d / 2 + .02]);
+    b.box(w * .64, 1.15, .16, glass, [0, wy, -d / 2 - .02]);
+    b.box(.16, 1.15, d * .56, glass, [w / 2 + .02, wy, 0]);
+    b.box(.16, 1.15, d * .56, glass, [-w / 2 - .02, wy, 0]);
+  }
+  // entrance
+  b.box(2.8, 3.0, .24, 0x30271f, [0, 2.2, d / 2 + .05]);
+  // parapet + roof clutter
+  const topY = h + .7;
+  b.box(w + .8, .7, d + .8, roof, [0, topY + .35, 0]);
+  b.box(w - 1.4, .5, d - 1.4, 0x3b3a36, [0, topY + .55, 0]);
+  const ac = 1.2 + (seed % 3) * .5;
+  b.box(ac, .9, ac, 0x6b6a62, [w * .2, topY + 1.1, -d * .15]);
+  b.cyl(.55, .55, 1.4, 8, 0x7a7366, [-w * .22, topY + 1.4, d * .18]);
+  if (tone % 3 === 0) b.box(.16, 3.4, .16, 0x54564c, [0, topY + 2.2, 0]);
+  const mesh = b.mesh(vertexMat()); g.add(mesh);
+  const hp = Math.round(280 + w * d * 2.4 + h * 18);
+  world.addBuilding(g, {
+    x, z, rot, hw: w / 2 + .6, hd: d / 2 + .6, hp,
+    radius: Math.max(w, d) * .55, name: 'CITY BLOCK', height: h
+  });
+  return g;
+}
+
+// Dense, fully destructible city. Buildings are laid out on a street grid with
+// a clear plaza at the objective flag, plus landmarks and low cover. Every
+// block is a real damageable building, so artillery and tanks can level it.
+export function buildCity(world, cx, cz) {
+  const y0 = world.groundAt(cx, cz);
+  const rng = mulberry32(((cx * 73856093) ^ (cz * 19349663)) >>> 0);
+  // paved plaza
+  const plaza = new THREE.Mesh(new THREE.CylinderGeometry(26, 27, .22, 28),
+    new THREE.MeshStandardMaterial({ color: 0x8b8577, roughness: .96 }));
+  plaza.position.set(cx, y0 + .08, cz); plaza.receiveShadow = true; world.scene.add(plaza);
+  // low kerb ring
+  const kerb = new PartBuilder();
+  for (let i = 0; i < 24; i++) {
+    const a = i / 24 * Math.PI * 2;
+    kerb.box(2.4, .45, .7, 0x6f6a5e, [cx + Math.cos(a) * 27, y0 + .22, cz + Math.sin(a) * 27], [0, -a, 0]);
+  }
+  const km = kerb.mesh(vertexMat()); world.scene.add(km);
+
+  // asphalt street grid so the blocks read as a real city, not houses on grass
+  const asphalt = new PartBuilder();
+  for (const sx of [-121, -71, -21, 21, 71, 121]) asphalt.box(9, .06, 322, 0x35362f, [cx + sx, y0 + .12, cz]);
+  for (const sz of [-150, -101, -47, 9, 65, 115, 160]) asphalt.box(330, .06, 9, 0x35362f, [cx, y0 + .12, cz + sz]);
+  const am = asphalt.mesh(vertexMat(), false, true); world.scene.add(am);
+  // pale centre dashes on the two widest avenues
+  const dashes = new PartBuilder();
+  for (let i = -15; i <= 15; i++) {
+    dashes.box(1.6, .04, .22, 0xb7b096, [cx + i * 10.5, y0 + .16, cz + 9]);
+    dashes.box(.22, .04, 1.6, 0xb7b096, [cx + 21, y0 + .16, cz + i * 10.5]);
+  }
+  const dm = dashes.mesh(vertexMat(), false, false); world.scene.add(dm);
+
+  // landmark town hall on the north side of the plaza
+  const hallY = world.groundAt(cx, cz - 52);
+  const hb = new PartBuilder();
+  hb.box(26, 10, 16, 0xa89f8f, [0, 5, 0]);
+  hb.box(27, .8, 17, 0x726a5e, [0, 10.2, 0]);
+  hb.box(9, 15, 9, 0x9c9484, [0, 7.5, -4]);
+  hb.box(9.6, .7, 9.6, 0x6f675c, [0, 15.1, -4]);
+  hb.box(2, 4.5, .3, 0x2e2118, [0, 2.5, 8.1]);
+  for (let f = 0; f < 3; f++) for (let i = -4; i <= 4; i++) {
+    hb.box(1.6, 1.8, .2, 0x2b3a40, [i * 2.7, 2.8 + f * 2.6, 8.05]);
+    hb.box(1.6, 1.8, .2, 0x2b3a40, [i * 2.7, 2.8 + f * 2.6, -8.05]);
+  }
+  hb.add(taperBox(8, 6, 8, .5, .5, 0), 0x5f5850, [0, 17.9, -4]);
+  hb.box(.16, 4.5, .16, 0x4f5148, [0, 22.5, -4]);
+  const hm = hb.mesh(vertexMat());
+  const hall = new THREE.Group(); hall.position.set(cx, hallY, cz - 52); hall.add(hm);
+  world.addBuilding(hall, { x: cx, z: cz - 52, hw: 13.5, hd: 8.5, hp: 1500, radius: 18, name: 'CITY HALL', height: 16 });
+
+  // a clock/water tower landmark
+  const twY = world.groundAt(cx + 62, cz + 64);
+  const tb = new PartBuilder();
+  tb.cyl(2.4, 3.2, 16, 8, 0x8d8576, [0, 8, 0]);
+  tb.cyl(3.4, 3.4, 1.1, 8, 0x6e675c, [0, 16.3, 0]);
+  tb.cone(3.6, 3.2, 8, 0x5c554c, [0, 18.4, 0]);
+  tb.cyl(.2, .2, 2.4, 5, 0x4c4e46, [0, 20.5, 0]);
+  const tm = tb.mesh(vertexMat());
+  const tower = new THREE.Group(); tower.position.set(cx + 62, twY, cz + 64); tower.add(tm);
+  world.addBuilding(tower, { x: cx + 62, z: cz + 64, hw: 3, hd: 3, hp: 700, radius: 7, name: 'WATER TOWER', height: 18 });
+
+  // street grid of blocks (leave the plaza and the two landmark cells open)
+  const cols = [-146, -96, -46, 46, 96, 146];
+  const rows = [-128, -74, -20, 38, 92, 138];
+  for (const ox of cols) for (const oz of rows) {
+    if (Math.hypot(ox, oz) < 62) continue;
+    if (ox === -46 && (oz === -74 || oz === -20)) continue; // hall block
+    if (ox === 46 && oz === 38) continue;                    // tower block
+    const jx = (rng() - .5) * 6, jz = (rng() - .5) * 6;
+    const w = 20 + rng() * 13, d = 16 + rng() * 12;
+    const h = 7 + rng() * 15 + (Math.abs(ox) < 80 && Math.abs(oz) < 80 ? 5 : 0);
+    const rot = (rng() - .5) * .1;
+    cityBuilding(world, cx + ox + jx, cz + oz + jz, w, d, h, rot, (rng() * 6) | 0, (rng() * 1000) | 0);
+  }
+
+  // street lamps / cover along the plaza edge
+  for (let i = 0; i < 10; i++) {
+    const a = i / 10 * Math.PI * 2;
+    const lx = cx + Math.cos(a) * 34, lz = cz + Math.sin(a) * 34;
+    const lb = new PartBuilder();
+    lb.cyl(.09, .12, 4.2, 5, 0x4a4c45, [0, 2.1, 0]);
+    lb.box(1.2, .18, .18, 0x4a4c45, [.5, 4.1, 0]);
+    lb.sphere(.22, 0xffe9b0, [1.0, 4.0, 0], 6);
+    const lm = lb.mesh(vertexMat(), false, false);
+    lm.position.set(lx, world.groundAt(lx, lz), lz); world.scene.add(lm);
+  }
+  buildCrateStack(world, cx - 16, cz + 16, .3);
+  buildCrateStack(world, cx + 18, cz - 14, -.4);
+  buildSandbagWall(world, cx + 30, cz + 26, cx + 46, cz + 26, 1.5, false);
+  buildSandbagWall(world, cx - 46, cz - 30, cx - 30, cz - 30, 1.5, false);
+  return { x: cx, z: cz };
+}
+
 
 // A denser settlement than buildVillage: a paved square, a church tower,
 // market stalls and two rows of houses. Used for the CITY objective so the

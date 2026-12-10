@@ -379,20 +379,36 @@ export class World {
   }
 
   buildRoads() {
-    const paths = [
-      { name: 'north-east', pts: [[0, -370], [60, -310], [120, -250], [180, -190], [280, -110], [370, -25], [450, 70]] },
-      { name: 'east-south', pts: [[450, 70], [438, 150], [400, 240], [340, 330], [275, 405]] },
-      { name: 'central', pts: [[0, -360], [-25, -270], [-5, -160], [15, -40], [55, 90], [115, 220], [180, 330], [245, 415]] },
-      { name: 'landing', pts: [[-880, 130], [-820, 170], [-800, 230]] },
-      // expansion settlements
-      { name: 'city-harbor', pts: [[245, 415], [220, 360], [180, 300], [120, 270], [60, 280], [0, 300], [-60, 320], [-120, 330], [-180, 330], [-250, 320]] },
-      { name: 'industry-loop', pts: [[-1500, 640], [-1560, 670], [-1560, 760], [-1500, 790], [-1440, 760], [-1440, 680], [-1500, 640]] },
-      { name: 'ridge-loop', pts: [[300, 1500], [350, 1530], [360, 1580], [320, 1605], [260, 1598], [230, 1560], [250, 1520], [300, 1500]] },
-      { name: 'docks-loop', pts: [[1350, -1000], [1300, -1040], [1280, -1090], [1320, -1130], [1380, -1120], [1410, -1070], [1390, -1020], [1350, -1000]] },
-      { name: 'resort-loop', pts: [[1750, 860], [1710, 890], [1690, 930], [1710, 970], [1750, 994], [1792, 980], [1814, 944], [1806, 900], [1780, 870], [1750, 860]] },
-      { name: 'quarry-loop', pts: [[-1720, -960], [-1764, -976], [-1790, -1010], [-1776, -1048], [-1740, -1064], [-1700, -1050], [-1676, -1014], [-1684, -978], [-1720, -960]] },
-      { name: 'station-loop', pts: [[760, -1740], [722, -1756], [706, -1790], [720, -1822], [756, -1838], [794, -1826], [812, -1792], [800, -1760], [760, -1740]] },
+    const pt = Object.fromEntries(CAPTURE_POINTS.map(p => [p.id, p]));
+    const links = [
+      ['A', 'D'], ['D', 'J'], ['J', 'E'], ['E', 'K'], ['K', 'M'], ['M', 'C'],
+      ['C', 'B'], ['B', 'H'], ['H', 'L'], ['L', 'I'], ['I', 'A'],
+      ['G', 'A'], ['G', 'D'], ['G', 'C'], ['G', 'M'], ['G', 'K'], ['G', 'H'], ['G', 'I'],
     ];
+    const paths = [];
+    for (const [a, b] of links) {
+      const p1 = pt[a], p2 = pt[b];
+      if (!p1 || !p2) continue;
+      const dx = p2.x - p1.x, dz = p2.z - p1.z, len = Math.hypot(dx, dz) || 1;
+      const nx = -dz / len, nz = dx / len;
+      // gentle bow so long links read as country roads instead of rulers
+      const bow = Math.sin((a.charCodeAt(0) + b.charCodeAt(0)) * 1.7) * Math.min(110, len * .12);
+      const m1 = { x: p1.x + dx * .33 + nx * bow, z: p1.z + dz * .33 + nz * bow };
+      const m2 = { x: p1.x + dx * .66 + nx * bow * .7, z: p1.z + dz * .66 + nz * bow * .7 };
+      paths.push({ name: `${a}-${b}`, pts: [[p1.x, p1.z], [m1.x, m1.z], [m2.x, m2.z], [p2.x, p2.z]] });
+    }
+    // ring roads around the city and the larger settlements keep streets alive
+    const rings = [['city-ring', 'G', 118], ['resort-ring', 'K', 84], ['station-ring', 'M', 84], ['industry-ring', 'H', 78], ['quarry-ring', 'L', 78]];
+    for (const [name, id, r] of rings) {
+      const p = pt[id];
+      if (!p) continue;
+      const pts = [];
+      for (let i = 0; i <= 10; i++) {
+        const a = i / 10 * Math.PI * 2;
+        pts.push([p.x + Math.cos(a) * r, p.z + Math.sin(a) * r]);
+      }
+      paths.push({ name, pts });
+    }
     this.roadPaths = [];
     const roadMat = new THREE.MeshStandardMaterial({ color: 0x3f4038, roughness: .94, metalness: .02, polygonOffset: true, polygonOffsetFactor: -2 });
     const lineMat = new THREE.MeshBasicMaterial({ color: 0xa8a48a, transparent: true, opacity: .55 });
@@ -480,6 +496,7 @@ export class World {
       const x = (rng() - .5) * spread, z = (rng() - .5) * spread;
       const h = terrainHeight(x, z);
       if (h < .5 || h > 70) continue;
+      if (this.nearBase(x, z, 34)) continue;
       const s = .7 + rng() * 2.8;
       p.set(x, h, z); qq.setFromAxisAngle(up, rng() * 6.28); sc.set(s, s * (.5 + rng() * .6), s * (.8 + rng() * .5));
       m.compose(p, qq, sc); rocks.setMatrixAt(n++, m);
@@ -497,6 +514,7 @@ export class World {
       const h = terrainHeight(x, z);
       if (h < 2 || h > 56) continue;
       if (this.nearRoad(x, z, 3)) continue;
+      if (this.nearBase(x, z, 20)) continue;
       const s = .45 + rng() * 1.1;
       p.set(x, h + .2, z); qq.setFromAxisAngle(up, rng() * 6.28); sc.set(s, s * (.6 + rng() * .8), s);
       m.compose(p, qq, sc); shrubs.setMatrixAt(n++, m);
@@ -637,12 +655,32 @@ export class World {
     }
     if (b.hp <= 0) {
       b.destroyed = true; b.hp = 0;
-      b.group.rotation.z += (Math.random() - .5) * .06;
-      b.group.position.y -= .4;
-      for (const m of b.materials) if (m.color) m.color.setHex(0x232320);
+      // Collapse the shell down toward its own footprint and scatter rubble.
+      b.group.scale.y = .26 + Math.random() * .1;
+      b.group.rotation.y += (Math.random() - .5) * .22;
+      b.group.rotation.z += (Math.random() - .5) * .08;
+      b.group.position.y = this.groundAt(b.x, b.z) - .25;
+      for (const m of b.materials) if (m.color) m.color.setHex(0x26251f);
+      this.spawnRubble(b);
       return true;
     }
     return false;
+  }
+  spawnRubble(b) {
+    const r = Math.max(5, b.radius || 8);
+    const pb = new PartBuilder();
+    const n = 7 + Math.min(12, Math.round(r / 1.6));
+    const palette = [0x3a3833, 0x4a463e, 0x5a544a, 0x2e2d29, 0x6a6156];
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2, d = Math.random() * r * .9;
+      const w = 1 + Math.random() * 2.6, h = .4 + Math.random() * 1.4, dd = 1 + Math.random() * 2.4;
+      pb.box(w, h, dd, palette[(Math.random() * palette.length) | 0],
+        [Math.cos(a) * d, h / 2, Math.sin(a) * d], [0, Math.random() * 3, (Math.random() - .5) * .5]);
+    }
+    const mesh = pb.mesh(vertexMat(), false, true);
+    const g = new THREE.Group();
+    g.position.set(b.x, this.groundAt(b.x, b.z) + .05, b.z);
+    g.add(mesh); this.scene.add(g);
   }
   nearestBuilding(x, z, r = 30) {
     let best = null, bd = r * r;

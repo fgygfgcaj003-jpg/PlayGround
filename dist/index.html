@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#070b0e" />
   <title>RAVENFIELD — Ultimate Battle Simulator</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%23070b0e'/%3E%3Ccircle cx='32' cy='32' r='16' fill='none' stroke='%23e8614f' stroke-width='3'/%3E%3Cpath d='M32 6v14M32 44v14M6 32h14M44 32h14' stroke='%234b9fe8' stroke-width='3'/%3E%3C/svg%3E" />
-  <script type="module" crossorigin src="./assets/index-BtO48GQR.js"></script>
+  <script type="module" crossorigin src="./assets/index-B7y5OQ7f.js"></script>
   <link rel="stylesheet" crossorigin href="./assets/index-Dws-tfIE.css">
 </head>
 <body>
@@ -27,7 +27,7 @@
       </div>
       <div class="load-mid">
         <div class="load-title">TACTICAL DEPLOYMENT</div>
-        <div class="load-sub" id="load-status">GENERATING ISLAND CHAIN…</div>
+        <div class="load-sub" id="load-status">GENERATING ISLAND…</div>
         <div class="progress"><div id="load-bar"></div></div>
         <div class="load-pct" id="load-pct">0%</div>
         <div class="load-tip" id="load-tip">TIP // Capture points bleed enemy tickets. Hold more flags than the enemy to win.</div>
@@ -59,7 +59,7 @@
         <div class="eyebrow"><span class="line"></span> RAVENFIELD // ULTIMATE BATTLE SIMULATOR</div>
         <h1 class="logo">RAVEN<span>FIELD</span></h1>
         <div class="logo-sub">LARGE-SCALE ISLAND WARFARE</div>
-        <p class="menu-blurb">Two factions. One archipelago. Infantry, armour, air and sea assets under your command — with a full AI war raging around you.</p>
+        <p class="menu-blurb">Two factions. One giant island. Infantry, armour, air and sea assets under your command — with a full AI war raging around you.</p>
         <nav class="menu-buttons">
           <button class="mbtn primary" data-menu="play"><span class="idx">01</span><span class="lbl">PLAY</span><span class="hint">Deploy</span></button>
           <button class="mbtn" data-menu="instant"><span class="idx">02</span><span class="lbl">INSTANT ACTION</span><span class="hint">Quick battle</span></button>
@@ -72,10 +72,10 @@
       </div>
       <div class="menu-right">
         <div class="intel-card">
-          <div class="intel-head"><span>OPERATIONAL THEATRE</span><span class="tag">RAVEN ARCHIPELAGO</span></div>
+          <div class="intel-head"><span>OPERATIONAL THEATRE</span><span class="tag">RAVEN ISLAND</span></div>
           <div class="intel-map"><canvas id="menu-map" width="300" height="300"></canvas><div class="map-grid"></div></div>
           <div class="intel-stats">
-            <div><b>06</b><span>CAPTURE POINTS</span></div>
+            <div><b>13</b><span>CAPTURE POINTS</span></div>
             <div><b>02</b><span>FACTIONS</span></div>
             <div><b>14</b><span>VEHICLE CLASSES</span></div>
           </div>
@@ -256,14 +256,14 @@
     </header>
     <div class="about-wrap">
       <div class="about-hero glass">
-        <div class="eyebrow"><span class="line"></span> RAVEN ARCHIPELAGO // 06:40 LOCAL</div>
-        <h2>THE ISLANDS ARE THE<br/><span>BATTLEFIELD.</span></h2>
-        <p>The Blue Federation has pushed its carrier group into the western approaches. The Red Coalition holds the northern airfield and the eastern outpost. Between them lie a harbor, a landing beach, a reef chain and six flags that decide who owns the sea.</p>
+        <div class="eyebrow"><span class="line"></span> RAVEN ISLAND // 06:40 LOCAL</div>
+        <h2>ONE ISLAND IS<br/><span>THE BATTLEFIELD.</span></h2>
+        <p>The Blue Federation has pushed its carrier group into the southern approaches. The Red Coalition holds the northern airfield and the eastern outpost. Between them lie a harbor, a landing beach, a reef and a vast contested interior with a destructible city at its heart.</p>
         <p>You are one soldier in a war of dozens. Take a rifle, a tank, a helicopter, a fighter or a patrol boat. Capture. Hold. Bleed the enemy dry.</p>
         <div class="about-tags"><span>AI SQUADS</span><span>ARMOUR</span><span>AIR SUPERIORITY</span><span>NAVAL OPS</span><span>DYNAMIC WEATHER</span><span>RAGDOLL PHYSICS</span></div>
       </div>
       <div class="about-side">
-        <div class="glass about-box"><h3>THEATRE</h3><p>Six capture zones across a 3.2&nbsp;km archipelago: Airstrip, Landing, Harbor, Outpost, Reef and the Carrier. Full tactical map with live ownership.</p></div>
+        <div class="glass about-box"><h3>THEATRE</h3><p>Thirteen capture zones across a 5.4&nbsp;km island: Airstrip, Landing, Harbor, Outpost, Reef and the Carrier plus seven inland objectives. Full tactical map with live ownership.</p></div>
         <div class="glass about-box"><h3>SIMULATION</h3><p>Conquest tickets, squad AI, vehicle crews, parachute-free crash physics, persistent wreckage, destructible structures and a day/night cycle.</p></div>
         <div class="glass about-box"><h3>PERFORMANCE</h3><p>Adaptive resolution, instanced vegetation, LOD distance culling, pooled effects and a hardware probe that picks a preset for your device.</p></div>
         <div class="about-credits">RAVENFIELD: ULTIMATE BATTLE SIMULATOR · ORIGINAL BUILD · THREE.JS/WEBGL2<br/>NOT AFFILIATED WITH ANY EXISTING COMMERCIAL TITLE.</div>
@@ -392,7 +392,7 @@
   <div id="mapScreen" class="screen hidden">
     <header class="sub-top map-top">
       <button class="back" id="map-close">← CLOSE</button>
-      <div class="sub-title">TACTICAL MAP <span>// RAVEN ARCHIPELAGO</span></div>
+      <div class="sub-title">TACTICAL MAP <span>// RAVEN ISLAND</span></div>
       <div class="sub-right"><button class="ghost small" id="map-zoom-out">−</button><button class="ghost small" id="map-zoom-in">+</button></div>
     </header>
     <div class="tac-wrap">
@@ -437,12 +437,12 @@
       <div class="res-banner">
         <div class="eyebrow">OPERATION COMPLETE // AFTER ACTION REPORT</div>
         <h2 id="res-title">VICTORY</h2>
-        <div class="res-sub" id="res-sub">BLUE FEDERATION HOLDS THE ARCHIPELAGO</div>
+        <div class="res-sub" id="res-sub">BLUE FEDERATION HOLDS THE ISLAND</div>
       </div>
       <div class="res-grid">
         <div class="glass res-card"><h3>BATTLE</h3><div class="statline"><span>Duration</span><b id="res-time">--:--</b></div><div class="statline"><span>Final tickets</span><b id="res-tickets">350 — 0</b></div><div class="statline"><span>Flags held</span><b id="res-flags">2 — 4</b></div><div class="statline"><span>AI units deployed</span><b id="res-bots">40</b></div></div>
         <div class="glass res-card"><h3>YOUR SERVICE</h3><div class="statline"><span>Eliminations</span><b id="res-kills">0</b></div><div class="statline"><span>Deaths</span><b id="res-deaths">0</b></div><div class="statline"><span>Captures</span><b id="res-caps">0</b></div><div class="statline"><span>Vehicle time</span><b id="res-vehicle">00:00</b></div></div>
-        <div class="glass res-card res-wide"><h3>SITUATION REPORT</h3><p id="res-report">The battle for the archipelago has concluded.</p><div class="res-actions"><button class="ghost" id="res-menu">RETURN TO COMMAND</button><button class="solid" id="res-again">REDEPLOY</button></div></div>
+        <div class="glass res-card res-wide"><h3>SITUATION REPORT</h3><p id="res-report">The battle for the island has concluded.</p><div class="res-actions"><button class="ghost" id="res-menu">RETURN TO COMMAND</button><button class="solid" id="res-again">REDEPLOY</button></div></div>
       </div>
     </div>
   </div>
