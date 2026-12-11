@@ -203,14 +203,36 @@ export function buildAllBases(world) {
     };
   }
 
-  // ============================== F · CARRIER (open sea)
+  // ============================== F · CARRIER (amphibious assault group)
   {
     const carrier = buildCarrier(world, P.F.x, P.F.z);
+    const sp = carrier.spawns;
     S.F = {
-      infantry: carrier.spawns.infantry.map(p => ({ x: p.x, z: p.z })),
-      jets: carrier.spawns.jets.map(p => ({ ...p })),
-      helis: carrier.spawns.helis.map(p => ({ ...p })),
+      infantry: sp.infantry.map(p => ({ x: p.x, z: p.z })),
+      player: { ...sp.player },
+      jets: sp.jets.map(p => ({ ...p })),
+      helis: sp.helis.map(p => ({ ...p })),
       tanks: [], apcs: [], trucks: [], buggies: [], boats: [],
+      // Team-specific lowest-deck staging: each side has its own vehicles and
+      // its own landing craft moored inside the flooded stern dock.
+      byTeam: {
+        blue: {
+          infantry: sp.infantryBlue.map(p => ({ x: p.x, z: p.z })),
+          tanks: sp.tanks.slice(0, 2).map(p => ({ ...p })),
+          apcs: sp.apcs.slice(0, 2).map(p => ({ ...p })),
+          boats: sp.boats.filter((_, i) => i < 4).map(p => ({ ...p })),
+          jets: sp.jets.slice(0, 2).map(p => ({ ...p })),
+          helis: sp.helis.map(p => ({ ...p })), trucks: [], buggies: [],
+        },
+        red: {
+          infantry: sp.infantryRed.map(p => ({ x: p.x, z: p.z })),
+          tanks: sp.tanks.slice(2).map(p => ({ ...p })),
+          apcs: sp.apcs.slice(2).map(p => ({ ...p })),
+          boats: sp.boats.filter((_, i) => i >= 4).map(p => ({ ...p })),
+          jets: sp.jets.slice(2).map(p => ({ ...p })),
+          helis: [], trucks: [], buggies: [],
+        },
+      },
     };
     world.carrier = carrier;
   }

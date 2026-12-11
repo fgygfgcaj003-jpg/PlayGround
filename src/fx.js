@@ -120,7 +120,7 @@ export class FX {
     this.skidIdx = 0;
     // persistent team-coloured blood pools
     this.bloodMarks = [];
-    for (let i = 0; i < 48; i++) {
+    for (let i = 0; i < 512; i++) {
       const mat = new THREE.MeshBasicMaterial({ color: 0x6d2f26, transparent: true, opacity: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 });
       const m = new THREE.Mesh(skidGeo, mat);
       m.visible = false; m.renderOrder = 3; scene.add(m);
@@ -232,12 +232,14 @@ export class FX {
     s.mesh.material.opacity = .62;
   }
 
-  // Persistent team-coloured blood pool left where a soldier goes down.
+  // Persistent team-coloured blood pool left where a soldier is hit or falls.
+  // Pools never fade; the ring buffer only recycles once the whole pool is
+  // full, which keeps the battlefield permanently marked.
   bloodMark(pos, team = null, scale = 1) {
     const b = this.bloodMarks[this.bloodIdx % this.bloodMarks.length];
     this.bloodIdx++;
     if (!b) return;
-    b.life = 34; b.max = 34;
+    b.life = 1e9; b.max = 1e9;
     b.mesh.visible = true;
     b.mesh.position.set(pos.x, pos.y + .04, pos.z);
     b.mesh.rotation.set(0, rand(0, 6.28), 0);

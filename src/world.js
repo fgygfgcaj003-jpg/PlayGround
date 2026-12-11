@@ -136,8 +136,12 @@ void main(){
   float n2 = noise(vec2(vWorld.x, vWorld.z)*0.7 - vec2(t*0.25, t*0.18));
   float n3 = noise(vec2(vWorld.x, vWorld.z)*1.65 + vec2(-t*0.42, t*0.33));
   float n4 = noise(vec2(vWorld.x, vWorld.z)*3.4 + vec2(t*0.8, -t*0.6));
-  dx += (n1-0.5)*0.16 + (n2-0.5)*0.08 + (n3-0.5)*0.028 + (n4-0.5)*0.012;
-  dz += (n2-0.5)*0.16 + (n1-0.5)*0.08 + (n3-0.5)*0.024 + (n4-0.5)*0.012;
+  float dist = length(cameraPosition - vWorld);
+  // Damp the micro-wavelets with distance so the open sea reads as a soft,
+  // rolling swell instead of a field of aliased dark speckles.
+  float detail = 1.0 - smoothstep(40.0, 900.0, dist) * .95;
+  dx += ((n1-0.5)*0.15 + (n2-0.5)*0.07)*detail;
+  dz += ((n2-0.5)*0.15 + (n1-0.5)*0.07)*detail;
   vec3 N = normalize(vec3(-dx, 1.0, -dz));
   float shallow = smoothstep(-9.0, -0.5, h);
   vec3 base = mix(uDeep, uShallow, shallow*0.9);
@@ -148,19 +152,20 @@ void main(){
   float fres = pow(1.0 - max(dot(view,N),0.0), 3.0);
   vec3 col = mix(base, uSky, fres*0.58);
   vec3 H = normalize(uSunDir + view);
-  float spec = pow(max(dot(N,H),0.0), 260.0) * 1.7;
-  // Fine sun glitter from the high-frequency wavelets.
-  spec += pow(max(dot(normalize(N + vec3((n4-0.5)*0.08, 0.0, (n3-0.5)*0.08)), H), 0.0), 900.0) * 2.4;
+  float spec = pow(max(dot(N,H),0.0), 180.0) * .9;
   col += uSunColor * spec;
   float band = smoothstep(1.8, -0.2, h) * smoothstep(-3.8, -0.3, h);
   float foam = band * (0.35 + 0.65*smoothstep(0.40,0.72, noise(vec2(vWorld.x, vWorld.z)*0.32 + vec2(t*0.35, t*0.22))) + 0.28*smoothstep(0.48,0.82,n2));
   // Patchy surf instead of height-banded rings.
   foam += smoothstep(1.4,-0.4,h) * 0.26 * smoothstep(0.52,0.92, noise(vec2(vWorld.x, vWorld.z)*0.55 + vec2(t*0.5,-t*0.37)));
   // Sparse whitecaps driven by the extra noise octaves.
-  foam += smoothstep(0.92, 1.25, n3*0.65 + n4*0.45) * 0.16;
+  foam += smoothstep(0.94, 1.28, n3*0.65 + n4*0.45) * 0.07 * detail;
   col = mix(col, vec3(0.87,0.94,0.93), clamp(foam,0.0,1.0)*0.86);
   col *= (1.0 - uNight*0.62);
-  col = mix(col, uFogColor, smoothstep(1400.0, 3400.0, length(cameraPosition - vWorld))*0.7);
+  // Blend to the atmospheric horizon with distance; the old 1400 m falloff
+  // left the outer ocean almost black once the map was enlarged.
+  vec3 haze = mix(uSky, uFogColor, .45);
+  col = mix(col, haze, smoothstep(650.0, 5200.0, dist)*0.92);
   gl_FragColor = vec4(col, 1.0);
 }`;
 
@@ -326,7 +331,7 @@ export class World {
 
   buildTerrain() {
     const q = this.quality;
-    const seg = q === 'low' ? 160 : q === 'medium' ? 220 : q === 'ultra' ? 330 : 280;
+    const seg = q === 'low' ? 180 : q === 'medium' ? 260 : q === 'ultra' ? 440 : 340;
     const geo = new THREE.PlaneGeometry(WORLD, WORLD, seg, seg);
     geo.rotateX(-Math.PI / 2);
     const pos = geo.attributes.position;
@@ -363,11 +368,11 @@ export class World {
   buildWater() {
     const dm = makeDepthMap(512);
     this.depthMap = dm;
-    const geo = new THREE.PlaneGeometry(7200, 7200, this.quality === 'low' ? 80 : 180, this.quality === 'low' ? 80 : 180);
+    const geo = new THREE.PlaneGeometry(WORLD * 1.5, WORLD * 1.5, this.quality === 'low' ? 120 : 240, this.quality === 'low' ? 120 : 240);
     geo.rotateX(-Math.PI / 2);
     const uniforms = {
       uTime: { value: 0 }, uSunDir: { value: this.sunDir.clone() }, uSunColor: { value: new THREE.Color(0xffe6bf) },
-      uDeep: { value: new THREE.Color(0x062734) }, uShallow: { value: new THREE.Color(0x1b7f80) },
+      uDeep: { value: new THREE.Color(0x0b3445) }, uShallow: { value: new THREE.Color(0x268f8c) },
       uSky: { value: new THREE.Color(0xb9cdd2) }, uFogColor: { value: this.fogColor.clone() },
       uDepth: { value: dm.texture }, uNight: { value: 0 }, uStorm: { value: 0 }
     };
@@ -381,9 +386,14 @@ export class World {
   buildRoads() {
     const pt = Object.fromEntries(CAPTURE_POINTS.map(p => [p.id, p]));
     const links = [
-      ['A', 'D'], ['D', 'J'], ['J', 'E'], ['E', 'K'], ['K', 'M'], ['M', 'C'],
-      ['C', 'B'], ['B', 'H'], ['H', 'L'], ['L', 'I'], ['I', 'A'],
-      ['G', 'A'], ['G', 'D'], ['G', 'C'], ['G', 'M'], ['G', 'K'], ['G', 'H'], ['G', 'I'],
+      // central island
+      ['G', 'A'], ['G', 'I'], ['A', 'I'],
+      // north-west island
+      ['H', 'L'], ['L', 'B'], ['B', 'H'],
+      // north-east island
+      ['D', 'J'], ['J', 'E'], ['E', 'D'],
+      // southern island
+      ['C', 'M'], ['M', 'K'], ['K', 'C'],
     ];
     const paths = [];
     for (const [a, b] of links) {

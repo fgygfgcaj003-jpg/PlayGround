@@ -74,6 +74,7 @@ export class Vehicle {
     this.cargo = []; this.cargoMax = def.cargoMax || 0; this.inTransport = null;
     this.boarding = false; this.ejectPending = false; this.beached = false;
     this.transportPhase = 'load'; this.transportT = 0; this.reverseT = 0;
+    this.departDelay = spec.depart || 0;
 
     const baseY = this.groundY(spec.x || 0, spec.z || 0);
     if (type === 'jet') this.y = baseY + 1.45;
@@ -519,8 +520,10 @@ export class Vehicle {
       // Air targets make the crew pitch the nose up so the door gun can
       // reach aircraft passing overhead.
       this.pitch = lerp(this.pitch, clamp(pitchIn, -.55, .7), dt * 2.6);
-      this.roll = lerp(this.roll, clamp(rollIn, -.6, .6), dt * 2.6);
-      this.yaw += yawIn * dt * .9;
+      this.roll = lerp(this.roll, clamp(rollIn - yawIn * .22, -.62, .62), dt * 2.6);
+      // Real helicopters yaw briskly to bring the nose onto a target, but
+      // lose forward speed while doing it.
+      this.yaw += yawIn * dt * 1.55;
       this.speed = lerp(this.speed, fwdIn * 34 + Math.abs(pitchIn) * 14, dt * 1.4);
       const fwd = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(this.pitch, this.yaw, this.roll, 'YXZ'));
       this.pos.x += fwd.x * this.speed * dt;
@@ -689,7 +692,7 @@ export class Vehicle {
       }
     }
     // A landing craft can run its bow up the beach and unload.
-    this.beached = this.isLanding && this.transportPhase !== 'return' &&
+    this.beached = this.isLanding && this.transportPhase !== 'load' &&
       terrainHeight(this.pos.x, this.pos.z) > -1.4 && Math.abs(this.speed) < 9;
     if (this.beached) {
       this.speed *= (1 - dt * 3.4);
@@ -719,10 +722,23 @@ export class Vehicle {
       const rampTarget = (this.beached || this.transportPhase === 'load' || this.transportPhase === 'return') ? 0 : .72;
       this.def.ramp.rotation.x = lerp(this.def.ramp.rotation.x || 0, rampTarget, Math.min(1, dt * 2.2));
     }
+    // Realistic swell: long ocean rollers plus a faster chop, with the hull
+    // leaning into turns. Landing craft ride heavier than patrol boats.
     const t = this.game.time;
-    this.pos.y = Math.sin(t * 1.4 + this.pos.x * .01) * .35 + Math.sin(t * .8 + this.pos.z * .02) * .2;
+    const heavy = this.isLanding ? 1.35 : 1;
+    const swell = Math.sin(t * 1.15 + this.pos.x * .009 + this.pos.z * .006);
+    const chop = Math.sin(t * 2.3 + this.pos.z * .02);
+    const swell2 = Math.sin(t * .72 + this.pos.z * .013 + 1.7);
+    const speedK = clamp(Math.abs(this.speed) / Math.max(4, this.def.speed), 0, 1);
+    this.bank = lerp(this.bank || 0, -steer * (.10 + speedK * .08), Math.min(1, dt * 2.6));
+    this.pos.y = .15 + (swell * .26 + swell2 * .13 + chop * .05) * heavy;
     this.group.position.copy(this.pos);
-    this.group.rotation.set(Math.sin(t * 1.1) * .025, this.yaw, Math.sin(t * 1.5) * .03, 'YXZ');
+    this.group.rotation.set(
+      (swell2 * .055 + chop * .018 + speedK * .012) * heavy,
+      this.yaw,
+      (swell * .060 + chop * .015) * heavy + this.bank,
+      'YXZ'
+    );
     this.swimming = true;
     // wake / spray
     if (Math.abs(this.speed) > 5 && Math.random() < dt * 12) {
@@ -790,8 +806,9 @@ export class Vehicle {
       if ((this.cargo.length || this.passengers.length) && dist < 32) targetAlt = this.groundY(this.pos.x, this.pos.z) + 4.5;
       const altErr = targetAlt - this.pos.y;
       let lift = clamp(altErr * .07, -.8, 1);
-      const headingErr = clamp(diff, -.7, .7);
-      const fwd = air ? 1 : (dist > 34 ? 1 : 0);
+      const headingErr = clamp(diff * 1.15, -1, 1);
+      const turnPenalty = 1 - Math.min(.55, Math.abs(diff) * .45);
+      const fwd = (air ? 1 : (dist > 34 ? 1 : 0)) * turnPenalty;
       if (dist < 30 && !air) lift = clamp((this.groundY(this.pos.x, this.pos.z) + 1.5 - this.pos.y) * .12, -1, .35);
       return {
         lift, pitch: fwd * .42 + attackPitch, roll: air ? clamp(diff * .8, -.55, .55) : 0,

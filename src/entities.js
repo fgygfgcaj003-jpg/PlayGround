@@ -108,6 +108,12 @@ export class Soldier {
     this.health -= amount;
     if (!silent) this.game.fx.blood(this.headPos, this.team);
     if (this.isPlayer) this.game.onPlayerHit(amount, source);
+    // Wounded troops leave a permanent, team-coloured pool on the ground.
+    if (!silent && amount >= 4 && this.game.time - (this.lastBloodT || 0) > .4) {
+      this.lastBloodT = this.game.time;
+      const gy = this.game.world.groundAt(this.pos.x, this.pos.z);
+      if (gy > .2) this.game.fx.bloodMark(new THREE.Vector3(this.pos.x, gy, this.pos.z), this.team, rand(.3, .6));
+    }
     if (this.health <= 0) this.die(source);
     else if (!this.isPlayer && amount >= 26 && Math.random() < clamp(amount / 120, .08, .4)) {
       this.knockDown(source);

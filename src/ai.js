@@ -111,9 +111,9 @@ export class BotDirector {
     const c = this.game.world.carrier;
     if (!c) return false;
     const cx = c.position ? c.position.x : (c.x ?? 0);
-    const cz = c.position ? c.position.z : (c.z ?? 2100);
-    if (dist2(s.pos.x, s.pos.z, cx, cz) > 158) return false;
-    return this.game.world.groundAt(s.pos.x, s.pos.z) > 3;
+    const cz = c.position ? c.position.z : (c.z ?? 3850);
+    if (dist2(s.pos.x, s.pos.z, cx, cz) > 215) return false;
+    return this.game.world.groundAt(s.pos.x, s.pos.z) > .8;
   }
 
   // Choose an objective the bot can actually walk to. Used when the squad's
@@ -180,7 +180,7 @@ export class BotDirector {
     // point them at the ramp. Other squads form up normally. Each craft gets
     // its own group so both vessels actually carry troops.
     for (const team of ['blue', 'red']) {
-      const crafts = g.vehicles.filter(v => v.isLanding && v.team === team && !v.destroyed);
+      const crafts = g.vehicles.filter(v => v.isLanding && v.team === team && !v.destroyed && v.ai !== false);
       if (!crafts.length) continue;
       const assigned = new Set();
       for (const craft of crafts) {
@@ -308,7 +308,9 @@ export class BotDirector {
 
       if (ai.scanT <= 0) {
         ai.scanT = rand(.3, .55);
-        const found = this.findTarget(s);
+        // Opening staging phase: nobody starts shooting before the fleets meet.
+        const hold = g.matchTime < (g.combatHoldUntil || 0);
+        const found = hold ? null : this.findTarget(s);
         ai.target = found ? found.target : null;
         ai.targetVehicle = found ? found.isVehicle : false;
         ai.dist = found ? found.dist : 0;
@@ -359,9 +361,9 @@ export class BotDirector {
             ai.defend = true;
             let mx = s.pos.x, mz = s.pos.z;
             for (let k = 0; k < 8; k++) {
-              const a = Math.random() * 6.283, r = 5 + Math.random() * 22;
+              const a = Math.random() * 6.283, r = 4 + Math.random() * 20;
               const tx = s.pos.x + Math.cos(a) * r, tz = s.pos.z + Math.sin(a) * r;
-              if (g.world.groundAt(tx, tz) > 3.2) { mx = tx; mz = tz; break; }
+              if (g.world.groundAt(tx, tz) > 1.0) { mx = tx; mz = tz; break; }
             }
             ai.move = { x: mx, z: mz };
           }
@@ -483,8 +485,9 @@ export class BotDirector {
       } else s.swimT = 0;
       if (!Number.isFinite(s.pos.x) || !Number.isFinite(s.pos.z) || !Number.isFinite(s.pos.y) ||
         s.pos.y < Math.min(gh2, SEA_LEVEL) - 6) {
-        const base = g.capturePoints.find(c => g.captureState[c.id]?.owner === s.team) || g.capturePoints[0];
-        const sp = g.pickSpawn(base, 'infantry') || { x: base.x, z: base.z };
+        const carrier = g.capturePoints.find(c => c.id === 'F');
+        const base = carrier || g.capturePoints.find(c => g.captureState[c.id]?.owner === s.team) || g.capturePoints[0];
+        const sp = g.pickSpawn(base, 'infantry', s.team) || { x: base.x, z: base.z };
         s.pos.set(sp.x, g.world.groundAt(sp.x, sp.z), sp.z);
         s.swimming = false;
       }
@@ -572,11 +575,13 @@ export class BotDirector {
       for (const v of g.vehicles) {
         if (v.destroyed || v.controlled || v.inTransport || v.team !== s.team) continue;
         if (!(v.isLanding || v.type === 'truck' || v.type === 'apc' || v.type === 'heli')) continue;
+        if (v.isLanding && v.ai === false) continue; // reserved for the player
         if (v.isLanding && v.transportPhase !== 'load') continue;
         if (v.passengerSpace() <= 0) continue;
         const d = dist2(v.pos.x, v.pos.z, s.pos.x, s.pos.z);
         // Landing craft may be a beach walk away; other transports must be close.
-        const reach = v.isLanding ? (this.sameLand(s.pos, v.pos) ? 320 : 36) : 32;
+        // On the carrier the whole lowest deck is a short walk from the dock.
+        const reach = v.isLanding ? ((this.sameLand(s.pos, v.pos) || this.onCarrier(s)) ? 320 : 36) : 32;
         if (d > reach) continue;
         if (!v.isLanding && d > 12 && Math.abs(v.speed) > 5) continue;
         if (d < bd) { bd = d; bestV = v; }
@@ -688,32 +693,41 @@ export class BotDirector {
     this.vehicleScanT -= dt;
     if (this.vehicleScanT > 0) return;
     this.vehicleScanT = 1.2;
+    // Opening staging: hold offensive vehicle behaviour until the fleets are
+    // released, otherwise jets and patrol boats would engage immediately.
+    // Transport craft still launch and sail during this window so the crossing
+    // itself provides the roughly five-minute quiet opening.
+    const hold = g.matchTime < (g.combatHoldUntil || 0);
     for (const v of g.vehicles) {
       if (v.controlled || v.destroyed || v.inTransport) continue;
-      // Ground threat (used by tanks, helicopters and attack runs).
-      let best = null, bd = 380;
-      for (const s of g.soldiers) {
-        if (s.dead || s.team === v.team) continue;
-        const d = dist2(v.pos.x, v.pos.z, s.pos.x, s.pos.z);
-        if (d < bd) { bd = d; best = s; }
-      }
-      v.aiEnemy = best;
-
-      // Air-to-air awareness: fighters and helicopters actively hunt enemy
-      // aircraft instead of ignoring them.
-      if ((v.type === 'jet' || v.type === 'heli') && v.variant !== 'bomber') {
-        let bestAir = null, bad = 1200;
-        for (const o of g.vehicles) {
-          if (o === v || o.team === v.team || o.destroyed) continue;
-          if (o.type !== 'jet' && o.type !== 'heli') continue;
-          if (o.onGround && o.pos.y < 22) continue;
-          const d = dist2(v.pos.x, v.pos.z, o.pos.x, o.pos.z);
-          // Helicopters are not interceptors: only engage low, nearby aircraft
-          // instead of climbing to 200 m to chase a jet across the map.
-          if (v.type === 'heli' && (o.pos.y > 68 || d > 560)) continue;
-          if (d < bad) { bad = d; bestAir = o; }
+      if (hold) {
+        v.aiEnemy = null; v.aiAirTarget = null;
+      } else {
+        // Ground threat (used by tanks, helicopters and attack runs).
+        let best = null, bd = 380;
+        for (const s of g.soldiers) {
+          if (s.dead || s.team === v.team) continue;
+          const d = dist2(v.pos.x, v.pos.z, s.pos.x, s.pos.z);
+          if (d < bd) { bd = d; best = s; }
         }
-        v.aiAirTarget = bestAir;
+        v.aiEnemy = best;
+
+        // Air-to-air awareness: fighters and helicopters actively hunt enemy
+        // aircraft instead of ignoring them.
+        if ((v.type === 'jet' || v.type === 'heli') && v.variant !== 'bomber') {
+          let bestAir = null, bad = 1200;
+          for (const o of g.vehicles) {
+            if (o === v || o.team === v.team || o.destroyed) continue;
+            if (o.type !== 'jet' && o.type !== 'heli') continue;
+            if (o.onGround && o.pos.y < 22) continue;
+            const d = dist2(v.pos.x, v.pos.z, o.pos.x, o.pos.z);
+            // Helicopters are not interceptors: only engage low, nearby aircraft
+            // instead of climbing to 200 m to chase a jet across the map.
+            if (v.type === 'heli' && (o.pos.y > 68 || d > 560)) continue;
+            if (d < bad) { bad = d; bestAir = o; }
+          }
+          v.aiAirTarget = bestAir;
+        }
       }
 
       if (!v.ai) continue;
@@ -724,12 +738,16 @@ export class BotDirector {
         if (v.transportPhase === 'load') {
           // Wait near the friendly beach for troops and vehicles to walk out
           // to the ramp. Do not launch the assault until squads have had time
-          // to clamber aboard (or the embark deadline expires).
+          // to clamber aboard (or the embark deadline expires). Craft leave the
+          // carrier immediately so the long run to the island fills the opening
+          // staging window; weapons stay cold until combat is released.
           v.aiTarget = v.basePos;
           if (v.loadStart == null) v.loadStart = g.time;
           const waited = g.time - v.loadStart;
+          const delay = 4 + (v.departDelay || 0);
           const troopsAboard = v.passengers.length >= Math.min(10, v.seats);
-          if (waited > 6 && (troopsAboard || v.passengers.length >= 7 || waited > 26)) {
+          if (waited > delay &&
+            (troopsAboard || v.passengers.length >= 7 || waited > delay + 20)) {
             v.transportPhase = 'assault';
             v.transportT = 0;
             v.loadStart = null;
@@ -768,7 +786,7 @@ export class BotDirector {
             v.transportPhase = 'load'; v.transportT = 0; v.beached = false; v.loadStart = null;
           }
         }
-      } else if (!v.aiTarget || reached || Math.random() < .06) {
+      } else if (!hold && (!v.aiTarget || reached || Math.random() < .06)) {
         if (v.type === 'boat') {
           // patrol a random stretch of nearby open water
           let found = null;
@@ -811,14 +829,16 @@ export class BotDirector {
       const alive = g.soldiers.filter(s => s.team === team && !s.dead && !s.isPlayer).length;
       if (alive >= target) continue;
       if (m[team + 'Tickets'] <= 0) continue;
-      const bases = g.capturePoints.filter(c => g.captureState[c.id].owner === team);
+      const carrier = g.capturePoints.find(c => c.id === 'F');
+      const amphibious = carrier && (g.lastConfig?.mode === 'play' || g.lastConfig?.mode === 'instant');
+      const bases = amphibious ? [carrier] : g.capturePoints.filter(c => g.captureState[c.id].owner === team);
       if (!bases.length) continue;
       const count = Math.min(3, target - alive);
       for (let i = 0; i < count; i++) {
         const base = pick(bases);
-        const sp = g.pickSpawn(base, 'infantry');
+        const sp = g.pickSpawn(base, 'infantry', team);
         if (!sp) continue;
-        g.spawnBot(team, sp.x + rand(-4, 4), sp.z + rand(-4, 4));
+        g.spawnBot(team, sp.x + rand(-1.5, 1.5), sp.z + rand(-1.5, 1.5));
       }
     }
   }

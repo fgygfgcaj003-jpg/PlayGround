@@ -442,7 +442,8 @@ export class PlayerController {
   // lowered while boarding.
   beginBoard(v) {
     const g = this.game;
-    if (!v || v.destroyed || this.boarding) return;
+    // Landing craft are reserved for bot-led troop deployments.
+    if (!v || v.destroyed || v.isLanding || this.boarding) return;
     this.boarding = { v, from: this.s.pos.clone() };
     this.boardT = 0;
     this.aiming = false;
@@ -484,7 +485,7 @@ export class PlayerController {
 
   enterVehicle(v) {
     const g = this.game, s = this.s;
-    if (!v || v.destroyed) { this.boarding = null; return; }
+    if (!v || v.destroyed || v.isLanding) { this.boarding = null; return; }
     s.inVehicle = v; v.controlled = true; v.isPlayerVehicle = true;
     s.hidden = true; s.group.visible = false;
     this.aiming = false;

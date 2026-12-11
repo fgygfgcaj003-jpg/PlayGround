@@ -49,7 +49,8 @@ export class Game {
     this.settings = this.loadSettings();
     this.soundOn = this.settings.sound !== false;
     this.playerTeamPref = 'blue';
-    this.selectedSpawnId = 'B';
+    this.selectedSpawnId = 'F';
+    this.combatHoldUntil = 0;
     this.camPref = this.settings.camera || 'third';
     this.showMarkers = this.settings.markers !== false;
     this.keys = {};
@@ -452,8 +453,9 @@ export class Game {
       const bad = !Number.isFinite(s.pos.x) || !Number.isFinite(s.pos.z) || !Number.isFinite(s.pos.y) ||
         Math.abs(s.pos.x) > limit || Math.abs(s.pos.z) > limit || s.pos.y < -70;
       if (bad) {
-        const base = this.capturePoints.find(c => this.captureState[c.id]?.owner === s.team) || this.capturePoints[0];
-        const sp = this.pickSpawn(base, 'infantry') || { x: base.x, z: base.z };
+        const carrier = this.capturePoints.find(c => c.id === 'F');
+        const base = carrier || this.capturePoints.find(c => this.captureState[c.id]?.owner === s.team) || this.capturePoints[0];
+        const sp = this.pickSpawn(base, 'infantry', s.team) || { x: base.x, z: base.z };
         s.pos.set(sp.x, this.world.groundAt(sp.x, sp.z), sp.z);
         s.swimming = false;
       }
@@ -509,6 +511,9 @@ export class Game {
 
     this.lastConfig = cfg;
     this.inMatch = true; this.resultsShown = false; this.paused = false;
+    // Both sides spend the opening phase staging on the carrier. The first
+    // hostile contact is deliberately delayed to roughly five minutes.
+    this.combatHoldUntil = (cfg.mode === 'play' || cfg.mode === 'instant') ? 300 : 0;
     this.mapOpen = false; this.spectating = false; this.replay = null;
     this.matchTime = 0; this.crouch = false;
     this.playerTeamPref = cfg.team;
@@ -581,12 +586,19 @@ export class Game {
   }
 
   spawnPlayer(team, spawnId, mode) {
-    let base = this.capturePoints.find(c => c.id === spawnId && this.captureState[c.id].owner === team);
+    let base;
+    // Amphibious deployment: the player starts on the carrier's lowest deck.
+    if (mode !== 'testing' && mode !== 'sandbox') {
+      base = this.capturePoints.find(c => c.id === 'F');
+    }
+    if (!base) base = this.capturePoints.find(c => c.id === spawnId && this.captureState[c.id].owner === team);
     if (!base) base = this.capturePoints.find(c => c.id === spawnId);
     if (!base) base = this.capturePoints.find(c => this.captureState[c.id].owner === team);
     if (!base) base = this.capturePoints.find(c => c.id === (team === 'blue' ? 'B' : 'A'));
-    const sp = this.pickSpawn(base, 'infantry') || { x: base.x, z: base.z };
-    this.playerCtrl.spawn(team, sp.x + rand(-2, 2), sp.z + rand(-2, 2), 'rifleman');
+    let sp;
+    if (base.id === 'F' && this.world.spawns?.F?.player) sp = this.world.spawns.F.player;
+    else sp = this.pickSpawn(base, 'infantry', team) || { x: base.x, z: base.z };
+    this.playerCtrl.spawn(team, sp.x + rand(-1, 1), sp.z + rand(-1, 1), 'rifleman');
     this.player = this.playerCtrl.s;
     this.player.squadSize = 4;
     this.player.hidden = true;
@@ -596,14 +608,30 @@ export class Game {
   }
 
   spawnInitialBots() {
+    const carrier = this.capturePoints.find(c => c.id === 'F');
+    const amphibious = !!carrier && (this.lastConfig?.mode === 'play' || this.lastConfig?.mode === 'instant');
     for (const team of ['blue', 'red']) {
       const n = this.botTarget[team] || 0;
+      let made = 0, squad = 0;
+      if (amphibious) {
+        // Everyone musters on the carrier's lowest deck, split into blue and
+        // red halves of the flooded well dock.
+        while (made < n) {
+          const sp = this.pickSpawn(carrier, 'infantry', team);
+          if (!sp) break;
+          const groupSize = Math.min(4, n - made);
+          for (let k = 0; k < groupSize; k++, made++) {
+            this.spawnBot(team, sp.x + rand(-2.4, 2.4), sp.z + rand(-2.4, 2.4), null, squad);
+          }
+          squad++;
+        }
+        continue;
+      }
       const bases = this.capturePoints.filter(c => this.captureState[c.id].owner === team);
       const pool = bases.length ? bases : [this.capturePoints.find(c => c.id === (team === 'blue' ? 'B' : 'A'))].filter(Boolean);
-      let made = 0, squad = 0;
       while (made < n) {
         const base = pick(pool);
-        const sp = this.pickSpawn(base, 'infantry');
+        const sp = this.pickSpawn(base, 'infantry', team);
         if (!sp) break;
         const groupSize = Math.min(4, n - made);
         for (let k = 0; k < groupSize; k++, made++) {
@@ -614,17 +642,20 @@ export class Game {
     }
   }
 
-  pickSpawn(base, category = 'infantry') {
-    const arr = this.world.spawns?.[base.id]?.[category] || [];
+  pickSpawn(base, category = 'infantry', team = null) {
+    const sp = this.world.spawns?.[base.id];
+    const arr = (team && sp?.byTeam?.[team]?.[category]) || sp?.[category] || [];
     if (arr.length) return pick(arr);
     return { x: base.x + rand(-8, 8), z: base.z + rand(-8, 8) };
   }
 
   spawnBot(team, x, z, role, squad = null) {
     if (this.world.groundAt(x, z) < .35) {
-      const base = this.capturePoints.find(c => this.captureState[c.id].owner === team) ||
+      const carrier = this.capturePoints.find(c => c.id === 'F');
+      const base = carrier ||
+        this.capturePoints.find(c => this.captureState[c.id].owner === team) ||
         this.capturePoints.find(c => c.id === (team === 'blue' ? 'B' : 'A'));
-      const sp = this.pickSpawn(base, 'infantry');
+      const sp = this.pickSpawn(base, 'infantry', team);
       x = sp.x; z = sp.z;
     }
     const r = role || pick(['rifleman', 'rifleman', 'rifleman', 'medic', 'support', 'scout', 'engineer']);
@@ -641,18 +672,27 @@ export class Game {
   }
 
   spawnVehiclesForTeam(team, opts = {}) {
+    const carrier = this.capturePoints.find(c => c.id === 'F');
     const bases = opts.only
       ? this.capturePoints.filter(c => c.id === opts.only)
-      : this.capturePoints.filter(c => this.captureState[c.id].owner === team);
+      : this.capturePoints.filter(c => this.captureState[c.id].owner === team && c.id !== 'F');
+    if (!opts.only && carrier && (this.lastConfig?.mode === 'play' || this.lastConfig?.mode === 'instant' || opts.includeCarrier)) {
+      bases.push(carrier);
+    }
     const ai = opts.ai !== false;
     for (const base of bases) {
       const sp = this.world.spawns?.[base.id];
       if (!sp) continue;
+      // On the carrier each side has its own half of the lowest deck.
+      const teamSp = sp.byTeam?.[team] || null;
       for (const [cat, type] of VEHICLE_CATS) {
-        const list = sp[cat] || [];
+        const list = teamSp ? (teamSp[cat] || []) : (sp[cat] || []);
         for (const p of list) {
-          const landing = type === 'boat' && base.type === 'beach';
-          const v = new Vehicle(this, type, team, { x: p.x, z: p.z, yaw: p.yaw || 0, ai, landing, variant: p.variant });
+          const landing = type === 'boat' && (!!p.landing || base.type === 'beach' || base.type === 'carrier');
+          const v = new Vehicle(this, type, team, {
+            x: p.x, z: p.z, yaw: p.yaw || 0, ai: p.ai === false ? false : ai,
+            landing, variant: p.variant, depart: p.depart
+          });
           v.addMarker(this.markerTex);
           v.basePos.set(p.x, this.world.groundAt(p.x, p.z), p.z);
           this.vehicles.push(v);
@@ -756,13 +796,20 @@ export class Game {
     const pc = this.playerCtrl;
     if (!pc || !pc.s) return;
     const team = pc.team;
-    let bases = this.capturePoints.filter(c => this.captureState[c.id].owner === team);
-    if (!bases.length) bases = [this.capturePoints.find(c => c.id === (team === 'blue' ? 'B' : 'A'))];
-    let base = this.capturePoints.find(c => c.id === this.selectedSpawnId && this.captureState[c.id].owner === team);
-    if (!base) base = pick(bases.filter(Boolean));
+    let base;
+    // With the amphibious setup every reinforcement lands back on the carrier.
+    if (this.lastConfig?.mode === 'play' || this.lastConfig?.mode === 'instant') {
+      base = this.capturePoints.find(c => c.id === 'F');
+    }
+    if (!base) {
+      let bases = this.capturePoints.filter(c => this.captureState[c.id].owner === team);
+      if (!bases.length) bases = [this.capturePoints.find(c => c.id === (team === 'blue' ? 'B' : 'A'))];
+      base = this.capturePoints.find(c => c.id === this.selectedSpawnId && this.captureState[c.id].owner === team);
+      if (!base) base = pick(bases.filter(Boolean));
+    }
     if (!base) base = this.capturePoints[0];
-    const sp = this.pickSpawn(base, 'infantry') || { x: base.x, z: base.z };
-    pc.respawn(sp.x + rand(-3, 3), sp.z + rand(-3, 3));
+    const sp = this.pickSpawn(base, 'infantry', team) || { x: base.x, z: base.z };
+    pc.respawn(sp.x + rand(-1.5, 1.5), sp.z + rand(-1.5, 1.5));
     this.crouch = false;
     this.player = pc.s;
     this.updateTouchVisibility();
@@ -1164,7 +1211,8 @@ export class Game {
     const s = pc.s;
     let best = null, bd = 8;
     for (const v of this.vehicles) {
-      if (v.destroyed || v.controlled) continue;
+      // Landing craft are crewed and boarded by bots during the staged assault.
+      if (v.destroyed || v.controlled || v.isLanding) continue;
       const d = Math.hypot(v.pos.x - s.pos.x, v.pos.z - s.pos.z);
       if (d < bd) { bd = d; best = v; }
     }

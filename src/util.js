@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
-export const WORLD = 5400;
+export const WORLD = 9000;
 export const SEA_LEVEL = 0;
 export const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 export const lerp = (a, b, t) => a + (b - a) * t;
@@ -42,54 +42,61 @@ export function fbm2(x, y, oct = 4, seed = 0) {
 }
 
 // ---------------------------------------------------------------- ISLANDS
-// One giant island dominates the centre of the map. The lobes overlap so they
-// always fuse into a single connected coastline, giving a natural lumpy
-// silhouette without any detached islets. It is deliberately long (east-west)
-// and wide (north-south), leaving only a band of open ocean around the rim for
-// the carrier and amphibious landings.
+// Four distinct landmasses: one large central island (city, airstrip and
+// ridge) plus three separate outlying islands. The ellipses are deliberately
+// spaced so deep-water channels remain between every pair; there are no
+// land bridges or fused lobes.
 export const ISLANDS = [
-  { x: 0,     z: 0,    rx: 1950, rz: 980,  peak: 58, seed: 11, ridge: 1 },   // long core
-  { x: -1450, z: -80,  rx: 980,  rz: 820,  peak: 44, seed: 12, ridge: .5 },  // west lobe
-  { x: 1450,  z: 80,   rx: 1000, rz: 840,  peak: 46, seed: 13 },             // east lobe
-  { x: -180,  z: -760, rx: 1350, rz: 720,  peak: 50, seed: 14 },             // north lobe
-  { x: 200,   z: 780,  rx: 1400, rz: 760,  peak: 40, seed: 15 },             // south lobe
-  { x: -950,  z: -560, rx: 640,  rz: 540,  peak: 32, seed: 16 },             // north-west highland
-  { x: 980,   z: 560,  rx: 680,  rz: 560,  peak: 34, seed: 17 },             // south-east highland
+  // central crown island
+  { x: 0,     z: 0,     rx: 1350, rz: 980,  peak: 54, seed: 11, ridge: 1 },
+  // north-west industrial island
+  { x: -2150, z: -950,  rx: 820,  rz: 720,  peak: 36, seed: 21, ridge: .4 },
+  // north-east military island
+  { x: 2150,  z: -900,  rx: 850,  rz: 740,  peak: 38, seed: 31, ridge: .3 },
+  // southern resort / harbour island
+  { x: 450,   z: 2050,  rx: 1450, rz: 760,  peak: 34, seed: 41, ridge: .2 },
 ];
 
 export const CAPTURE_POINTS = [
-  { id: 'A', key: 'airstrip', name: 'AIRSTRIP', x: -700, z: -300, r: 62, start: 'red', alt: 28, type: 'air' },
-  { id: 'B', key: 'landing', name: 'LANDING', x: -1350, z: 300, r: 58, start: 'blue', alt: 6, type: 'beach' },
-  { id: 'C', key: 'harbor', name: 'HARBOR', x: -200, z: 880, r: 60, start: 'neutral', alt: 8, type: 'port' },
-  { id: 'D', key: 'outpost', name: 'OUTPOST', x: 1100, z: -280, r: 56, start: 'red', alt: 16, type: 'fort' },
-  { id: 'E', key: 'reef', name: 'REEF', x: 1700, z: 250, r: 58, start: 'neutral', alt: 7, type: 'reef' },
-  { id: 'F', key: 'carrier', name: 'CARRIER', x: 0, z: 2100, r: 70, start: 'blue', alt: 13, type: 'carrier' },
-  { id: 'G', key: 'city', name: 'CITY', x: 200, z: 100, r: 110, start: 'neutral', alt: 20, type: 'city' },
-  { id: 'H', key: 'industry', name: 'INDUSTRY', x: -1650, z: 150, r: 66, start: 'red', alt: 9, type: 'industry' },
-  { id: 'I', key: 'ridge', name: 'RIDGE', x: -350, z: -750, r: 62, start: 'neutral', alt: 36, type: 'fort' },
-  { id: 'J', key: 'docks', name: 'DOCKS', x: 1750, z: -120, r: 66, start: 'blue', alt: 7, type: 'port' },
-  { id: 'K', key: 'resort', name: 'RESORT', x: 1350, z: 600, r: 70, start: 'neutral', alt: 9, type: 'city' },
-  { id: 'L', key: 'quarry', name: 'QUARRY', x: -1350, z: -550, r: 68, start: 'red', alt: 12, type: 'industry' },
-  { id: 'M', key: 'station', name: 'STATION', x: 600, z: 950, r: 68, start: 'neutral', alt: 9, type: 'city' },
+  // central island
+  { id: 'A', key: 'airstrip', name: 'AIRSTRIP', x: -800, z: -250, r: 62, start: 'red', alt: 9, type: 'air' },
+  { id: 'G', key: 'city', name: 'CITY', x: 200, z: 100, r: 110, start: 'neutral', alt: 35, type: 'city' },
+  { id: 'I', key: 'ridge', name: 'RIDGE', x: -300, z: -600, r: 62, start: 'neutral', alt: 11, type: 'fort' },
+  // north-west island
+  { id: 'B', key: 'landing', name: 'LANDING', x: -2500, z: -1050, r: 58, start: 'blue', alt: 15, type: 'beach' },
+  { id: 'H', key: 'industry', name: 'INDUSTRY', x: -2150, z: -700, r: 66, start: 'red', alt: 16, type: 'industry' },
+  { id: 'L', key: 'quarry', name: 'QUARRY', x: -1950, z: -1200, r: 68, start: 'red', alt: 19, type: 'industry' },
+  // north-east island
+  { id: 'D', key: 'outpost', name: 'OUTPOST', x: 2150, z: -750, r: 56, start: 'red', alt: 32, type: 'fort' },
+  { id: 'E', key: 'reef', name: 'REEF', x: 1850, z: -1250, r: 58, start: 'neutral', alt: 10, type: 'reef' },
+  { id: 'J', key: 'docks', name: 'DOCKS', x: 2250, z: -1050, r: 66, start: 'blue', alt: 26, type: 'port' },
+  // southern island
+  { id: 'C', key: 'harbor', name: 'HARBOR', x: -100, z: 1750, r: 60, start: 'neutral', alt: 8, type: 'port' },
+  { id: 'K', key: 'resort', name: 'RESORT', x: 1250, z: 2200, r: 70, start: 'neutral', alt: 10, type: 'city' },
+  { id: 'M', key: 'station', name: 'STATION', x: 600, z: 2000, r: 68, start: 'neutral', alt: 23, type: 'city' },
+  // amphibious assault group, far south of the island chain
+  { id: 'F', key: 'carrier', name: 'CARRIER', x: 0, z: 3850, r: 42, start: 'blue', alt: 26, type: 'carrier' },
 ];
 
 export function baseById(id) { return CAPTURE_POINTS.find(b => b.id === id || b.key === id); }
 
 // Flattened building platforms. Level town squares so structures and spawns
-// sit flush with the ground instead of hanging off a hillside.
+// sit flush with the ground instead of hanging off a hillside. Heights track
+// the natural island relief so bases sit on the terrain instead of on raised
+// rectangular pads.
 const FLATS = [
-  { x: -700, z: -300, rx: 245, rz: 112, y: 28, feather: .2 },   // airstrip
-  { x: -1350, z: 300, rx: 120, rz: 92, y: 6, feather: .3 },     // landing beach
-  { x: -200, z: 880, rx: 120, rz: 96, y: 8, feather: .28 },     // harbor
-  { x: 1100, z: -280, rx: 110, rz: 96, y: 16, feather: .3 },    // outpost
-  { x: 1700, z: 250, rx: 86, rz: 68, y: 7, feather: .35 },      // reef post
-  { x: 200, z: 100, rx: 175, rz: 180, y: 20, feather: .24 },    // city (large)
-  { x: -1650, z: 150, rx: 118, rz: 100, y: 9, feather: .3 },    // industry
-  { x: -350, z: -750, rx: 108, rz: 96, y: 36, feather: .32 },   // ridge fort
-  { x: 1750, z: -120, rx: 116, rz: 100, y: 7, feather: .3 },    // docks
-  { x: 1350, z: 600, rx: 120, rz: 100, y: 9, feather: .3 },     // resort
-  { x: -1350, z: -550, rx: 116, rz: 100, y: 12, feather: .3 },  // quarry
-  { x: 600, z: 950, rx: 116, rz: 98, y: 9, feather: .3 },       // station
+  { x: -800, z: -250, rx: 260, rz: 120, y: 9, feather: .2 },    // airstrip
+  { x: -2500, z: -1050, rx: 120, rz: 92, y: 15, feather: .3 },  // landing beach
+  { x: -100, z: 1750, rx: 120, rz: 96, y: 8, feather: .28 },    // harbor
+  { x: 2150, z: -750, rx: 110, rz: 96, y: 32, feather: .3 },    // outpost
+  { x: 1850, z: -1250, rx: 86, rz: 68, y: 10, feather: .35 },   // reef post
+  { x: 200, z: 100, rx: 175, rz: 180, y: 35, feather: .24 },    // city (large)
+  { x: -2150, z: -700, rx: 118, rz: 100, y: 16, feather: .3 },  // industry
+  { x: -300, z: -600, rx: 108, rz: 96, y: 11, feather: .32 },   // ridge fort
+  { x: 2250, z: -1050, rx: 116, rz: 100, y: 26, feather: .3 },  // docks
+  { x: 1250, z: 2200, rx: 120, rz: 100, y: 10, feather: .3 },   // resort
+  { x: -1950, z: -1200, rx: 116, rz: 100, y: 19, feather: .3 }, // quarry
+  { x: 600, z: 2000, rx: 116, rz: 98, y: 23, feather: .3 },     // station
 ];
 
 function flatWeight(x, z, f) {
@@ -110,7 +117,12 @@ export function terrainHeight(x, z) {
     const ang = Math.atan2(dz, dx);
     d += 0.075 * Math.sin(ang * 3 + isle.seed) + 0.05 * Math.sin(ang * 7 + isle.seed * 2);
     const fall = clamp(1 - d, 0, 1);
-    if (fall > 0) h += isle.peak * Math.pow(fall, 1.35);
+    if (fall > 0) {
+      // A narrow coastal shelf lifts the sea floor to the shoreline, then the
+      // dome rises to the island peak. Without the shelf the steep exponent
+      // shrank every island to a small blob in the middle of its footprint.
+      h += 20 * smoothstep(0.02, 0.24, fall) + isle.peak * Math.pow(fall, 1.6);
+    }
   }
   if (h > -8) {
     const mask = smoothstep(-4, 14, h);
