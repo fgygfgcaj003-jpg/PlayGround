@@ -1,5 +1,10 @@
+import { FlightWorld } from './three-world.js';
+
 (()=>{
-const canvas=document.querySelector('#flight'),ctx=canvas.getContext('2d');
+const canvas=document.querySelector('#flight');
+const ctx={};
+let flightWorld=null;
+try{flightWorld=new FlightWorld(canvas)}catch(error){console.error('3D initialization failed:',error)}
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 let W=0,H=0,dpr=1,last=0,sceneTime=0,screen='welcome',selectedBranch='Britain',selectedMission=0,credits=0,lesson=0,lessonsDone=0,missionIsTraining=false,game=null,keys={},sound=true;
 const branches={Britain:{abbr:'RAF',aircraft:'SPITFIRE Mk V',color:'#9fae8a',accent:'#d8b27d',voice:'Royal Air Force'},Germany:{abbr:'LUFTWAFFE',aircraft:'MESSERSCHMITT Bf 109',color:'#8b9b8a',accent:'#c9b276',voice:'Luftwaffe'},USSR:{abbr:'VVS',aircraft:'YAKOVLEV Yak-9',color:'#9b8569',accent:'#d9a051',voice:'Soviet Air Force'}};
@@ -16,7 +21,7 @@ const training=[
  {title:'DIVE, THEN <em>DISAPPEAR.</em>',lead:'Use altitude and speed to break away. Do not stay in a bomber’s firing arc.',steps:[['Roll into the dive','Pitch down to build speed, then turn away.','S / A / D'],['Keep your speed','A quick pass gives the enemy less time to react.','SHIFT'],['Climb to safety','Recover smoothly before you run out of sky.','W']]},
  {title:'MARK, RELEASE, <em>CLIMB.</em>',lead:'A clean bombing run starts with patience. Pick your line, release, and get out.',steps:[['Line up the marker','Approach the target from a shallow dive.','W A S D'],['Release your payload','Drop when the target marker is under your nose.','B'],['Pull out','Climb away from the blast and flak.','W / SHIFT']]}
 ];
-function resize(){dpr=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;canvas.width=Math.floor(W*dpr);canvas.height=Math.floor(H*dpr);canvas.style.width=W+'px';canvas.style.height=H+'px';ctx.setTransform(dpr,0,0,dpr,0,0)}addEventListener('resize',resize);resize();
+function resize(){dpr=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;flightWorld?.resize();}addEventListener('resize',resize);resize();
 function switchScreen(name){screen=name;$$('.screen').forEach(el=>el.classList.add('hidden'));$('#game-hud').classList.toggle('hidden',name!=='game');if(name!=='game'){$('#'+name+'-screen')?.classList.remove('hidden')}document.body.classList.toggle('playing',name==='game')}
 function startSelect(){switchScreen('branch')}
 function setBranch(b){selectedBranch=b;$$('.branch-card').forEach(c=>c.classList.toggle('selected',c.dataset.branch===b));$('#briefing-aircraft').textContent=branches[b].aircraft;$('#briefing-branch').textContent=branches[b].voice.toUpperCase();$('#footer-branch').textContent=branches[b].abbr;}
@@ -54,6 +59,6 @@ if(game.m.type==='ground'||game.m.type==='naval'){ctx.fillStyle='#e2aa68';ctx.fo
 }
 }
 function update(dt){sceneTime+=dt;if(!game||screen!=='game')return;let g=game;g.elapsed+=dt;g.targetPhase+=dt;g.spawnTimer-=dt;g.fireTimer=Math.max(0,g.fireTimer-dt);g.toastTimer-=dt;if(g.toastTimer<=0){$('#objective-toast').style.opacity=.62}g.incomingTimer-=dt;if(!missionIsTraining&&g.incomingTimer<=0){g.incomingTimer=8+Math.random()*5;if(Math.random()<.54&&g.hull>0){g.hull=Math.max(0,g.hull-(7+Math.round(Math.random()*9)));g.damageTimer=.34;$('#hull').textContent=g.hull;$('#damage-flash').style.opacity='.85';setTimeout(()=>$('#damage-flash').style.opacity='0',140);$('#toast-text').textContent=g.hull<=25?'STRUCTURAL DAMAGE · WING CONTROL COMPROMISED':'Taking fire · break off and regroup';if(g.hull===0){g.crashed=true;$('#result-subtitle').textContent='Your wingmen called in your position. The sortie is over.';setTimeout(complete,400)}}}let steer=0,pitch=0;if(keys.a||keys.arrowleft)steer=-1;if(keys.d||keys.arrowright)steer=1;if(keys.w||keys.arrowup)pitch=-1;if(keys.s||keys.arrowdown)pitch=1;g.planeX=clamp(g.planeX+steer*dt*.55,-.7,.7);g.planeY=clamp(g.planeY+pitch*dt*.4,-.48,.48);g.bank+=(steer*.28-g.bank)*Math.min(1,dt*3);g.speed+=(keys.shift?34:-5)*dt;g.speed=clamp(g.speed,210,510);g.alt=clamp(g.alt-pitch*dt*105+((Math.abs(steer)>.5)?-dt*12:dt*4),600,7200);g.targetX=Math.sin(g.targetPhase*.56)*.32;g.targetY=Math.sin(g.targetPhase*.73)*.19;if(pointerDown&&Math.random()<dt*4)fire();$('#altitude').textContent=Math.round(g.alt).toLocaleString();$('#speed').textContent=Math.round(g.speed);$('#alt-fill').style.width=((g.alt-600)/6600*100)+'%';if(g.elapsed>(missionIsTraining?16:42)&&!g.finish)complete();}
-function frame(t){let dt=Math.min(.05,(t-last)/1000||0);last=t;update(dt);drawWorld();requestAnimationFrame(frame)}requestAnimationFrame(frame);
+function frame(t){let dt=Math.min(.05,(t-last)/1000||0);last=t;update(dt);if(flightWorld){flightWorld.render(game,screen)}else{drawWorld()}requestAnimationFrame(frame)}requestAnimationFrame(frame);
 // keep lesson button usable for a four-part practice loop, but after first take-off offer campaign.
 })();

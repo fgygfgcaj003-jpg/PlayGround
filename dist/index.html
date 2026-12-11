@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+  <meta name="theme-color" content="#101619" />
+  <title>Wings of History — Flight Simulator</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='8' fill='%23101619'/%3E%3Ctext x='32' y='47' text-anchor='middle' font-family='serif' font-size='48' fill='%23f1a355'%3EW%3C/text%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700;800;900&family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <script type="module" crossorigin src="/assets/index-DXnKe3AR.js"></script>
+  <link rel="stylesheet" crossorigin href="/assets/index-D_5ENusS.css">
+</head>
+<body>
+  <main id="app">
+    <canvas id="flight" aria-label="Flight simulator game scene"></canvas>
+    <div class="film-grain"></div>
+    <header class="topbar">
+      <a class="brand" href="#" aria-label="Wings of History home"><span class="brand-mark">W</span><span>WINGS OF <b>HISTORY</b><small>1942 · HISTORICAL FLIGHT SIMULATOR</small></span></a>
+      <div class="top-center"><span class="live-dot"></span> CAMPAIGN NETWORK <i>•</i> <span id="top-year">1942</span></div>
+      <div class="top-right"><span class="connection"><i></i> SIM LINK ACTIVE</span><button class="icon-btn" id="sound-toggle" title="Toggle sound">♫</button><button class="profile" title="Pilot profile">✦</button></div>
+    </header>
+    <section class="game-hud hidden" id="game-hud">
+      <div class="hud-mission"><span class="eyebrow">ACTIVE SORTIE <b id="mission-code">01</b></span><strong id="hud-objective">RANGE PRACTICE</strong><small id="hud-subtitle">Engage the target aircraft</small></div>
+      <div class="hud-center"><span class="hud-label">ALTITUDE</span><strong><span id="altitude">2,450</span><small> M</small></strong><div class="alt-bar"><i id="alt-fill"></i></div></div>
+      <div class="hud-stats"><div><span>IAS</span><b id="speed">318</b><small> KM/H</small></div><div><span>HULL</span><b id="hull">100</b><small>%</small></div><div><span>AMMO</span><b id="ammo">240</b></div></div>
+      <button class="pause-btn" id="pause-btn">Ⅱ</button>
+      <div class="objective-toast" id="objective-toast"><span class="toast-icon">◎</span><span><b>MISSION OBJECTIVE</b><small id="toast-text">Line up your sights and fire</small></span></div>
+      <div class="reticle" id="reticle"><span></span></div>
+      <div class="damage-flash" id="damage-flash"></div>
+      <div class="flight-help"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> <span>FLIGHT</span><kbd>SPACE</kbd> <span>FIRE</span><kbd>SHIFT</kbd> <span>BOOST</span></div>
+    </section>
+    <section class="screen welcome-screen" id="welcome-screen">
+      <div class="welcome-copy">
+        <div class="eyebrow"><span class="eyebrow-line"></span> A LIVING FLIGHT SIMULATOR <span class="year-pill">1942 — 2026</span></div>
+        <h1>THE SKY<br>IS <em>YOURS.</em></h1>
+        <p>Take the controls. Change the course of history.<br>Every mission is a story written in the clouds.</p>
+        <div class="welcome-actions"><button class="primary-btn" id="begin-btn">BEGIN FLIGHT <span>↗</span></button><span class="platform-note">DESIGNED FOR <b>PC</b> <i>+</i> <b>MOBILE</b></span></div>
+        <div class="pilot-note"><span class="pilot-avatar">✦</span><span><b>YOUR FLIGHT INSTRUCTOR</b><small>“Easy on the stick. The sky will teach you the rest.”</small></span><span class="voice-tag">VOICE READY <i></i></span></div>
+      </div>
+      <div class="welcome-visual-label"><span>01 / 04</span><i></i> NORTH SEA · DAWN PATROL</div>
+    </section>
+    <section class="screen branch-screen hidden" id="branch-screen">
+      <div class="screen-heading"><div class="eyebrow"><span class="eyebrow-line"></span> YOUR CAMPAIGN BEGINS</div><h2>CHOOSE YOUR <em>WINGS.</em></h2><p>Three air forces. Three perspectives. Your story is yours to write.</p></div>
+      <div class="branch-grid" id="branch-grid">
+        <button class="branch-card selected" data-branch="Britain"><span class="card-index">01 / RAF</span><span class="flag flag-uk">✦</span><span class="branch-name">BRITAIN</span><span class="branch-meta">ROYAL AIR FORCE · 1942</span><span class="aircraft-name">SUPERMARINE SPITFIRE Mk V</span><span class="card-arrow">↗</span></button>
+        <button class="branch-card" data-branch="Germany"><span class="card-index">02 / LUFTWAFFE</span><span class="flag flag-de">✚</span><span class="branch-name">GERMANY</span><span class="branch-meta">LUFTWAFFE · 1942</span><span class="aircraft-name">MESSERSCHMITT Bf 109</span><span class="card-arrow">↗</span></button>
+        <button class="branch-card" data-branch="USSR"><span class="card-index">03 / VVS</span><span class="flag flag-ussr">★</span><span class="branch-name">USSR</span><span class="branch-meta">SOVIET AIR FORCE · 1942</span><span class="aircraft-name">YAKOVLEV Yak-9</span><span class="card-arrow">↗</span></button>
+      </div>
+      <div class="branch-footer"><span><b>01</b> TRAINING SORTIE <i>→</i> <b>02</b> CHOOSE YOUR CAMPAIGN</span><button class="primary-btn" id="branch-continue">CONFIRM AIRCRAFT <span>↗</span></button></div>
+    </section>
+    <section class="screen briefing-screen hidden" id="briefing-screen">
+      <div class="briefing-layout"><div class="briefing-main"><div class="eyebrow"><span class="eyebrow-line"></span> FLIGHT SCHOOL <span class="lesson-count">LESSON 01 / 04</span></div><h2 id="lesson-title">FIRST, <em>THE BASICS.</em></h2><p class="briefing-lead" id="lesson-lead">A good pilot learns to feel the aircraft before asking it to fight.</p><div class="lesson-steps" id="lesson-steps"></div><div class="briefing-controls"><button class="primary-btn" id="lesson-start">TAKE THE CONTROLS <span>↗</span></button><span class="control-tip">NO PRESSURE. YOU CAN REPLAY TRAINING ANYTIME.</span></div></div><aside class="briefing-aside"><span class="aside-kicker">TODAY'S AIRCRAFT</span><div class="plane-silhouette">✈</div><b id="briefing-aircraft">SPITFIRE Mk V</b><span id="briefing-branch">ROYAL AIR FORCE</span><div class="aside-divider"></div><div class="instructor-quote"><span>✦</span><p>“A steady hand beats a fast one. Watch the horizon.”</p><small>— FLIGHT INSTRUCTOR</small></div><div class="aside-progress"><span>TRAINING PROGRESS</span><b>0 <small>/ 4 LESSONS</small></b><div><i></i></div></div></aside></div>
+    </section>
+    <section class="screen mission-screen hidden" id="mission-screen">
+      <div class="screen-heading mission-heading"><div class="eyebrow"><span class="eyebrow-line"></span> CAMPAIGN BOARD · <span id="campaign-nation">RAF</span></div><h2>YOUR NEXT <em>SORTIE.</em></h2><p>The front is always moving. Pick a mission and make your mark.</p></div>
+      <div class="mission-layout"><div class="mission-list" id="mission-list"></div><aside class="mission-detail" id="mission-detail"><div class="map-box"><span class="map-coord">54° 22' N — 02° 41' E</span><div class="map-lines"></div><span class="map-pin">◎</span><span class="map-label">NORTH SEA</span></div><div class="mission-info"><span class="eyebrow" id="detail-type">TRAINING · 12 MIN</span><h3 id="detail-title">GUNNERY<br>FAMILIARIZATION</h3><p id="detail-desc">Learn to lead your target and fire a controlled burst. Your instructor will guide you through every step.</p><div class="mission-reward"><span>COMPLETION REWARD</span><b>✦ <strong id="detail-reward">+250</strong> CREDITS</b></div><button class="primary-btn" id="launch-mission">LAUNCH SORTIE <span>↗</span></button></div></aside></div>
+      <div class="campaign-bottom"><span><b>✦ <span id="credits">0</span></b> CREDITS EARNED</span><span>WINGMEN <b>02</b> <i>· YOUR AI SQUADRON IS READY</i></span></div>
+    </section>
+    <section class="screen pause-screen hidden" id="pause-screen"><div class="pause-card"><div class="eyebrow">SORTIE PAUSED</div><h2>TAKE A <em>BREATHER.</em></h2><p>Your squadron is holding position.</p><button class="primary-btn" id="resume-btn">RESUME FLIGHT <span>↗</span></button><button class="text-btn" id="return-menu">RETURN TO CAMPAIGN</button></div></section>
+    <section class="screen result-screen hidden" id="result-screen"><div class="result-card"><div class="eyebrow"><span class="eyebrow-line"></span> SORTIE COMPLETE</div><h2 id="result-title">WELL <em>FLOWN.</em></h2><p id="result-subtitle">The squadron made it home.</p><div class="result-stats"><div><span>TARGETS</span><b id="result-kills">0</b></div><div><span>ACCURACY</span><b id="result-accuracy">—</b></div><div><span>REWARD</span><b id="result-credits">+250</b></div></div><button class="primary-btn" id="continue-campaign">BACK TO CAMPAIGN <span>↗</span></button></div></section>
+    <footer class="bottom-bar"><span>WINGS OF HISTORY <i>©</i> <span id="footer-year">1942</span> <b>—</b> 2026</span><span class="footer-center"><i></i> ALL FLIGHT DATA SAVED LOCALLY</span><span>FICTIONAL FLIGHT SIMULATION <b>·</b> <span id="footer-branch">RAF</span></span></footer>
+  </main>
+</body>
+</html>
