@@ -493,8 +493,8 @@ export class BotDirector {
         s.pos.y < Math.min(gh2, SEA_LEVEL) - 6) {
         const amphibious = g.lastConfig?.mode === 'play' || g.lastConfig?.mode === 'instant';
         const carrier = amphibious ? g.capturePoints.find(c => c.id === 'F') : null;
-        const base = carrier || g.capturePoints.find(c => g.captureState[c.id]?.owner === s.team) ||
-          g.capturePoints.find(c => c.id === (s.team === 'blue' ? 'B' : 'A'));
+        const base = carrier || g.capturePoints.find(c => c.id !== 'F' && g.captureState[c.id]?.owner === s.team) ||
+          g.capturePoints.find(c => c.id === (s.team === 'blue' ? 'B' : 'A') && c.id !== 'F');
         if (!base) continue;
         const sp = g.pickSpawn(base, 'infantry', s.team) || { x: base.x, z: base.z };
         s.pos.set(sp.x, g.world.groundAt(sp.x, sp.z), sp.z);

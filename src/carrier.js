@@ -343,12 +343,42 @@ export function buildCarrier(world, centerX, centerZ) {
   const fwdDeck = W(0, -80);
   world.addSurface(fwdDeck.x, fwdDeck.z, BEAM / 2 + 4, 120, FLIGHT_Y);
   world.addSurface(cx + 16, cz + 62, 17, 75, FLIGHT_Y, .13);
+
+  // Stair/ladder route from the lowest vehicle deck to the hangar/flight-deck
+  // level.  A set of overlapping stepped surfaces keeps infantry from falling
+  // through the carrier while crossing the central aft transition.
+  const ladder = W(-18, 36);
+  const stairLevels = [
+    [DRY_Y, 8], [5.0, 8], [8.2, 8], [11.4, 8], [14.6, 8],
+    [17.8, 8], [21.0, 8], [24.2, 8], [27.2, 10]
+  ];
+  for (let i = 0; i < stairLevels.length; i++) {
+    const [y, hd] = stairLevels[i];
+    const z = ladder.z + i * 5.2;
+    world.addSurface(ladder.x, z, 5.5, hd, y);
+  }
+
+  // Physical rails and rungs provide a clear visual ladder route.
+  for (const sx of [-21, -15]) {
+    const rail = W(sx, 40);
+    b.box(.35, 26, .35, 0x858a82, [sx, 13.0, 40]);
+  }
+  for (let i = 0; i < 10; i++) {
+    const rz = 36 - i * 5.2;
+    const rung = W(-18, rz);
+    b.box(6.2, .28, .28, 0x9a9b8a, [-18, DRY_Y + i * 2.7, rz]);
+  }
   // Island superstructure colliders.
   world.addCollider(cx - 28, cz + 18, 9.5, 27, 0);
   world.addCollider(cx - 27, cz + 12, 8, 19, 0);
   world.addCollider(cx - 24, cz + 6, 5.5, 9, 0);
   // Divider between the two embarkation halves (low enough to see over).
   world.addCollider(cx, cz - 146, 1.2, 52, 0);
+
+  // Openings around the stern do not permit units to drop below the hull.
+  // A broad carrier footprint catches recovery just before the ground probe
+  // reaches the sea, and remains harmless outside the ship.
+  world.addSurface(cx, cz, BEAM / 2 + 4, 220, DRY_Y);
 
   // ------------------------------------------------------------- SPAWN POINTS
   const teamInf = (side) => {

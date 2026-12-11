@@ -455,8 +455,8 @@ export class Game {
       if (bad) {
         const amphibious = this.lastConfig?.mode === 'play' || this.lastConfig?.mode === 'instant';
         const carrier = amphibious ? this.capturePoints.find(c => c.id === 'F') : null;
-        const base = carrier || this.capturePoints.find(c => this.captureState[c.id]?.owner === s.team) ||
-          this.capturePoints.find(c => c.id === (s.team === 'blue' ? 'B' : 'A'));
+        const base = carrier || this.capturePoints.find(c => c.id !== 'F' && this.captureState[c.id]?.owner === s.team) ||
+          this.capturePoints.find(c => c.id === (s.team === 'blue' ? 'B' : 'A') && c.id !== 'F');
         if (!base) continue;
         const sp = this.pickSpawn(base, 'infantry', s.team) || { x: base.x, z: base.z };
         s.pos.set(sp.x, this.world.groundAt(sp.x, sp.z), sp.z);
@@ -590,17 +590,22 @@ export class Game {
 
   spawnPlayer(team, spawnId, mode) {
     let base;
-    // Amphibious deployment: the player starts on the carrier's lowest deck.
-    if (mode !== 'testing' && mode !== 'sandbox') {
+    // Amphibious deployment is carrier-only.  Testing/sandbox use owned land
+    // insertion points and never place a player on the carrier.
+    if (mode === 'play' || mode === 'instant') {
       base = this.capturePoints.find(c => c.id === 'F');
     }
-    if (!base) base = this.capturePoints.find(c => c.id === spawnId && this.captureState[c.id].owner === team);
-    if (!base) base = this.capturePoints.find(c => c.id === spawnId);
-    if (!base) base = this.capturePoints.find(c => this.captureState[c.id].owner === team);
-    if (!base) base = this.capturePoints.find(c => c.id === (team === 'blue' ? 'B' : 'A'));
+    if (!base) base = this.capturePoints.find(c => c.id === spawnId && c.id !== 'F' && this.captureState[c.id]?.owner === team);
+    if (!base) base = this.capturePoints.find(c => c.id !== 'F' && this.captureState[c.id]?.owner === team);
+    if (!base) base = this.capturePoints.find(c => c.id === (team === 'blue' ? 'B' : 'A') && c.id !== 'F');
     let sp;
-    if (base.id === 'F' && this.world.spawns?.F?.player) sp = this.world.spawns.F.player;
-    else sp = this.pickSpawn(base, 'infantry', team) || { x: base.x, z: base.z };
+    if (base?.id === 'F') {
+      const teamSp = this.pickSpawn(base, 'infantry', team);
+      sp = teamSp || this.world.spawns?.F?.byTeam?.[team]?.infantry?.[0] || null;
+    } else {
+      sp = base ? (this.pickSpawn(base, 'infantry', team) || { x: base.x, z: base.z }) : null;
+    }
+    if (!sp) return;
     this.playerCtrl.spawn(team, sp.x + rand(-1, 1), sp.z + rand(-1, 1), 'rifleman');
     this.player = this.playerCtrl.s;
     this.player.squadSize = 4;
@@ -665,8 +670,8 @@ export class Game {
       const amphibious = this.lastConfig?.mode === 'play' || this.lastConfig?.mode === 'instant';
       const carrier = amphibious ? this.capturePoints.find(c => c.id === 'F') : null;
       const base = carrier ||
-        this.capturePoints.find(c => this.captureState[c.id].owner === team) ||
-        this.capturePoints.find(c => c.id === (team === 'blue' ? 'B' : 'A'));
+        this.capturePoints.find(c => c.id !== 'F' && this.captureState[c.id]?.owner === team) ||
+        this.capturePoints.find(c => c.id === (team === 'blue' ? 'B' : 'A') && c.id !== 'F');
       const sp = base ? this.pickSpawn(base, 'infantry', team) : null;
       if (sp) { x = sp.x; z = sp.z; }
       else return null;
@@ -699,7 +704,9 @@ export class Game {
       // On the carrier each side has its own half of the lowest deck.
       const teamSp = sp.byTeam?.[team] || null;
       for (const [cat, type] of VEHICLE_CATS) {
-        const list = teamSp ? (teamSp[cat] || []) : (sp[cat] || []);
+        // F is a reserved team-specific staging base.  Never use generic lists
+        // or an unscoped fallback for it.
+        const list = teamSp ? (teamSp[cat] || []) : (base.id === 'F' ? [] : (sp[cat] || []));
         for (const p of list) {
           const landing = type === 'boat' && (!!p.landing || base.type === 'beach' || base.type === 'carrier');
           const v = new Vehicle(this, type, team, {
@@ -810,12 +817,13 @@ export class Game {
     if (!pc || !pc.s) return;
     const team = pc.team;
     let base;
-    // With the amphibious setup every reinforcement lands back on the carrier.
+    // Reinforcements stay on the faction-specific carrier staging in amphibious
+    // modes, and on faction-held islands outside them.
     if (this.lastConfig?.mode === 'play' || this.lastConfig?.mode === 'instant') {
       base = this.capturePoints.find(c => c.id === 'F');
     }
     if (!base) {
-      let bases = this.capturePoints.filter(c => this.captureState[c.id].owner === team);
+      let bases = this.capturePoints.filter(c => c.id !== 'F' && this.captureState[c.id]?.owner === team);
       if (!bases.length) bases = [this.capturePoints.find(c => c.id === (team === 'blue' ? 'B' : 'A'))];
       base = this.capturePoints.find(c => c.id === this.selectedSpawnId && this.captureState[c.id].owner === team);
       if (!base) base = pick(bases.filter(Boolean));

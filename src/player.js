@@ -295,8 +295,8 @@ export class PlayerController {
     if (!Number.isFinite(s.pos.x) || !Number.isFinite(s.pos.z) || !Number.isFinite(s.pos.y) ||
       s.pos.y < Math.min(gh, SEA_LEVEL) - 9) {
       const team = s.team;
-      const base = g.capturePoints.find(c => g.captureState[c.id]?.owner === team) ||
-        g.capturePoints.find(c => c.id === (team === 'blue' ? 'B' : 'A'));
+      const base = g.capturePoints.find(c => c.id !== 'F' && g.captureState[c.id]?.owner === team) ||
+        g.capturePoints.find(c => c.id === (team === 'blue' ? 'B' : 'A') && c.id !== 'F');
       if (!base) return;
       const sp = g.pickSpawn(base, 'infantry', team) || { x: base.x, z: base.z };
       s.pos.set(sp.x, g.world.groundAt(sp.x, sp.z), sp.z);
