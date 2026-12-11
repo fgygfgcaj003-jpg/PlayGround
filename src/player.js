@@ -150,7 +150,8 @@ export class PlayerController {
       const d = (cp.x - s.pos.x) ** 2 + (cp.z - s.pos.z) ** 2;
       if (d < bd) { bd = d; best = cp; }
     }
-    if (!best) best = this.game.capturePoints[0];
+    if (!best) best = this.game.capturePoints.find(c => c.id === (s.team === 'blue' ? 'B' : 'A'));
+    if (!best) return;
     this.lookYaw = Math.atan2(-(best.x - s.pos.x), -(best.z - s.pos.z));
     this.lookPitch = -.04;
     this.updateCamera(1, true);
@@ -294,8 +295,11 @@ export class PlayerController {
     if (!Number.isFinite(s.pos.x) || !Number.isFinite(s.pos.z) || !Number.isFinite(s.pos.y) ||
       s.pos.y < Math.min(gh, SEA_LEVEL) - 9) {
       const team = s.team;
-      const base = g.capturePoints.find(c => g.captureState[c.id]?.owner === team) || g.capturePoints[0];
-      s.pos.set(base.x, g.world.groundAt(base.x, base.z), base.z);
+      const base = g.capturePoints.find(c => g.captureState[c.id]?.owner === team) ||
+        g.capturePoints.find(c => c.id === (team === 'blue' ? 'B' : 'A'));
+      if (!base) return;
+      const sp = g.pickSpawn(base, 'infantry', team) || { x: base.x, z: base.z };
+      s.pos.set(sp.x, g.world.groundAt(sp.x, sp.z), sp.z);
       this.vy = 0; this.onGround = true;
     }
     s.pos.x = clamp(s.pos.x, -limit, limit);

@@ -453,8 +453,11 @@ export class Game {
       const bad = !Number.isFinite(s.pos.x) || !Number.isFinite(s.pos.z) || !Number.isFinite(s.pos.y) ||
         Math.abs(s.pos.x) > limit || Math.abs(s.pos.z) > limit || s.pos.y < -70;
       if (bad) {
-        const carrier = this.capturePoints.find(c => c.id === 'F');
-        const base = carrier || this.capturePoints.find(c => this.captureState[c.id]?.owner === s.team) || this.capturePoints[0];
+        const amphibious = this.lastConfig?.mode === 'play' || this.lastConfig?.mode === 'instant';
+        const carrier = amphibious ? this.capturePoints.find(c => c.id === 'F') : null;
+        const base = carrier || this.capturePoints.find(c => this.captureState[c.id]?.owner === s.team) ||
+          this.capturePoints.find(c => c.id === (s.team === 'blue' ? 'B' : 'A'));
+        if (!base) continue;
         const sp = this.pickSpawn(base, 'infantry', s.team) || { x: base.x, z: base.z };
         s.pos.set(sp.x, this.world.groundAt(sp.x, sp.z), sp.z);
         s.swimming = false;
@@ -644,19 +647,29 @@ export class Game {
 
   pickSpawn(base, category = 'infantry', team = null) {
     const sp = this.world.spawns?.[base.id];
-    const arr = (team && sp?.byTeam?.[team]?.[category]) || sp?.[category] || [];
-    if (arr.length) return pick(arr);
-    return { x: base.x + rand(-8, 8), z: base.z + rand(-8, 8) };
+    if (!team) return null;
+    const arr = sp?.byTeam?.[team]?.[category];
+    if (Array.isArray(arr) && arr.length) return pick(arr);
+    // Team-specific data exists, but this category is absent: do not leak
+    // coordinates from generic or the opposing faction's spawn lists.
+    if (sp?.byTeam?.[team]) return null;
+    // Unscoped base coordinates are allowed only for genuinely shared points.
+    const generic = sp?.[category];
+    if (base.id === 'F') return null;
+    if (Array.isArray(generic) && generic.length) return pick(generic);
+    return null;
   }
 
   spawnBot(team, x, z, role, squad = null) {
     if (this.world.groundAt(x, z) < .35) {
-      const carrier = this.capturePoints.find(c => c.id === 'F');
+      const amphibious = this.lastConfig?.mode === 'play' || this.lastConfig?.mode === 'instant';
+      const carrier = amphibious ? this.capturePoints.find(c => c.id === 'F') : null;
       const base = carrier ||
         this.capturePoints.find(c => this.captureState[c.id].owner === team) ||
         this.capturePoints.find(c => c.id === (team === 'blue' ? 'B' : 'A'));
-      const sp = this.pickSpawn(base, 'infantry', team);
-      x = sp.x; z = sp.z;
+      const sp = base ? this.pickSpawn(base, 'infantry', team) : null;
+      if (sp) { x = sp.x; z = sp.z; }
+      else return null;
     }
     const r = role || pick(['rifleman', 'rifleman', 'rifleman', 'medic', 'support', 'scout', 'engineer']);
     const s = this.spawnSoldier(team, r, x, z, { yaw: rand(0, 6.283) });
@@ -807,7 +820,8 @@ export class Game {
       base = this.capturePoints.find(c => c.id === this.selectedSpawnId && this.captureState[c.id].owner === team);
       if (!base) base = pick(bases.filter(Boolean));
     }
-    if (!base) base = this.capturePoints[0];
+    if (!base) base = this.capturePoints.find(c => c.id === (team === 'blue' ? 'B' : 'A'));
+    if (!base) return;
     const sp = this.pickSpawn(base, 'infantry', team) || { x: base.x, z: base.z };
     pc.respawn(sp.x + rand(-1.5, 1.5), sp.z + rand(-1.5, 1.5));
     this.crouch = false;

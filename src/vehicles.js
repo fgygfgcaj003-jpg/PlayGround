@@ -1208,8 +1208,8 @@ export class Vehicle {
       v.ai = true;
       v.speed = 0;
       if (g.ai) {
-        const targets = g.capturePoints.filter(c => g.captureState[c.id].owner !== v.team);
-        v.aiTarget = targets.length ? pick(targets) : pick(g.capturePoints);
+        const targets = g.capturePoints.filter(c => c.type !== 'carrier' && g.captureState[c.id].owner !== v.team);
+        v.aiTarget = targets.length ? pick(targets) : null;
       }
     }
     this.cargo.length = 0;

@@ -217,7 +217,8 @@ export class BotDirector {
       const guards = ownPoints
         .filter(c => c.type !== 'carrier')
         .sort((a, b) => (guardOrder[a.type] ?? 4) - (guardOrder[b.type] ?? 4));
-      const fallback = ownPoints[0] || g.capturePoints[0];
+      const fallback = ownPoints[0] || g.capturePoints.find(c => c.id === (team === 'blue' ? 'B' : 'A')) ||
+        g.capturePoints.find(c => g.captureState[c.id]?.owner === team);
       const list = [];
       for (let squad = 0; squad < 10; squad++) {
         const defending = squad >= 7;
@@ -235,7 +236,10 @@ export class BotDirector {
   objectiveFor(s) {
     const list = this.squadTarget[s.team] || [];
     const sq = s.aiSquad ?? 0;
-    return list[sq % Math.max(1, list.length)] || this.game.capturePoints[0];
+    if (list.length) return list[sq % list.length];
+    const g = this.game;
+    return g.capturePoints.find(c => g.captureState[c.id]?.owner === s.team) ||
+      g.capturePoints.find(c => c.id === (s.team === 'blue' ? 'B' : 'A')) || null;
   }
 
   los(a, b) {
@@ -487,8 +491,11 @@ export class BotDirector {
       } else s.swimT = 0;
       if (!Number.isFinite(s.pos.x) || !Number.isFinite(s.pos.z) || !Number.isFinite(s.pos.y) ||
         s.pos.y < Math.min(gh2, SEA_LEVEL) - 6) {
-        const carrier = g.capturePoints.find(c => c.id === 'F');
-        const base = carrier || g.capturePoints.find(c => g.captureState[c.id]?.owner === s.team) || g.capturePoints[0];
+        const amphibious = g.lastConfig?.mode === 'play' || g.lastConfig?.mode === 'instant';
+        const carrier = amphibious ? g.capturePoints.find(c => c.id === 'F') : null;
+        const base = carrier || g.capturePoints.find(c => g.captureState[c.id]?.owner === s.team) ||
+          g.capturePoints.find(c => c.id === (s.team === 'blue' ? 'B' : 'A'));
+        if (!base) continue;
         const sp = g.pickSpawn(base, 'infantry', s.team) || { x: base.x, z: base.z };
         s.pos.set(sp.x, g.world.groundAt(sp.x, sp.z), sp.z);
         s.swimming = false;
@@ -802,8 +809,8 @@ export class BotDirector {
           }
           v.aiTarget = found || { x: v.basePos.x, z: v.basePos.z };
         } else {
-          const targets = g.capturePoints.filter(c => g.captureState[c.id].owner !== v.team);
-          v.aiTarget = targets.length ? pick(targets) : pick(g.capturePoints);
+          const targets = g.capturePoints.filter(c => c.type !== 'carrier' && g.captureState[c.id].owner !== v.team);
+          v.aiTarget = targets.length ? pick(targets) : null;
         }
       }
     }

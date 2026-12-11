@@ -73,7 +73,9 @@ export class UI {
   _firstOwned(team) {
     const g = this.game;
     const owned = g.capturePoints.filter(c => g.captureState[c.id].owner === team);
-    const chosen = owned.find(c => c.key === 'landing' || c.key === 'airstrip') || owned[0] || g.capturePoints[0];
+    const preferredId = team === 'blue' ? 'B' : 'A';
+    const chosen = owned.find(c => c.id === preferredId) || owned.find(c => c.key === 'landing' || c.key === 'airstrip') ||
+      owned[0] || g.capturePoints.find(c => c.id === preferredId);
     return chosen.id;
   }
 
