@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#101a20" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='5' fill='%23101a20'/%3E%3Ctext x='16' y='23' text-anchor='middle' font-size='21' font-family='Arial' fill='%23d8e66c'%3ES%3C/text%3E%3C/svg%3E" />
+  <title>SKYWARD — Flight Operations</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700;800&family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="sim-root">
+    <canvas id="flight-canvas"></canvas>
+    <div class="vignette"></div>
+    <header class="topbar">
+      <div class="brand"><div class="brand-mark">S</div><div><b>SKYWARD</b><span>FLIGHT OPERATIONS</span></div></div>
+      <div class="top-center"><i></i> OPERATIONAL THEATER <strong>CHANNEL COAST · 1944</strong></div>
+      <div class="top-right"><span class="signal"><i></i> LINK STABLE</span><button class="icon-btn" id="sound-btn" title="Toggle audio">♫</button><button class="icon-btn" id="pause-btn" title="Pause">Ⅱ</button></div>
+    </header>
+    <section class="mission-strip" id="mission-strip">
+      <div class="mission-label"><span class="eyebrow">ACTIVE SORTIE</span><b id="mission-name">COASTAL INTERCEPT</b></div>
+      <div class="objective"><span class="objective-dot"></span><span id="objective-text">Destroy hostile aircraft</span></div>
+      <div class="waypoint"><span>WAYPOINT</span><b id="waypoint-dist">2.4</b><small>KM</small></div>
+    </section>
+    <div class="hud" id="hud">
+      <div class="hud-left">
+        <div class="hud-card vitals"><div class="hud-title">AIRFRAME <span id="airframe-label">100%</span></div><div class="bar"><i id="health-bar"></i></div><div class="vital-row"><span>ENGINE <b id="engine-label">NOMINAL</b></span><span>AMMO <b id="ammo-label">240</b></span></div></div>
+        <div class="hud-card flight-readout"><span>ALTITUDE</span><b><span id="altitude">1,250</span><small>FT</small></b><span class="readout-divider"></span><span>IAS</span><b><span id="speed">218</span><small>MPH</small></b></div>
+      </div>
+      <div class="hud-right"><div class="compass"><span>N</span><div class="compass-line"></div><b id="heading">278°</b></div><div class="radar"><div class="radar-ring r1"></div><div class="radar-ring r2"></div><div class="radar-cross"></div><div class="radar-sweep"></div><span class="radar-player"></span><div id="radar-dots"></div></div><small class="radar-caption">TACTICAL DISPLAY</small></div>
+      <div class="reticle"><div class="reticle-ring"></div><div class="reticle-tick top"></div><div class="reticle-tick bottom"></div><div class="reticle-tick left"></div><div class="reticle-tick right"></div><span>+</span><div class="lead-marker" id="lead-marker"></div></div>
+      <div class="bottom-hud"><div class="throttle"><span>THROTTLE</span><div class="throttle-track"><i id="throttle-bar"></i></div><b id="throttle-value">78%</b></div><div class="controls-hint"><kbd>W</kbd><span>pitch</span> <kbd>A</kbd><kbd>D</kbd><span>bank</span> <kbd>SPACE</kbd><span>fire</span> <kbd>V</kbd><span>view</span></div><div class="radio-line"><span class="radio-tag">RADIO</span><span id="radio-text">Eagle Lead, tally bandits. Break right!</span></div></div>
+    </div>
+    <div class="target-callout" id="target-callout"><span>◉</span><b>BANDIT</b><small>· 0.8 KM</small></div>
+    <div id="damage-flash"></div>
+    <div class="screen-overlay" id="welcome-screen">
+      <div class="welcome-content">
+        <div class="welcome-kicker"><span>FIELD NOTES · VOL. 01</span><span>EST. 1944</span></div>
+        <h1>THE SKY<br><em>IS YOURS.</em></h1>
+        <p class="welcome-copy">A living air war. Feel the aircraft, read the weather, bring your wingmen home.</p>
+        <div class="pilot-card"><div class="pilot-avatar">✦</div><div><span class="eyebrow">NEW ASSIGNMENT</span><b>FLIGHT OFFICER · ROOKIE</b><small>12th Fighter Group · RAF Advanced Training Unit</small></div><span class="pilot-chevron">↗</span></div>
+        <button class="primary-btn" id="start-btn"><span>BEGIN FLIGHT</span><b>↗</b></button>
+        <div class="welcome-foot"><span>01 — ORIENTATION SORTIE</span><span>ENGLAND · 06:40 ZULU</span></div>
+      </div>
+      <div class="welcome-caption"><span>01 / 06</span><i></i> A NEW PILOT JOINS THE FIGHT</div>
+    </div>
+    <aside class="mission-panel" id="mission-panel">
+      <button class="close-panel" id="close-missions">×</button><span class="eyebrow">OPERATIONS ROOM · 12TH GROUP</span><h2>Choose your<br><em>sortie.</em></h2>
+      <div class="nation-select"><span>FLIGHT ASSIGNMENT</span><div id="nation-options"><button class="nation-option selected" data-nation="britain"><i class="roundel british"></i> GREAT BRITAIN <b>›</b></button><button class="nation-option" data-nation="germany"><i class="roundel german"></i> GERMANY <b>›</b></button><button class="nation-option" data-nation="ussr"><i class="roundel soviet"></i> USSR <b>›</b></button></div></div>
+      <div class="aircraft-select"><span>YOUR AIRCRAFT</span><div class="plane-card"><div class="plane-silhouette">✈</div><div><b id="plane-name">SPITFIRE Mk IX</b><small id="plane-class">SINGLE-ENGINE FIGHTER · 1943</small></div><strong>01</strong></div><div class="plane-stats"><span>TOP SPEED <b id="stat-speed">404 MPH</b></span><span>CLIMB <b id="stat-climb">3,450 FT/MIN</b></span><span>ARMAMENT <b id="stat-guns">2 × 20MM · 4 × .303</b></span></div></div>
+      <div class="mission-select"><span>MISSION BRIEFING</span><div class="mission-cards"><button class="mission-card selected" data-mission="intercept"><div><i>01</i><b>Coastal Intercept</b></div><small>Locate and break up an enemy fighter sweep.</small><span class="mission-meta">AIR COMBAT <b>+240 XP</b></span></button><button class="mission-card" data-mission="escort"><div><i>02</i><b>Bomber Escort</b></div><small>Stay with the formation until it clears the coast.</small><span class="mission-meta">ESCORT <b>+320 XP</b></span></button><button class="mission-card" data-mission="ground"><div><i>03</i><b>Railway Strike</b></div><small>Disrupt supplies along the valley rail line.</small><span class="mission-meta">GROUND ATTACK <b>+280 XP</b></span></button><button class="mission-card" data-mission="training"><div><i>04</i><b>Flight School · 10 lessons</b></div><small>Controls, takeoff, combat, formation and safe landing.</small><span class="mission-meta">TRAINING <b>+150 XP</b></span></button></div></div>
+      <button class="primary-btn launch-btn" id="launch-btn"><span>FLY SORTIE</span><b>↗</b></button>
+      <div class="panel-foot"><span>FLIGHT HOURS <b id="hours-stat">00.0</b></span><span>REPUTATION <b>CADET</b></span></div>
+    </aside>
+    <div class="pause-panel" id="pause-panel"><span class="eyebrow">SORTIE PAUSED</span><h2>Take a breath,<br><em>pilot.</em></h2><button class="primary-btn" id="resume-btn"><span>RESUME FLIGHT</span><b>↗</b></button><button class="text-btn" id="mission-menu-btn">RETURN TO OPERATIONS</button></div>
+    <div class="result-toast" id="result-toast"><b id="result-title">TARGET DESTROYED</b><span id="result-copy">Confirmed kill · +120 XP</span></div>
+    <div class="touch-controls" id="touch-controls"><div class="touch-stick" id="touch-stick"><i></i></div><div class="touch-actions"><button id="touch-fire">FIRE</button><button id="touch-throttle">THRUST</button></div></div>
+    <div class="loading-tag" id="loading-tag">LOADING THEATER <span>···</span></div>
+  </div>
+  <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js"}}</script>
+  <script type="module" src="game.js"></script>
+</body>
+</html>
