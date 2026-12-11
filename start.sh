@@ -74,12 +74,7 @@ timed "deployment-output" node -e '
 '
 
 # 4. Serve the built directory in the foreground on the requested port.
-# The runtime server accepts the public preview host and keeps the live-reload
-# channel; fall back to Vite preview when the runtime is unavailable.
-if [[ -n "${RUNTIME_DIR:-}" && -f "${RUNTIME_DIR}/scripts/default-start.mjs" ]]; then
-  echo "[timing] serve: start via runtime server (port ${PORT})"
-  exec node "${RUNTIME_DIR}/scripts/default-start.mjs"
-else
-  echo "[timing] serve: start via vite preview (port ${PORT})"
-  exec node node_modules/vite/bin/vite.js preview --host 0.0.0.0 --port "$PORT" --strictPort
-fi
+# Do not launch the runtime server from start.sh: public preview proxies the
+# fixed PORT directly and expects this process to serve the static output.
+echo "[timing] serve: start via vite preview (port ${PORT})"
+exec node node_modules/vite/bin/vite.js preview --host 0.0.0.0 --port "$PORT" --strictPort

@@ -328,9 +328,11 @@ export class BotDirector {
         craft = null;
       }
       if (craft) {
-        // Walk (or swim) to the landing craft ramp until picked up.
+        // Walk (or swim) to the landing craft ramp until picked up. The
+        // commit run stops only at the boarding radius, leaving tryBoarding()
+        // to perform the exact 4.2-unit pickup check.
         const d = dist2(s.pos.x, s.pos.z, craft.pos.x, craft.pos.z);
-        if (d > 3) { moveX = craft.pos.x - s.pos.x; moveZ = craft.pos.z - s.pos.z; }
+        if (d > 4.2) { moveX = craft.pos.x - s.pos.x; moveZ = craft.pos.z - s.pos.z; }
         s.aiming = false;
       } else if (this.deployT > 0) {
         // Assemble in one place; this is when bots visibly pile into the
@@ -667,6 +669,11 @@ export class BotDirector {
           if (s.team !== craft.team) continue;
           const d = dist2(craft.pos.x, craft.pos.z, s.pos.x, s.pos.z);
           if (d > loadRadius || d > 18) continue;
+          // Boarding is intentionally strict and actual, never proximity-only.
+          // Bots that are already committed remain within 4.2 units of the
+          // ramp in tryBoarding(), so addPassenger() here is the fallback used
+          // by the ferry manager while the craft is stationary in a dock.
+          if (d > 4.2) continue;
           if (!s.boardAt) s.boardAt = g.time + rand(.3, .7);
           if (g.time < s.boardAt) continue;
           if (craft.addPassenger(s)) {
@@ -736,18 +743,16 @@ export class BotDirector {
         const loaded = v.cargo.length || v.passengers.length;
         v.transportT = (v.transportT || 0) + 1.2;
         if (v.transportPhase === 'load') {
-          // Wait near the friendly beach for troops and vehicles to walk out
-          // to the ramp. Do not launch the assault until squads have had time
-          // to clamber aboard (or the embark deadline expires). Craft leave the
-          // carrier immediately so the long run to the island fills the opening
-          // staging window; weapons stay cold until combat is released.
+          // Hold at the friendly dock for the configured staging delay. A
+          // craft may depart only after real passengers or cargo have boarded;
+          // this lets cargo-only ferries sail without ever sending an empty hull.
           v.aiTarget = v.basePos;
           if (v.loadStart == null) v.loadStart = g.time;
           const waited = g.time - v.loadStart;
           const delay = 4 + (v.departDelay || 0);
           const troopsAboard = v.passengers.length >= Math.min(10, v.seats);
-          if (waited > delay &&
-            (troopsAboard || v.passengers.length >= 7 || waited > delay + 20)) {
+          const hasPayload = v.passengers.length > 0 || v.cargo.length > 0;
+          if (waited > delay && (troopsAboard || (v.passengers.length >= 7 && hasPayload))) {
             v.transportPhase = 'assault';
             v.transportT = 0;
             v.loadStart = null;

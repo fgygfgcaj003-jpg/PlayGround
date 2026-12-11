@@ -714,7 +714,11 @@ export class Vehicle {
       }
       const away = this.basePos ? Math.hypot(this.pos.x - this.basePos.x, this.pos.z - this.basePos.z) : 999;
       const canUnload = !this.isLanding || (this.transportPhase === 'assault' && away > 70);
-      if (canUnload && (this.cargo.length || this.passengers.length)) this.unloadAtShore();
+      // A loaded assault craft that has reached a shallow/firm objective is
+      // ashore even when the hull's exact height briefly oscillates at the
+      // shore line.  This makes unload deterministic for the ferry lifecycle.
+      if (canUnload && (this.cargo.length || this.passengers.length) &&
+          (this.transportPhase !== 'assault' || away > 70)) this.unloadAtShore();
     }
     // Animate the bow ramp: down for beaching / loading, raised while the
     // craft is underway so it reads unmistakably as a landing craft.
@@ -884,9 +888,12 @@ export class Vehicle {
       return { throttle: 0, steer: 0 };
     }
     // Landing craft deliberately run aground to put troops and vehicles on
-    // the beach; patrol boats steer around shoals. Once ashore (and not
-    // loading) back off the sand with reverse thrust.
+    // the beach. While payload is still aboard, hold stationary so the hull
+    // can unload; only reverse after unloadAtShore() has cleared the beach.
     if (this.isLanding && this.beached) {
+      if (this.transportPhase === 'assault' && (this.cargo.length || this.passengers.length)) {
+        return { throttle: 0, steer: 0 };
+      }
       return { throttle: -.65, steer: clamp(-diff * 1.1, -1, 1) };
     }
     if (this.isLanding && d < 80) {
