@@ -264,6 +264,54 @@ export function buildCarrier(world, centerX, centerZ) {
   for (const sx of [STAIR_X - STAIR_HW, STAIR_X + STAIR_HW]) {
     b.box(.18, 1.1, 22, 0x8f938c, [sx, FLIGHT_Y - 12, 212], [Math.atan2(FLIGHT_Y - STAIR_BASE, STAIR_STEPS * STAIR_RUN), 0, 0]);
   }
+
+  // ------------------------------------------------ STERN DECK WALKWAYS
+  // The flooded well dock no longer dead-ends at the water: two side catwalks
+  // run the length of the dock to a stern platform, and a short connector
+  // reaches the stair tower.  This is the continuous walkable route from the
+  // vehicle deck / landing craft up to the flight deck.
+  const CAT_X = 26.5, CAT_HW = 2.5, CAT_Z0 = 92, CAT_Z1 = 202;
+  for (const side of [-1, 1]) {
+    const x = side * CAT_X;
+    // segmented deck plates
+    for (let z = CAT_Z0 + 5; z < CAT_Z1; z += 10) {
+      b.box(CAT_HW * 2, .32, 9.4, (z / 10 | 0) % 2 ? 0x4a5358 : 0x424a4f, [x, 1.64, z]);
+      b.box(CAT_HW * 2 - .3, .05, .18, STRIPE, [x, 1.82, z - 4.4]);
+    }
+    // inner handrail (posts + two rails) keeps infantry out of the water
+    for (let z = CAT_Z0 + 2; z <= CAT_Z1; z += 6) {
+      b.box(.12, 1.25, .12, 0x8b9086, [x - side * (CAT_HW - .2), 2.45, z]);
+    }
+    b.box(.1, .1, CAT_Z1 - CAT_Z0, 0x9aa094, [x - side * (CAT_HW - .2), 3.02, (CAT_Z0 + CAT_Z1) / 2]);
+    b.box(.07, .07, CAT_Z1 - CAT_Z0, 0x737a70, [x - side * (CAT_HW - .2), 2.42, (CAT_Z0 + CAT_Z1) / 2]);
+    // outer kick plate against the hull wall
+    b.box(.18, .35, CAT_Z1 - CAT_Z0, 0x353c40, [x + side * (CAT_HW - .1), 1.95, (CAT_Z0 + CAT_Z1) / 2]);
+  }
+  // stern cross platform bridging both catwalks
+  b.box(59, .4, 13, 0x454d52, [0, 1.62, 206]);
+  for (let x = -27; x <= 27; x += 6) b.box(.12, 1.2, .12, 0x8b9086, [x, 2.42, 212.2]);
+  b.box(56, .1, .1, 0x9aa094, [0, 3.0, 212.2]);
+  // connector down to the stair tower
+  b.box(17, .38, 12, 0x4b5358, [33, 1.02, 217]);
+  b.box(2.2, .08, 12, STRIPE, [25.6, 1.23, 217]);
+  // stair-base landing plate and guide lights
+  b.box(16, .28, 4, 0x515a5e, [33, 1.06, 222]);
+  for (let i = 0; i < 5; i++) {
+    const z = 219 - i * 4.4;
+    b.box(.28, .18, .28, 0xffd27a, [40.4, 2.0, z]);
+  }
+  // overhead "DECK ACCESS" sign above the stair entrance
+  const signC = document.createElement('canvas'); signC.width = 512; signC.height = 128;
+  const sctx = signC.getContext('2d');
+  sctx.fillStyle = '#12312b'; sctx.fillRect(0, 0, 512, 128);
+  sctx.strokeStyle = '#e9b95a'; sctx.lineWidth = 6; sctx.strokeRect(8, 8, 496, 112);
+  sctx.font = 'bold 54px Arial'; sctx.fillStyle = '#f3e6b8'; sctx.textAlign = 'center';
+  sctx.fillText('DECK ACCESS ▲', 256, 62);
+  sctx.font = 'bold 28px Arial'; sctx.fillStyle = '#9fd8c4';
+  sctx.fillText('FLIGHT DECK / HANGAR', 256, 100);
+  const signTex = new THREE.CanvasTexture(signC); signTex.colorSpace = THREE.SRGBColorSpace;
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(9, 2.25), new THREE.MeshBasicMaterial({ map: signTex, transparent: true }));
+  sign.position.set(33, 5.0, 211.5); sign.rotation.y = Math.PI; group.add(sign);
   const hull = b.mesh(vertexMat()); group.add(hull);
 
   // Lowest-deck paint: lane arrows, dock name and hull number.
@@ -381,6 +429,31 @@ export function buildCarrier(world, centerX, centerZ) {
   const landing = W(STAIR_X - 11, 197);
   world.addSurface(landing.x, landing.z, 13, 5, FLIGHT_Y);
 
+  // Side catwalks, stern platform and stair connector are all walkable.
+  for (const side of [-1, 1]) {
+    const cat = W(side * CAT_X, (CAT_Z0 + CAT_Z1) / 2);
+    world.addSurface(cat.x, cat.z, CAT_HW, (CAT_Z1 - CAT_Z0) / 2, 1.8);
+  }
+  const sternDeck = W(0, 206);
+  world.addSurface(sternDeck.x, sternDeck.z, 29.5, 6.5, 1.8);
+  const stairLanding = W(33, 217);
+  world.addSurface(stairLanding.x, stairLanding.z, 8.5, 6, 1.2);
+
+  // Rails: keep infantry on the catwalks instead of letting them step into the
+  // flooded dock.  Vertically bounded so they never interfere with the flight
+  // deck far above.
+  for (const side of [-1, 1]) {
+    const inner = W(side * (CAT_X - CAT_HW + .3), (CAT_Z0 + CAT_Z1) / 2);
+    world.addCollider(inner.x, inner.z, .22, (CAT_Z1 - CAT_Z0) / 2, 0, -Infinity, 12);
+    const outer = W(side * (CAT_X + CAT_HW - .1), (CAT_Z0 + CAT_Z1) / 2);
+    world.addCollider(outer.x, outer.z, .3, (CAT_Z1 - CAT_Z0) / 2, 0, -Infinity, 12);
+  }
+  // stern rails, with the stair connector left open on the starboard side
+  const sternRail = W(0, 213.2);
+  world.addCollider(sternRail.x, sternRail.z, 22, .3, 0, -Infinity, 12);
+  const sternInner = W(0, 199.3);
+  world.addCollider(sternInner.x, sternInner.z, 24, .3, 0, -Infinity, 12);
+
   // Island superstructure colliders.
   world.addCollider(cx - 28, cz + 18, 9.5, 27, 0);
   world.addCollider(cx - 27, cz + 12, 8, 19, 0);
@@ -432,8 +505,16 @@ export function buildCarrier(world, centerX, centerZ) {
   const blueVeh = teamVehicles('blue'), redVeh = teamVehicles('red');
   const blueBoats = teamBoats('blue'), redBoats = teamBoats('red');
 
+  // Continuous deck-access route used by AI deck patrols: vehicle deck ->
+  // starboard catwalk -> stern platform -> stair tower -> flight deck.
+  const accessPath = [
+    [0, 88], [20, 88], [CAT_X, 94], [CAT_X, 140], [CAT_X, 190], [CAT_X, 204],
+    [33, 216], [36, 221], [36, 214], [36, 205], [36, 198], [30, 195],
+    [20, 190], [0, 170]
+  ].map(([lx, lz]) => W(lx, lz));
+
   return {
-    group, radar, dish, crewModels,
+    group, radar, dish, crewModels, accessPath,
     x: cx, z: cz,
     center: { x: cx, z: cz },
     deckY: FLIGHT_Y,

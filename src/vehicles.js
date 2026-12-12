@@ -1174,7 +1174,12 @@ export class Vehicle {
     if (v.inTransport || v.destroyed) return false;
     this.cargo.push(v);
     v.inTransport = this;
-    v.group.visible = false;
+    v.cargoSlot = this.cargo.length - 1;
+    // Cargo stays visible: vehicles are parked on the landing craft deck for
+    // the crossing instead of vanishing into an abstract hold.
+    v.group.visible = true;
+    if (v.marker) v.marker.visible = false;
+    v.speed = 0;
     return true;
   }
 
@@ -1182,8 +1187,21 @@ export class Vehicle {
   passengerSpace() { return Math.max(0, this.seats - this.passengers.length); }
 
   updateCargo(dt) {
-    if (this.group.parent) { /* keep the hidden cargo out of the render path */ }
-    this.group.visible = false;
+    const p = this.inTransport;
+    if (!p || p.destroyed) { this.inTransport = null; this.group.visible = true; return; }
+    const n = Math.max(1, p.cargo.length);
+    const i = Math.max(0, p.cargo.indexOf(this));
+    // Park vehicles in the LCU's vehicle bay, visible above the ramp.
+    const slotX = (i - (n - 1) / 2) * 3.8;
+    const slotZ = -2 - Math.floor(i / 2) * 7.5;
+    _v.set(slotX, 1.35, slotZ).applyAxisAngle(UP, p.yaw);
+    this.pos.set(p.pos.x + _v.x, p.pos.y + _v.y, p.pos.z + _v.z);
+    this.yaw = p.yaw;
+    this.group.visible = true;
+    this.group.position.copy(this.pos);
+    this.group.rotation.set(p.pitch || 0, this.yaw, p.bank || 0, 'YXZ');
+    this.group.scale.setScalar(.82);
+    if (this.marker) this.marker.visible = false;
   }
 
   // Find dry/firm ground around the bow and put cargo + passengers ashore.
@@ -1204,9 +1222,12 @@ export class Vehicle {
       const v = this.cargo[i];
       const p = spot(9 + i * 6, (i - (this.cargo.length - 1) / 2) * 6) || { x: this.pos.x + fwd.x * 10, z: this.pos.z + fwd.z * 10 };
       v.inTransport = null;
+      v.cargoSlot = null;
       v.pos.set(p.x, g.world.groundAt(p.x, p.z), p.z);
       v.y = v.pos.y;
       v.group.visible = true;
+      v.group.scale.setScalar(1);
+      if (v.marker) v.marker.visible = true;
       v.group.position.copy(v.pos);
       v.ai = true;
       v.speed = 0;

@@ -17,13 +17,13 @@ import { UI } from './ui.js';
 import { bindInput } from './input.js';
 import {
   isCarrierBase, isAmphibiousMode, usableSpawnBases, resolveSpawnBase,
-  defaultSpawnBase, recoverySpawnBase, canUseSpawnBase
+  defaultSpawnBase, recoverySpawnBase, canUseSpawnBase, openingOwner, homeStagingBase
 } from './spawnRules.js';
 
 const $ = id => document.getElementById(id);
 
 const BASE_SETTINGS = {
-  quality: 'high', adaptive: false, resolutionScale: 1, drawScale: 1,
+  quality: 'high', adaptive: true, resolutionScale: 1, drawScale: 1,
   shadows: 'high', fpsLimit: 60, weather: 'clear', camera: 'third', layout: 'auto',
   perf: true, replayCamera: true, markers: true, volume: .8, music: .35, radio: true,
   sensitivity: 1, stickScale: 1, invertY: false,
@@ -91,7 +91,7 @@ export class Game {
       $('fatal-msg').textContent = 'WebGL2 is required to run this simulation. ' + (err?.message || '');
       throw err;
     }
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     this.renderer.setSize(window.innerWidth, window.innerHeight, false);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -115,12 +115,10 @@ export class Game {
       this.settings.botCount = this.device.mobile ? 50 : 80;
     }
     this.quality = this.settings.quality;
-    // Desktop users get a crisp image even if an older saved profile asked
-    // for a reduced render scale.
-    if (!this.device.mobile) {
-      this.settings.adaptive = false;
-      this.settings.resolutionScale = Math.max(1, this.settings.resolutionScale || 1);
-    }
+    // Dynamic resolution is enabled on desktop too: it keeps the frame budget
+    // playable on integrated GPUs instead of forcing native resolution.
+    this.settings.adaptive = true;
+    if (this.device.mobile) this.settings.resolutionScale = Math.min(1, this.settings.resolutionScale || .9);
 
     this.fx = new FX(this.scene);
     this.audio = new AudioManager();
@@ -173,12 +171,13 @@ export class Game {
     if (!this.renderer) return;
     const q = this.settings.quality;
     const dpr = window.devicePixelRatio || 1;
-    const cap = q === 'low' ? 1.5 : q === 'medium' ? 2 : 2.5;
-    // Never let the dynamic scaler soften the image on desktop: keep at least
-    // 85% of native resolution so the scene stays crisp.
-    const dyn = this.settings.adaptive ? Math.max(.85, this.dynScale) : 1;
-    const scale = dyn * Math.max(.85, this.settings.resolutionScale || 1);
-    this.renderer.setPixelRatio(clamp(Math.min(dpr, cap) * scale, .85, 2.5));
+    // Keep the backing store inside a sane budget: a 4K/Retina canvas at 2.5x
+    // was the single biggest frame-time cost on mid-range GPUs.
+    const cap = q === 'low' ? 1 : q === 'medium' ? 1.25 : q === 'ultra' ? 1.75 : 1.5;
+    // Dynamic scaler may drop to 65% of native before quality steps down.
+    const dyn = this.settings.adaptive ? Math.max(.65, this.dynScale) : 1;
+    const scale = dyn * Math.max(.65, this.settings.resolutionScale || 1);
+    this.renderer.setPixelRatio(clamp(Math.min(dpr, cap) * scale, .6, 2.2));
     this.renderer.setSize(window.innerWidth, window.innerHeight, false);
     const sh = this.settings.shadows;
     this.renderer.shadowMap.enabled = sh !== 'off';
@@ -251,8 +250,11 @@ export class Game {
     await this.world.ready;
     this.capturePoints = this.world.capturePoints;
     for (const cp of this.capturePoints) {
+      // Opening layout: only the carrier is blue.  Every island flag starts
+      // neutral and is captured gradually during the match.
+      const owner = openingOwner(cp);
       this.captureState[cp.id] = {
-        owner: cp.start, progress: cp.start === 'neutral' ? 0 : 100,
+        owner, progress: owner === 'neutral' ? 0 : 100,
         captureTeam: null, contested: false
       };
       this.captureTime[cp.id] = 0;
@@ -484,11 +486,12 @@ export class Game {
       this.frameCount = 0; this.fpsClock = 0;
       this.hud?.setPerf(this.fps, Math.round(1000 / Math.max(1, this.fps)), `${this.settings.quality.toUpperCase()} ${Math.round(this.renderer.getPixelRatio() * 100)}%`);
     }
-    if (this.adaptClock > 2 && this.settings.adaptive && this.inMatch && !this.paused) {
+    if (this.adaptClock > 1.5 && this.settings.adaptive && this.inMatch && !this.paused) {
       this.adaptClock = 0;
       let changed = false;
-      if (this.fps < 40 && this.dynScale > .85) { this.dynScale = Math.max(.85, this.dynScale - .05); changed = true; }
-      else if (this.fps > 57 && this.dynScale < 1) { this.dynScale = Math.min(1, this.dynScale + .04); changed = true; }
+      if (this.fps < 30 && this.dynScale > .65) { this.dynScale = Math.max(.65, this.dynScale - .1); changed = true; }
+      else if (this.fps < 45 && this.dynScale > .65) { this.dynScale = Math.max(.65, this.dynScale - .05); changed = true; }
+      else if (this.fps > 57 && this.dynScale < 1) { this.dynScale = Math.min(1, this.dynScale + .035); changed = true; }
       if (changed) this.applyRendererSettings();
     }
   }
@@ -608,25 +611,23 @@ export class Game {
 
   spawnInitialBots() {
     const mode = this.lastConfig?.mode || 'play';
-    const amphibious = isAmphibiousMode(mode);
     for (const team of ['blue', 'red']) {
       const n = this.botTarget[team] || 0;
       let made = 0, squad = 0;
-      // Blue musters on its carrier staging in amphibious modes.  Red always
-      // uses red-held ground points and is never placed on the carrier.
-      let pool;
-      if (amphibious && team === 'blue') {
-        const carrier = this.capturePoints.find(isCarrierBase);
-        pool = carrier ? [carrier] : [];
-      } else {
-        pool = usableSpawnBases(this.capturePoints, this.captureState, team, mode)
-          .filter(b => !isCarrierBase(b));
+      // Bots deploy from every legal point for their faction, chosen at random:
+      // blue may also use its carrier staging in amphibious modes, red only
+      // ever uses red/neutral-held ground.  If a side holds nothing yet, it
+      // musters at its home staging point so the opening assault is not empty.
+      let pool = usableSpawnBases(this.capturePoints, this.captureState, team, mode);
+      if (!pool.length) {
+        const home = homeStagingBase(this.capturePoints, team);
+        pool = home ? [home] : [];
       }
       if (!pool.length) continue;
       while (made < n) {
         const base = pick(pool);
         const sp = this.pickSpawn(base, 'infantry', team);
-        if (!sp) break;
+        if (!sp) { if (pool.length > 1) pool = pool.filter(b => b !== base); else break; continue; }
         const groupSize = Math.min(4, n - made);
         for (let k = 0; k < groupSize; k++, made++) {
           this.spawnBot(team, sp.x + rand(-2.4, 2.4), sp.z + rand(-2.4, 2.4), null, squad);

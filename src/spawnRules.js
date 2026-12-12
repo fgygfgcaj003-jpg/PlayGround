@@ -13,6 +13,26 @@ export function isAmphibiousMode(mode) {
   return mode === 'play' || mode === 'instant';
 }
 
+/**
+ * Ownership at the opening whistle.  Only the blue carrier is pre-owned; every
+ * island flag starts neutral and has to be taken during the match (the old
+ * "free captured sector on the island" head start is gone).  The carrier keeps
+ * its blue staging status so the assault still has a beachhead.
+ */
+export function openingOwner(base) {
+  if (!base) return 'neutral';
+  return isCarrierBase(base) ? 'blue' : 'neutral';
+}
+
+/** Home staging fallback for a team that does not hold any flag yet. */
+export function homeStagingBase(points, team) {
+  for (const id of preferredIds(team)) {
+    const base = (points || []).find(b => b.id === id);
+    if (base && !isCarrierBase(base)) return base;
+  }
+  return (points || []).find(b => !isCarrierBase(b)) || null;
+}
+
 export function isCarrierBase(base) {
   return !!base && base.id === CARRIER_ID;
 }

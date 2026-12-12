@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { clamp, formatTime, dist2 } from './util.js';
+import { openingOwner } from './spawnRules.js';
 
 const FLAG_HEX = { blue: 0x4b9fe8, red: 0xe8614f, neutral: 0x9aa6a6 };
 
@@ -26,7 +27,8 @@ export class MatchManager {
     for (const cp of g.capturePoints) {
       g.captureTime[cp.id] = 0;
       const st = g.captureState[cp.id];
-      st.owner = cp.start; st.progress = cp.start === 'neutral' ? 0 : 100;
+      const owner = openingOwner(cp);
+      st.owner = owner; st.progress = owner === 'neutral' ? 0 : 100;
       st.captureTeam = null; st.contested = false;
       this.paintFlag(cp.id, st.owner);
     }

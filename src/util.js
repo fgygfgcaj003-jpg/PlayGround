@@ -152,21 +152,32 @@ export function landColor(h, slope, x, z) {
   const c = new THREE.Color();
   const n = fbm2(x * .045, z * .045, 2, 5);
   const macro = fbm2(x * .006 + 13.7, z * .006 - 4.2, 3, 4);
+  const strata = fbm2(x * .017 - 6.1, z * .052 + 2.7, 3, 13);
   if (h < -2) c.setHex(0x35514c);
   else if (h < 1.4) c.setHex(0xc4b389);
   else if (h < 2.6) c.setHex(0xd9cb9f);
-  else if (h > 58) c.setHex(0x625f50);
-  else if (h > 42) c.setHex(0x5c6647);
+  else if (h > 60) c.setHex(0x7b7466);
+  else if (h > 46) c.setHex(0x6d6757);
   else {
-    // Macro patches of lusher/drier grass plus a hint of exposed soil.
-    c.setHex(0x56683f);
-    if (macro > .58) c.lerp(new THREE.Color(0x6f7d45), .55);
-    else if (macro < .4) c.lerp(new THREE.Color(0x45592f), .5);
-    if (macro > .72 && n > .5) c.lerp(new THREE.Color(0x8a7f52), .4);
+    // Dry, rocky island interior: olive scrub broken by exposed stone benches.
+    c.setHex(0x5d6641);
+    if (macro > .58) c.lerp(new THREE.Color(0x737a4c), .5);
+    else if (macro < .4) c.lerp(new THREE.Color(0x4b5734), .55);
+    if (macro > .7 && n > .45) c.lerp(new THREE.Color(0x8d8161), .45);
+    // Layered rock shelves show through the grass on the island spine.
+    if (strata > .63) c.lerp(new THREE.Color(0x776f5e), .55);
+    if (strata > .76) c.lerp(new THREE.Color(0x8c8270), .35);
   }
-  if (h > 3 && h < 45 && slope > .42) c.lerp(new THREE.Color(0x6b6a56), .7);
-  if (h > 20 && slope > .55) c.lerp(new THREE.Color(0x5d5c50), .7);
-  c.offsetHSL((n - .5) * .05, (n - .5) * .14, (n - .5) * .12);
+  // Steep faces are bare, fractured stone rather than green hillside.
+  if (h > 2.5) {
+    const rock = smoothstep(.28, .78, slope);
+    if (rock > 0) {
+      const tone = strata > .58 ? 0x877d68 : strata < .38 ? 0x5b574c : 0x716a59;
+      c.lerp(new THREE.Color(tone), rock * .88);
+    }
+    if (slope > .62) c.lerp(new THREE.Color(0x847b67), .25);
+  }
+  c.offsetHSL((n - .5) * .04, (n - .5) * .1, (n - .5) * .1);
   return c;
 }
 

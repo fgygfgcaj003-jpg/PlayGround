@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { clamp, rand, terrainHeight, dist2, pick, SEA_LEVEL, WORLD } from './util.js';
 import {
-  isCarrierBase, isAmphibiousMode, usableSpawnBases, defaultSpawnBase, recoverySpawnBase
+  isCarrierBase, isAmphibiousMode, usableSpawnBases, defaultSpawnBase, recoverySpawnBase, homeStagingBase
 } from './spawnRules.js';
 
 const DIFF = { recruit: .65, regular: 1, veteran: 1.4 };
@@ -145,6 +145,25 @@ export class BotDirector {
     return { ...fallback, defend: true };
   }
 
+  // A friendly flag currently being taken by the enemy. Defenders converge on
+  // the nearest one they can actually reach instead of wandering off to attack.
+  threatenedFriendly(s) {
+    const g = this.game;
+    let best = null, bd = Infinity;
+    for (const c of g.capturePoints) {
+      if (c.type === 'carrier') continue;
+      const st = g.captureState[c.id];
+      if (!st || st.owner !== s.team) continue;
+      const underAttack = st.contested ||
+        (st.captureTeam && st.captureTeam !== s.team && st.progress > 0 && st.progress < 100);
+      if (!underAttack) continue;
+      if (!this.sameLand(s.pos, c)) continue;
+      const d = dist2(s.pos.x, s.pos.z, c.x, c.z);
+      if (d < bd) { bd = d; best = c; }
+    }
+    return best ? { ...best, defend: true, threat: true } : null;
+  }
+
   // Is there a friendly transport the bot could plausibly use to cross water?
   transportAvailable(s) {
     const g = this.game;
@@ -214,12 +233,22 @@ export class BotDirector {
         return Math.min(...ownPoints.map(o => dist2(c.x, c.z, o.x, o.z)));
       };
       const targets = targetPoints.slice().sort((a, b) => nearestOwn(a) - nearestOwn(b)).slice(0, 4);
-      // Defensive squads garrison the towns we already hold. Prefer the big
-      // settlements so CITY / INDUSTRY / DOCKS visibly have patrols.
+      // Defensive squads garrison the towns we already hold. Prefer a friendly
+      // flag that is actively being captured, then the big settlements so
+      // CITY / INDUSTRY / DOCKS visibly have patrols.
       const guardOrder = { city: 0, industry: 0, port: 1, fort: 2, beach: 3 };
+      const threatened = ownPoints.filter(c => {
+        if (c.type === 'carrier') return false;
+        const st = g.captureState[c.id];
+        return st.contested || (st.captureTeam && st.captureTeam !== team && st.progress > 0 && st.progress < 100);
+      });
       const guards = ownPoints
         .filter(c => c.type !== 'carrier')
         .sort((a, b) => (guardOrder[a.type] ?? 4) - (guardOrder[b.type] ?? 4));
+      for (const t of threatened.reverse()) {
+        const i = guards.indexOf(t);
+        if (i > 0) { guards.splice(i, 1); guards.unshift(t); }
+      }
       const fallback = ownPoints[0] || g.capturePoints.find(c => c.id === (team === 'blue' ? 'B' : 'A')) ||
         g.capturePoints.find(c => g.captureState[c.id]?.owner === team);
       const list = [];
@@ -365,9 +394,22 @@ export class BotDirector {
       } else {
         // Carrier crew patrol the flight deck instead of jumping overboard.
         if (this.onCarrier(s)) {
-          if (!ai.move || dist2(s.pos.x, s.pos.z, ai.move.x, ai.move.z) < 3.5) {
-            ai.targetObj = { id: 'F', x: s.pos.x, z: s.pos.z, r: 12, defend: true };
-            ai.defend = true;
+          ai.targetObj = { id: 'F', x: s.pos.x, z: s.pos.z, r: 12, defend: true };
+          ai.defend = true;
+          const path = g.world.carrier?.accessPath;
+          // Every third deckhand walks the full stern-access route (dock ->
+          // catwalk -> stair -> flight deck) so the route is visibly used.
+          if (path && path.length > 2 && (s.aiSquad ?? 0) % 3 === 0) {
+            if (ai.accessIdx == null || ai.accessDir == null) { ai.accessIdx = 0; ai.accessDir = 1; }
+            let dest = path[ai.accessIdx];
+            if (dist2(s.pos.x, s.pos.z, dest.x, dest.z) < 2.6) {
+              ai.accessIdx += ai.accessDir;
+              if (ai.accessIdx >= path.length) { ai.accessIdx = path.length - 2; ai.accessDir = -1; }
+              else if (ai.accessIdx < 0) { ai.accessIdx = 1; ai.accessDir = 1; }
+              dest = path[ai.accessIdx];
+            }
+            ai.move = { x: dest.x, z: dest.z };
+          } else if (!ai.move || dist2(s.pos.x, s.pos.z, ai.move.x, ai.move.z) < 3.5) {
             let mx = s.pos.x, mz = s.pos.z;
             for (let k = 0; k < 8; k++) {
               const a = Math.random() * 6.283, r = 4 + Math.random() * 20;
@@ -381,6 +423,11 @@ export class BotDirector {
           s.aiming = false;
         } else {
         let obj = this.objectiveFor(s);
+        // Defenders (and nearby attackers) respond to a friendly flag that is
+        // being captured: head for the closest threatened sector we hold.
+        const defensiveSquad = (s.aiSquad ?? 0) >= 7;
+        const threat = this.threatenedFriendly(s);
+        if (threat && (defensiveSquad || dist2(s.pos.x, s.pos.z, threat.x, threat.z) < 260)) obj = threat;
         // Don't march infantry into deep water toward an unreachable flag.
         // If the objective is on another island and no transport is around,
         // fall back to a flag/garrison the bot can actually reach on foot.
@@ -846,13 +893,11 @@ export class BotDirector {
       if (m[team + 'Tickets'] <= 0) continue;
       const mode = g.lastConfig?.mode || 'play';
       let bases = usableSpawnBases(g.capturePoints, g.captureState, team, mode);
-      // Blue reinforcement waves may arrive on the carrier; red waves always
-      // come from red-held ground.
-      if (team === 'blue' && isAmphibiousMode(mode)) {
-        const carrier = g.capturePoints.find(isCarrierBase);
-        bases = carrier ? [carrier] : [];
-      } else {
-        bases = bases.filter(b => !isCarrierBase(b));
+      // Random reinforcement point among everything the faction holds: ground
+      // flags and (for blue) the carrier.  Red never receives the carrier.
+      if (!bases.length) {
+        const home = homeStagingBase(g.capturePoints, team);
+        bases = home ? [home] : [];
       }
       if (!bases.length) continue;
       const count = Math.min(3, target - alive);
