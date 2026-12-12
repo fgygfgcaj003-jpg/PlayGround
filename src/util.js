@@ -106,8 +106,11 @@ function flatWeight(x, z, f) {
 }
 
 const heightCache = new Map();
+// Coarse numeric key: avoids allocating a string on every terrain probe.
+// Bots, LOS checks and bullet impacts all hammer this function every frame.
+const HEIGHT_KEY_OFF = 10000, HEIGHT_KEY_STRIDE = 20000, HEIGHT_CACHE_MAX = 500000;
 export function terrainHeight(x, z) {
-  const key = (x | 0) + ':' + (z | 0);
+  const key = ((x | 0) + HEIGHT_KEY_OFF) * HEIGHT_KEY_STRIDE + ((z | 0) + HEIGHT_KEY_OFF);
   const cached = heightCache.get(key);
   if (cached !== undefined) return cached;
   let h = -20;
@@ -137,6 +140,7 @@ export function terrainHeight(x, z) {
     if (w > 0) h = lerp(h, f.y, w);
   }
   // outer ocean floor
+  if (heightCache.size > HEIGHT_CACHE_MAX) heightCache.clear();
   heightCache.set(key, h);
   return h;
 }

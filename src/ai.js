@@ -122,6 +122,34 @@ export class BotDirector {
     return this.game.world.groundAt(s.pos.x, s.pos.z, s.pos.y) > .8;
   }
 
+  // Footprint of the carrier hull, used to catch units that have fallen below
+  // the walkable decks instead of letting them swim around under the ship.
+  inCarrierHull(x, z) {
+    const c = this.game.world.carrier;
+    if (!c) return false;
+    return Math.abs(x - c.x) < 80 && Math.abs(z - c.z) < 210;
+  }
+
+  // If a bot somehow ends up below the carrier decks, put it back on the
+  // vehicle deck at a legal spawn instead of leaving it under the hull.
+  recoverCarrierBot(s) {
+    if (s.inVehicle || s.boardCraft || s.pos.y > 1.0) return false;
+    if (!this.inCarrierHull(s.pos.x, s.pos.z)) return false;
+    const g = this.game, c = g.world.carrier;
+    const base = g.capturePoints.find(isCarrierBase);
+    const sp = base ? g.pickSpawn(base, 'infantry', s.team) : null;
+    if (sp) {
+      s.pos.set(sp.x, Number.isFinite(sp.y) ? sp.y : c.spawnDeckY, sp.z);
+    } else {
+      s.pos.set(c.x, c.spawnDeckY, c.z + 60);
+    }
+    s.swimming = false;
+    s.swimT = 0;
+    s.group.position.copy(s.pos);
+    if (s.aiState) { s.aiState.move = null; s.aiState.stuckCount = 0; }
+    return true;
+  }
+
   // Choose an objective the bot can actually walk to. Used when the squad's
   // assigned flag is across deep water and no transport is available.
   reachableObjective(s, fallback) {
@@ -230,7 +258,7 @@ export class BotDirector {
         s.aiState = {
           scanT: rand(0, .5), target: null, targetVehicle: false, move: null,
           stuckT: 0, stuckCount: 0, lastX: s.pos.x, lastZ: s.pos.z,
-          strafe: Math.random() < .5 ? 1 : -1, hold: rand(0, .3), speed: rand(5.2, 6.2),
+          strafe: Math.random() < .5 ? 1 : -1, hold: rand(0, .3), speed: rand(6.2, 6.7),
           rally: { x: s.pos.x + rand(-6, 6), z: s.pos.z + rand(-6, 6) }
         };
       }
@@ -245,6 +273,7 @@ export class BotDirector {
       for (const craft of crafts) {
         const candidates = g.soldiers
           .filter(s => !s.isPlayer && !s.dead && s.team === team && !assigned.has(s) &&
+            !this.onCarrier(s) &&
             dist2(s.pos.x, s.pos.z, craft.pos.x, craft.pos.z) < 260)
           .sort((a, b) => dist2(a.pos.x, a.pos.z, craft.pos.x, craft.pos.z) - dist2(b.pos.x, b.pos.z, craft.pos.x, craft.pos.z))
           .slice(0, Math.min(12, craft.seats));
@@ -372,7 +401,7 @@ export class BotDirector {
         s.aiState = {
           scanT: rand(0, .5), target: null, targetVehicle: false, move: null,
           stuckT: 0, stuckCount: 0, lastX: s.pos.x, lastZ: s.pos.z,
-          strafe: Math.random() < .5 ? 1 : -1, hold: rand(0, .35), speed: rand(5.2, 6.2)
+          strafe: Math.random() < .5 ? 1 : -1, hold: rand(0, .35), speed: rand(6.2, 6.7)
         };
       }
       const ai = s.aiState;
@@ -438,7 +467,15 @@ export class BotDirector {
           // Every third deckhand walks the full stern-access route (dock ->
           // catwalk -> stair -> flight deck) so the route is visibly used.
           if (path && path.length > 2 && (s.aiSquad ?? 0) % 3 === 0) {
-            if (ai.accessIdx == null || ai.accessDir == null) { ai.accessIdx = 0; ai.accessDir = 1; }
+            if (ai.accessIdx == null || ai.accessDir == null) {
+              // Deckhands already up top start at the flight-deck end of the
+              // route and walk it downward; vehicle-deck crew start at the
+              // bottom and climb.  Either way nobody is sent to the wrong end
+              // of the ship through a bulkhead.
+              const high = s.pos.y > 12;
+              ai.accessIdx = high ? path.length - 2 : 0;
+              ai.accessDir = high ? -1 : 1;
+            }
             let dest = path[ai.accessIdx];
             if (dist2(s.pos.x, s.pos.z, dest.x, dest.z) < 2.6) {
               ai.accessIdx += ai.accessDir;
@@ -520,10 +557,17 @@ export class BotDirector {
         }
         const here = g.world.groundAt(s.pos.x, s.pos.z, s.pos.y);
         const swimming = here < SEA_LEVEL - .75;
-        let speed = target ? (ai.dist > 55 ? ai.speed * 1.4 : ai.speed * .8) : ai.speed * (ml > 40 ? 1.45 : 1);
-        if (swimming) speed *= .5;
-        const nx = clamp(s.pos.x + dx * speed * dt, -limit, limit);
-        const nz = clamp(s.pos.z + dz * speed * dt, -limit, limit);
+        // Bots move at infantry pace: a walking bot matches the player and a
+        // bot running to a distant objective approaches the player's sprint.
+        let speed = target ? (ai.dist > 55 ? ai.speed * 1.55 : ai.speed * .82) : ai.speed * (ml > 40 ? 1.55 : 1);
+        if (swimming) speed *= .74;
+        let nx = clamp(s.pos.x + dx * speed * dt, -limit, limit);
+        let nz = clamp(s.pos.z + dz * speed * dt, -limit, limit);
+        // Deck-edge guard: a bot standing on the carrier must not step off a
+        // walkable deck into the flooded well or over the side of the ship.
+        if (s.pos.y > 1.0 && !s.boardCraft && this.inCarrierHull(s.pos.x, s.pos.z)) {
+          if (g.world.groundAt(nx, nz, s.pos.y) < .55) { nx = s.pos.x; nz = s.pos.z; ai.move = null; }
+        }
         s.pos.x = nx; s.pos.z = nz;
         if (!swimming) g.world.resolveCollision(s.pos, .5, s.pos.y);
         const gh = g.world.groundAt(s.pos.x, s.pos.z, s.pos.y);
@@ -601,6 +645,10 @@ export class BotDirector {
         const gy = g.world.groundAt(s.pos.x, s.pos.z, s.pos.y);
         if (s.pos.y < gy - .2) s.pos.y = gy;
       }
+      // Carrier safety net: never leave a bot floating or swimming under the
+      // hull.  Port / beach bot traffic is unaffected because the check is
+      // restricted to the ship footprint.
+      this.recoverCarrierBot(s);
 
       s.animate(dt);
       s.speedVis = moving ? (s.swimming ? 3 : 5) : 0;
@@ -666,6 +714,9 @@ export class BotDirector {
     const g = this.game;
     for (const s of g.soldiers) {
       if (s.isPlayer || s.dead || s.inVehicle || s.knocked || s.bailing) continue;
+      // Carrier deck crew defend the ship; they never swim down into the
+      // flooded well to chase a transport.
+      if (this.onCarrier(s)) continue;
       // Already committed to a loading landing craft: don't peel off to a truck.
       if (s.boardCraft && !s.boardCraft.destroyed && s.boardCraft.transportPhase === 'load' &&
         s.boardCraft.team === s.team) continue;

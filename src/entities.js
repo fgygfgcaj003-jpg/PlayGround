@@ -13,8 +13,13 @@ export class Soldier {
     this.name = opts.name || `${pick(RANKS)} ${pick(FIRST)}`;
     this.model = buildSoldierModel(team, role);
     this.group = this.model.group;
+    // An explicit spawn height keeps carrier flight-deck troops on the 28 m
+    // deck instead of teleporting them down to the vehicle deck below.
     this.pos = new THREE.Vector3(x, 0, z);
-    this.pos.y = game.world.groundAt(x, z);
+    const spawnHint = opts.y;
+    this.pos.y = Number.isFinite(spawnHint)
+      ? Math.max(spawnHint, game.world.groundAt(x, z, spawnHint))
+      : game.world.groundAt(x, z);
     this.group.position.copy(this.pos);
     this.yaw = opts.yaw || rand(0, 6.28);
     this.group.rotation.y = this.yaw;
@@ -31,6 +36,8 @@ export class Soldier {
     this.knocked = false; this.knockT = 0; this.knockRagdoll = null;
     this.bailing = false; this.bailVel = 0; this.bailChute = false;
     this.marker = null;
+    this.bodyParts = [this.model.torso, this.model.armL, this.model.armR, this.model.legL, this.model.legR];
+    this.lodHidden = false;
     if (opts.marker !== false && game.markerTex) {
       const mat = new THREE.SpriteMaterial({
         map: game.markerTex, color: team === 'blue' ? 0x72c5ff : 0xff7b64,
@@ -50,6 +57,15 @@ export class Soldier {
   get aimPos() { return new THREE.Vector3(this.pos.x, this.pos.y + (this.crouch ? 1.05 : 1.45), this.pos.z); }
 
   setVisible(v) { this.group.visible = v; }
+
+  // Distance LOD: hide the five body meshes (but not the team marker) for
+  // troops far from the camera.  This keeps large battles affordable without
+  // changing simulation or making nearby fighting less readable.
+  setLOD(visible) {
+    if (this.lodHidden === !visible) return;
+    this.lodHidden = !visible;
+    for (const p of this.bodyParts) if (p) p.visible = visible;
+  }
 
   animate(dt) {
     const m = this.model;
@@ -94,7 +110,7 @@ export class Soldier {
     if (this.crouch) m.torso.rotation.x = .14;
     m.group.position.y = this.pos.y + (moving && !this.swimming ? Math.abs(Math.sin(this.phase)) * .035 : 0);
     m.group.rotation.y = lerp(m.group.rotation.y, this.yaw, Math.min(1, dt * 12));
-    m.group.visible = !this.hidden && this.group.visible !== false;
+    m.group.visible = !this.hidden;
   }
 
   takeDamage(amount, source, silent = false) {

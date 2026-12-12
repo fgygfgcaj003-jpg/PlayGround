@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { PartBuilder, vertexMat, glassMat, taperBox, baseById } from './util.js';
-import { buildJet, buildHelicopter } from './models.js';
 import { buildSoldierModel } from './soldier.js';
 
 // Large amphibious assault carrier. The ship is built bow-forward along local
@@ -374,14 +373,12 @@ export function buildCarrier(world, centerX, centerZ) {
   const dish = new THREE.Mesh(new THREE.SphereGeometry(2.3, 16, 8, 0, Math.PI * 2, 0, Math.PI / 3), new THREE.MeshStandardMaterial({ color: 0xbfc5c0, side: THREE.DoubleSide, roughness: .6 }));
   dish.rotation.x = -1.2; dish.position.set(22, 47, -28); group.add(dish);
 
-  // ------------------------------------------------------------- STATIC AIRCRAFT
-  try {
-    const jet1 = buildJet('blue'); jet1.group.position.set(20, FLIGHT_Y + 1.2, 76); jet1.group.rotation.y = .35; group.add(jet1.group);
-    const jet2 = buildJet('blue', 'attack'); jet2.group.position.set(-10, FLIGHT_Y + 1.2, 34); jet2.group.rotation.y = .35; group.add(jet2.group);
-    const bomber = buildJet('blue', 'bomber'); bomber.group.position.set(-14, FLIGHT_Y + 1.4, 8); bomber.group.rotation.y = .16; group.add(bomber.group);
-    const heli = buildHelicopter('blue'); heli.group.position.set(22, FLIGHT_Y + 1.0, -56); heli.group.rotation.y = 1.2; heli.group.scale.setScalar(.9); group.add(heli.group);
-    world.carrierRotors = [heli.rotor];
-  } catch (e) { console.warn('carrier aircraft', e); }
+  // ------------------------------------------------------------- PARKED AIR WING
+  // The flight deck is populated by *real* Vehicle instances (see the spawn
+  // table below) so every airframe can be boarded and flown.  Nothing is
+  // baked into the static hull: otherwise the player would walk up to a plane
+  // that looks ready but cannot be entered.
+  world.carrierRotors = [];
 
   // ------------------------------------------------------------- CREW
   const crewSpots = [[12, FLIGHT_Y, 6], [24, FLIGHT_Y, 92], [26, FLIGHT_Y, 4], [-22, FLIGHT_Y, 112], [-23.5, DRY_Y, 55], [23.5, DRY_Y, 75], [-9, DRY_Y, 38], [10.5, DRY_Y, 42]];
@@ -459,6 +456,21 @@ export function buildCarrier(world, centerX, centerZ) {
   world.addCollider(landingAft.x, landingAft.z, 8.5, .3, 0, -Infinity, 12);
   const landingOuter = W(41.5, 217);
   world.addCollider(landingOuter.x, landingOuter.z, .3, 6, 0, -Infinity, 12);
+  // Flight-deck safety nets.  Vertically bounded so they only affect units on
+  // the flight deck: infantry can no longer stroll off the 28 m edge into the
+  // sea and end up swimming under the hull.  A gap is left on the starboard
+  // stern quarter where the stair landing joins the deck.
+  const DECK_X = BEAM / 2 + 3.2;
+  for (const side of [-1, 1]) {
+    const edge = W(side * DECK_X, 0);
+    world.addCollider(edge.x, edge.z, .45, 197, 0, 26, 31);
+  }
+  const bowEdge = W(0, -196);
+  world.addCollider(bowEdge.x, bowEdge.z, BEAM / 2 + 3.2, .45, 0, 26, 31);
+  const sternPort = W(-13, 197);
+  world.addCollider(sternPort.x, sternPort.z, 33, .4, 0, 26, 31);
+  const sternStar = W(39, 197);
+  world.addCollider(sternStar.x, sternStar.z, 6, .4, 0, 26, 31);
 
   // Island superstructure colliders.
   world.addCollider(cx - 28, cz + 18, 9.5, 27, 0);
@@ -511,6 +523,30 @@ export function buildCarrier(world, centerX, centerZ) {
   const blueVeh = teamVehicles('blue'), redVeh = teamVehicles('red');
   const blueBoats = teamBoats('blue'), redBoats = teamBoats('red');
 
+  // --------------------------------------------------------- AIR WING PARKING
+  // Real, enterable vehicles parked on the flight deck.  They are flagged
+  // `ai: false` so they stay chocked and ready for the player instead of
+  // immediately flying off (and crashing) at match start.
+  const park = (lx, lz, yaw = 0, extra = {}) => ({ ...W(lx, lz), y: FLIGHT_Y, yaw, ai: false, ...extra });
+  const deckJets = [
+    park(-29, -172), park(-29, -136), park(-29, -100), park(-29, -64),
+    park(10, -176, .12, { variant: 'bomber' }),
+    park(12, -138, .1, { variant: 'attack' }),
+  ];
+  const deckHelis = [
+    park(-31, -20, 1.1), park(-31, 24, .95),
+    park(6, -34, 1.45), park(-31, 68, 1.2),
+  ];
+  // Deck tractors / rolling stock parked aft of the island.
+  const deckVehicles = [
+    park(-26, 150, 0), park(-12, 158, 0), park(4, 150, 0), park(18, 160, 0),
+  ];
+  // Blue deck crew musters on both the flight deck and the vehicle deck.
+  const flightInf = [
+    [-20, -24], [-8, -24], [4, -24], [-20, 44], [-8, 44], [4, 44], [-20, 72], [-8, 72],
+  ].map(([lx, lz]) => ({ ...W(lx, lz), y: FLIGHT_Y }));
+  const blueCarrierInf = [...blueInf, ...flightInf];
+
   // Continuous deck-access route used by AI deck patrols: vehicle deck ->
   // starboard catwalk -> stern platform -> stair tower -> flight deck.
   // Waypoints stay on top of the actual walkable rectangles: the two corners
@@ -531,14 +567,13 @@ export function buildCarrier(world, centerX, centerZ) {
     spawnDeckY: DRY_Y,
     well: { x: W(0, 145).x, z: W(0, 145).z, hw: WELL_HALF, hd: 55, y: 0.15 },
     spawns: {
-      jets: [
-        { x: W(14, -120).x, z: W(14, -120).z, yaw: 0, y: FLIGHT_Y },
-        { x: W(-14, -100).x, z: W(-14, -100).z, yaw: 0, y: FLIGHT_Y },
-        { x: W(2, -160).x, z: W(2, -160).z, yaw: 0, y: FLIGHT_Y, variant: 'bomber' },
-      ],
-      helis: [{ x: W(20, -180).x, z: W(20, -180).z, yaw: 1.57, y: FLIGHT_Y }],
-      infantry: [...blueInf, ...redInf],
-      infantryBlue: blueInf,
+      // Every entry here becomes a boardable Vehicle.  The flight deck is
+      // deliberately crowded with an air wing (jets, a bomber and four
+      // helicopters) plus deck rolling stock; the well deck keeps the armour.
+      jets: deckJets,
+      helis: deckHelis,
+      infantry: [...blueCarrierInf, ...redInf],
+      infantryBlue: blueCarrierInf,
       infantryRed: redInf,
       // Dedicated player start on the centreline, right at the well-dock lip,
       // so the opening view is over the ramp toward the landing craft rather
@@ -546,8 +581,8 @@ export function buildCarrier(world, centerX, centerZ) {
       player: { ...W(0, 88), y: DRY_Y },
       tanks: [...blueVeh.slice(0, 2), ...redVeh.slice(0, 2)],
       apcs: [...blueVeh.slice(2), ...redVeh.slice(2)],
-      trucks: [],
-      buggies: [],
+      trucks: deckVehicles.slice(0, 2),
+      buggies: deckVehicles.slice(2),
       boats: [...blueBoats, ...redBoats],
     }
   };

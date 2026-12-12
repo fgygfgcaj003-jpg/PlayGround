@@ -86,9 +86,13 @@ export class Game {
     this.lowFpsCount = 0;
     this.ignoreUnlockUntil = 0;
 
+    const coarsePointer = window.matchMedia?.('(pointer: coarse)').matches;
+    const lowPower = !!coarsePointer || (navigator.hardwareConcurrency || 8) <= 4;
     try {
       this.renderer = new THREE.WebGLRenderer({
-        canvas, antialias: true, powerPreference: 'high-performance', alpha: false, stencil: false
+        // MSAA is a large fill-rate cost on mobile/integrated GPUs; disable it
+        // there and keep it for desktop where the edges matter.
+        canvas, antialias: !lowPower, powerPreference: 'high-performance', alpha: false, stencil: false
       });
     } catch (err) {
       $('fatal').classList.remove('hidden');
@@ -383,6 +387,7 @@ export class Game {
 
     this.ai.updateSoldiers(dt);
     this.ai.maintain(dt);
+    this.updateSoldierLOD(dt);
     this.matchMgr.update(dt);
 
     this.updateInteract();
@@ -458,6 +463,27 @@ export class Game {
     });
   }
 
+  // Infantry LOD.  Body meshes beyond the gameplay-relevant radius are hidden
+  // while the team marker stays visible, cutting hundreds of draw calls in
+  // 80-bot battles without changing what happens in the fight.
+  updateSoldierLOD(dt) {
+    this.lodClock = (this.lodClock || 0) + dt;
+    if (this.lodClock < .18) return;
+    this.lodClock = 0;
+    const q = this.settings.quality;
+    const far = q === 'low' ? 140 : q === 'medium' ? 175 : q === 'ultra' ? 280 : 220;
+    const cx = this.camera.position.x, cy = this.camera.position.y, cz = this.camera.position.z;
+    const far2 = far * far, marker2 = 520 * 520;
+    for (const s of this.soldiers) {
+      if (!s || s.dead || s.isPlayer) continue;
+      const dx = s.pos.x - cx, dy = s.pos.y - cy, dz = s.pos.z - cz;
+      const d2 = dx * dx + dy * dy + dz * dz;
+      s.setLOD(d2 < far2);
+      // Sprites are one draw call each; keep them for nearby contacts only.
+      if (s.marker) s.marker.visible = d2 < marker2;
+    }
+  }
+
   // Hard safety net for bots and vehicles so nothing can fall through the map.
   constrainUnits() {
     const limit = WORLD / 2 - 24;
@@ -505,10 +531,14 @@ export class Game {
       // high preset running at single-digit frame rates.
       if (this.fps < 30 && this.dynScale <= .61) this.lowFpsCount++;
       else this.lowFpsCount = 0;
-      if (this.lowFpsCount >= 3 && (this.settings.quality === 'high' || this.settings.quality === 'ultra')) {
+      // Keep stepping down while the GPU still cannot hold 30 FPS at the
+      // lowest render scale.  Previously this stopped at medium, which left
+      // weak/integrated GPUs permanently below target with shadows still on.
+      if (this.lowFpsCount >= 3 && this.settings.quality !== 'low') {
         this.lowFpsCount = 0;
-        this.applyQuality('medium');
-        this.hud?.notify('PERFORMANCE MODE — MEDIUM GRAPHICS', 2.4);
+        const next = (this.settings.quality === 'ultra' || this.settings.quality === 'high') ? 'medium' : 'low';
+        this.applyQuality(next);
+        this.hud?.notify('PERFORMANCE MODE — ' + next.toUpperCase() + ' GRAPHICS', 2.4);
       }
     }
   }
@@ -618,7 +648,7 @@ export class Game {
     const sp = this.pickSpawn(base, 'infantry', team) ||
       (isCarrierBase(base) ? null : { x: base.x, z: base.z });
     if (!sp) return;
-    this.playerCtrl.spawn(team, sp.x + rand(-1, 1), sp.z + rand(-1, 1), 'rifleman');
+    this.playerCtrl.spawn(team, sp.x + rand(-1, 1), sp.z + rand(-1, 1), 'rifleman', sp.y);
     this.player = this.playerCtrl.s;
     this.player.squadSize = 4;
     this.player.hidden = true;
@@ -648,7 +678,7 @@ export class Game {
         if (!sp) { if (pool.length > 1) pool = pool.filter(b => b !== base); else break; continue; }
         const groupSize = Math.min(4, n - made);
         for (let k = 0; k < groupSize; k++, made++) {
-          this.spawnBot(team, sp.x + rand(-2.4, 2.4), sp.z + rand(-2.4, 2.4), null, squad);
+          this.spawnBot(team, sp.x + rand(-2.4, 2.4), sp.z + rand(-2.4, 2.4), null, squad, sp.y);
         }
         squad++;
       }
@@ -670,15 +700,16 @@ export class Game {
     return null;
   }
 
-  spawnBot(team, x, z, role, squad = null) {
-    if (this.world.groundAt(x, z) < .35) {
+  spawnBot(team, x, z, role, squad = null, spawnY = null) {
+    const hint = Number.isFinite(spawnY) ? spawnY : null;
+    if (this.world.groundAt(x, z, hint) < .35) {
       const base = defaultSpawnBase(this.capturePoints, this.captureState, team, this.lastConfig?.mode || 'play');
       const sp = base ? this.pickSpawn(base, 'infantry', team) : null;
-      if (sp) { x = sp.x; z = sp.z; }
+      if (sp) { x = sp.x; z = sp.z; spawnY = sp.y; }
       else return null;
     }
     const r = role || pick(['rifleman', 'rifleman', 'rifleman', 'medic', 'support', 'scout', 'engineer']);
-    const s = this.spawnSoldier(team, r, x, z, { yaw: rand(0, 6.283) });
+    const s = this.spawnSoldier(team, r, x, z, { yaw: rand(0, 6.283), y: Number.isFinite(spawnY) ? spawnY : undefined });
     s.aiSquad = squad == null ? randInt(0, 7) : squad;
     s.squad = s.aiSquad;
     return s;
@@ -895,7 +926,7 @@ export class Game {
     const sp = this.pickSpawn(base, 'infantry', team) ||
       (isCarrierBase(base) ? null : { x: base.x, z: base.z });
     if (!sp) return;
-    pc.respawn(sp.x + rand(-1.5, 1.5), sp.z + rand(-1.5, 1.5));
+    pc.respawn(sp.x + rand(-1.5, 1.5), sp.z + rand(-1.5, 1.5), sp.y);
     this.crouch = false;
     this.player = pc.s;
     // Browsers often refuse pointer lock immediately after the respawn click;

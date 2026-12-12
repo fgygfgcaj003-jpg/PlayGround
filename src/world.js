@@ -137,7 +137,6 @@ void main(){
   float n1 = noise(vec2(vWorld.x, vWorld.z)*0.22 + vec2(t*0.12, -t*0.09));
   float n2 = noise(vec2(vWorld.x, vWorld.z)*0.7 - vec2(t*0.25, t*0.18));
   float n3 = noise(vec2(vWorld.x, vWorld.z)*1.65 + vec2(-t*0.42, t*0.33));
-  float n4 = noise(vec2(vWorld.x, vWorld.z)*3.4 + vec2(t*0.8, -t*0.6));
   float dist = length(cameraPosition - vWorld);
   // Damp the micro-wavelets with distance so the open sea reads as a soft,
   // rolling swell instead of a field of aliased dark speckles.
@@ -159,9 +158,10 @@ void main(){
   float band = smoothstep(1.8, -0.2, h) * smoothstep(-3.8, -0.3, h);
   float foam = band * (0.35 + 0.65*smoothstep(0.40,0.72, noise(vec2(vWorld.x, vWorld.z)*0.32 + vec2(t*0.35, t*0.22))) + 0.28*smoothstep(0.48,0.82,n2));
   // Patchy surf instead of height-banded rings.
-  foam += smoothstep(1.4,-0.4,h) * 0.26 * smoothstep(0.52,0.92, noise(vec2(vWorld.x, vWorld.z)*0.55 + vec2(t*0.5,-t*0.37)));
-  // Sparse whitecaps driven by the extra noise octaves.
-  foam += smoothstep(0.94, 1.28, n3*0.65 + n4*0.45) * 0.07 * detail;
+  foam += smoothstep(1.4,-0.4,h) * 0.24 * smoothstep(0.52,0.92, n2);
+  // Sparse whitecaps driven by the high-frequency octave (reusing n3 avoids a
+  // second expensive noise sample per pixel on the open ocean).
+  foam += smoothstep(0.80, 1.14, n3*0.9) * 0.07 * detail;
   col = mix(col, vec3(0.87,0.94,0.93), clamp(foam,0.0,1.0)*0.86);
   col *= (1.0 - uNight*0.62);
   // Blend to the atmospheric horizon with distance; the old 1400 m falloff
@@ -868,6 +868,9 @@ export class World {
       this.sun.shadow.camera.updateProjectionMatrix();
       this.sun.castShadow = q !== 'low';
     }
+    // The translucent cloud sheet covers the whole sky and costs a full-screen
+    // overdraw pass; the low preset can live without it.
+    if (this.clouds) this.clouds.visible = q !== 'low';
   }
   mapPoint(x, z, size) { return [((x + HALF) / WORLD) * size, ((z + HALF) / WORLD) * size]; }
 }

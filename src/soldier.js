@@ -176,6 +176,11 @@ export function buildSoldierModel(team, role = 'rifleman') {
 
   group.userData = { team, role, roleName: roleColors[role] || 'RIFLEMAN', torso, armL, armR, legL, legR, mat };
   group.scale.setScalar(.98);
+  // Infantry do not cast dynamic shadows.  At 80+ bots this was hundreds of
+  // extra shadow-pass draw calls every frame for a silhouette that is barely
+  // visible from the player's camera; dropping it is the single biggest
+  // rendering win during large battles.
+  group.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; } });
   return { group, torso, armL, armR, legL, legR, mat, team, role };
 }
 
@@ -213,6 +218,6 @@ export function buildRagdoll(team, role, x, y, z, impulse = null) {
   mk(new THREE.BoxGeometry(.16, .68, .17), t.uniform, .34, 1.1, 0, 1, 1, 1, .3);
   mk(new THREE.BoxGeometry(.19, .9, .2), t.uniform2, -.14, .45, 0, 1, 1, 1, .35);
   mk(new THREE.BoxGeometry(.19, .9, .2), t.uniform2, .14, .45, 0, 1, 1, 1, .35);
-  g.traverse(o => { if (o.isMesh) { o.castShadow = true; } });
+  g.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; } });
   return { group: g, parts };
 }

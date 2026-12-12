@@ -495,13 +495,20 @@ export class Vehicle {
 
   updateHeli(dt, ctrl) {
     const aiAir = this.aiAirTarget && !this.aiAirTarget.destroyed ? this.aiAirTarget : null;
-    const rotorTarget = 1;
-    this.rotorSpeed = lerp(this.rotorSpeed, rotorTarget, dt * 1.4);
+    const powered = !!this.controlled || !!this.ai;
+    // Real turbine spool-up: rotors take a few seconds to reach flight RPM.
+    // Collective input below the flight band only produces noise and a slow
+    // rotor turn, so a parked helicopter visibly winds up before lifting.
+    const rotorTarget = powered ? 1 : 0;
+    const spoolRate = powered ? (this.onGround ? .5 : 1.1) : .35;
+    this.rotorSpeed = lerp(this.rotorSpeed, rotorTarget, Math.min(1, dt * spoolRate));
     this.rotorAngle += this.rotorSpeed * dt * 34;
     if (this.def.rotor) this.def.rotor.rotation.y = this.rotorAngle;
     if (this.def.tailRotor) this.def.tailRotor.rotation[this.def.tailAxis || 'x'] += this.rotorSpeed * dt * 48;
     if (this.def.rotorDisc) this.def.rotorDisc.material.opacity = this.rotorSpeed * .14;
     if (this.def.tailDisc) this.def.tailDisc.material.opacity = this.rotorSpeed * .11;
+    // 0 below 55% RPM, then ramps to full authority near 100%.
+    const liftAuthority = clamp((this.rotorSpeed - .55) / .45, 0, 1);
     let lift = 0, pitchIn = 0, rollIn = 0, yawIn = 0, fwdIn = 0;
     if (ctrl) {
       lift = (ctrl.up ? 1 : 0) - (ctrl.down ? 1 : 0);
@@ -512,22 +519,39 @@ export class Vehicle {
       lift = r.lift; pitchIn = r.pitch; rollIn = r.roll; yawIn = r.yaw; fwdIn = r.forward;
     }
     if (this.onGround) {
-      if (lift > .05) { this.vertVel += lift * 9 * dt; this.onGround = false; }
-      else { this.vertVel = 0; }
+      const gy0 = this.groundY(this.pos.x, this.pos.z);
+      this.pos.y = gy0 + 1.4;
+      this.vertVel = 0;
+      // The collective bites only once the rotor is nearly at flight RPM.
+      if (lift > .05 && liftAuthority > .25) {
+        this.vertVel = 1.1 * liftAuthority;
+        this.onGround = false;
+      } else {
+        // Wind up on the spot; a little yaw authority lets the pilot line up.
+        this.yaw += yawIn * dt * .4;
+        this.group.position.copy(this.pos);
+        this.group.rotation.set(0, this.yaw, 0, 'YXZ');
+      }
     }
     if (!this.onGround) {
-      this.vertVel += lift * 8 * dt;
-      this.vertVel -= 2.0 * dt; // slight gravity, rotor lift handles hover
+      // Rotor thrust vs. gravity, plus translational lift as airspeed builds.
+      const thrust = lift * 11.5 * liftAuthority;
+      const gravity = 2.5;
+      this.vertVel += (thrust - gravity) * dt;
+      // Ground effect cushions the last few metres of a landing.
+      const agl = this.pos.y - this.groundY(this.pos.x, this.pos.z);
+      if (agl < 7) this.vertVel += .8 * dt;
+      this.vertVel = clamp(this.vertVel, -9, 7);
       this.vertVel *= (1 - dt * 1.3);
       if (this.controlled && !ctrl.up && !ctrl.down) this.vertVel = lerp(this.vertVel, 0, dt * 2.2);
       // Air targets make the crew pitch the nose up so the door gun can
       // reach aircraft passing overhead.
-      this.pitch = lerp(this.pitch, clamp(pitchIn, -.55, .7), dt * 2.6);
-      this.roll = lerp(this.roll, clamp(rollIn - yawIn * .22, -.62, .62), dt * 2.6);
+      this.pitch = lerp(this.pitch, clamp(pitchIn, -.55, .7) * liftAuthority, dt * 2.6);
+      this.roll = lerp(this.roll, clamp(rollIn - yawIn * .22, -.62, .62) * liftAuthority, dt * 2.6);
       // Real helicopters yaw briskly to bring the nose onto a target, but
       // lose forward speed while doing it.
       this.yaw += yawIn * dt * 1.55;
-      this.speed = lerp(this.speed, fwdIn * 34 + Math.abs(pitchIn) * 14, dt * 1.4);
+      this.speed = lerp(this.speed, (fwdIn * 34 + Math.abs(pitchIn) * 14) * liftAuthority, dt * 1.4);
       const fwd = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(this.pitch, this.yaw, this.roll, 'YXZ'));
       this.pos.x += fwd.x * this.speed * dt;
       this.pos.z += fwd.z * this.speed * dt;
@@ -540,12 +564,6 @@ export class Vehicle {
         else { this.pos.y = gy + 1.4; this.vertVel = 0; this.onGround = true; this.pitch = 0; this.roll = 0; this.speed = 0; }
       }
       if (this.pos.y < .3) this.crash();
-    } else {
-      const gy = this.groundY(this.pos.x, this.pos.z);
-      this.pos.y = gy + 1.4;
-      this.yaw += yawIn * dt * .4;
-      this.group.position.copy(this.pos);
-      this.group.rotation.set(0, this.yaw, 0, 'YXZ');
     }
     this.y = this.pos.y;
     if (this.def.beacon) this.def.beacon.visible = Math.sin(this.game.time * 4) > 0;
@@ -787,7 +805,7 @@ export class Vehicle {
     const groundTarget = this.aiEnemy && !this.aiEnemy.dead ? this.aiEnemy : null;
     const targetPos = air ? air.pos : (groundTarget ? groundTarget.pos : this.aiTarget);
     if (!targetPos) {
-      return heli ? { lift: .15, pitch: 0, roll: 0, yaw: 0, forward: 0 }
+      return heli ? { lift: .3, pitch: 0, roll: 0, yaw: 0, forward: 0 }
         : { pitch: 0, roll: 0, throttle: .5, yaw: 0 };
     }
     const dx = targetPos.x - this.pos.x, dz = targetPos.z - this.pos.z;

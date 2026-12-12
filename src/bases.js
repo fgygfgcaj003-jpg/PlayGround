@@ -214,23 +214,27 @@ export function buildAllBases(world) {
   {
     const carrier = buildCarrier(world, P.F.x, P.F.z);
     const sp = carrier.spawns;
+    const blueGear = {
+      // Keep the y field: flight-deck spawns sit 28 m above the vehicle deck.
+      infantry: sp.infantryBlue.map(p => ({ ...p })),
+      tanks: sp.tanks.slice(0, 2).map(p => ({ ...p })),
+      apcs: sp.apcs.slice(0, 2).map(p => ({ ...p })),
+      trucks: sp.trucks.map(p => ({ ...p })),
+      buggies: sp.buggies.map(p => ({ ...p })),
+      boats: sp.boats.filter((_, i) => i < 4).map(p => ({ ...p })),
+      jets: sp.jets.map(p => ({ ...p })),
+      helis: sp.helis.map(p => ({ ...p })),
+    };
     S.F = {
       // The carrier is BLUE-ONLY staging.  Generic lists mirror blue's gear so
       // the deploy screen never advertises red equipment on this ship.
-      infantry: sp.infantryBlue.map(p => ({ x: p.x, z: p.z })),
+      infantry: blueGear.infantry.map(p => ({ ...p })),
       player: { ...sp.player },
-      jets: sp.jets.slice(0, 2).map(p => ({ ...p })),
-      helis: sp.helis.map(p => ({ ...p })),
+      jets: blueGear.jets.slice(0, 2).map(p => ({ ...p })),
+      helis: blueGear.helis.map(p => ({ ...p })),
       tanks: [], apcs: [], trucks: [], buggies: [], boats: [],
       byTeam: {
-        blue: {
-          infantry: sp.infantryBlue.map(p => ({ x: p.x, z: p.z })),
-          tanks: sp.tanks.slice(0, 2).map(p => ({ ...p })),
-          apcs: sp.apcs.slice(0, 2).map(p => ({ ...p })),
-          boats: sp.boats.filter((_, i) => i < 4).map(p => ({ ...p })),
-          jets: sp.jets.slice(0, 2).map(p => ({ ...p })),
-          helis: sp.helis.map(p => ({ ...p })), trucks: [], buggies: [],
-        },
+        blue: blueGear,
         // Red must never spawn, deploy or stage on the blue carrier.
         red: { infantry: [], tanks: [], apcs: [], boats: [], jets: [], helis: [], trucks: [], buggies: [] },
       },

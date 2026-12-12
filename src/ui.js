@@ -154,9 +154,12 @@ export class UI {
   _vehicleSummary(id) {
     const s = this.game.world.spawns[id];
     if (!s) return 'none';
+    // Team-specific staging (the carrier) exposes its own vehicle table so the
+    // deploy screen never advertises the opposing faction's hardware.
+    const table = s.byTeam?.[this.team] || s;
     const parts = [];
     for (const k of ['tanks', 'apcs', 'trucks', 'buggies', 'helis', 'jets', 'boats']) {
-      if (s[k] && s[k].length) parts.push(`${s[k].length} ${k}`);
+      if (table[k] && table[k].length) parts.push(`${table[k].length} ${k}`);
     }
     return parts.length ? parts.join(', ') : 'infantry only';
   }

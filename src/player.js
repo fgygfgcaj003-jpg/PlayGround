@@ -105,7 +105,7 @@ export class PlayerController {
   get inVehicle() { return this.s ? this.s.inVehicle : null; }
   get team() { return this.s ? this.s.team : 'blue'; }
 
-  spawn(team, x, z, role = 'rifleman') {
+  spawn(team, x, z, role = 'rifleman', spawnY = null) {
     const g = this.game;
     if (this.s) { g.scene.remove(this.s.group); }
     // Clear any lingering seat / boarding transition so a redeploy never
@@ -117,7 +117,7 @@ export class PlayerController {
     }
     this.boarding = null;
     this.boardT = 0;
-    this.s = g.spawnSoldier(team, role, x, z, { isPlayer: true, yaw: this.lookYaw + Math.PI, marker: false });
+    this.s = g.spawnSoldier(team, role, x, z, { isPlayer: true, yaw: this.lookYaw + Math.PI, marker: false, y: spawnY });
     this.s.weaponName = ROLE_WEAPON[role]?.name || 'AR-14 CARBINE';
     this.s.ammo = ROLE_WEAPON[role]?.mag || 30;
     this.s.reserve = ROLE_WEAPON[role]?.reserve || 210;
@@ -245,7 +245,7 @@ export class PlayerController {
     if (s.crouch) speed = 2.9;
     if (this.aiming) speed = Math.min(speed, 4.1);
     if (this.sprinting) speed = 10.4;
-    if (deep) speed = 3.15;
+    if (deep) speed = 4.8;
     else if (ground < .55) speed *= .55;
 
     if (deep) this.stamina = Math.max(0, this.stamina - dt * 3.5);
@@ -649,7 +649,7 @@ export class PlayerController {
     this.game.exitPointerLock();
   }
 
-  respawn(x, z) {
+  respawn(x, z, spawnY = null) {
     const g = this.game, s = this.s;
     this.dead = false;
     this.respawnT = 0;
@@ -663,7 +663,10 @@ export class PlayerController {
     this.boarding = null; this.boardT = 0;
     s.dead = false;
     s.health = 100;
-    s.pos.set(x, g.world.groundAt(x, z), z);
+    const gy = Number.isFinite(spawnY)
+      ? Math.max(spawnY, g.world.groundAt(x, z, spawnY))
+      : g.world.groundAt(x, z);
+    s.pos.set(x, gy, z);
     s.group.position.copy(s.pos);
     s.hidden = true;
     s.group.visible = false;
