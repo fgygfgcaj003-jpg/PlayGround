@@ -81,6 +81,10 @@ export class Game {
     this.frameCount = 0; this.fpsClock = 0; this.adaptClock = 0;
     this.respawnT = 0;
     this.lastConfig = null;
+    this.awaitingSpawn = false;
+    this.spawnChoiceTimer = null;
+    this.lowFpsCount = 0;
+    this.ignoreUnlockUntil = 0;
 
     try {
       this.renderer = new THREE.WebGLRenderer({
@@ -173,11 +177,11 @@ export class Game {
     const dpr = window.devicePixelRatio || 1;
     // Keep the backing store inside a sane budget: a 4K/Retina canvas at 2.5x
     // was the single biggest frame-time cost on mid-range GPUs.
-    const cap = q === 'low' ? 1 : q === 'medium' ? 1.25 : q === 'ultra' ? 1.75 : 1.5;
-    // Dynamic scaler may drop to 65% of native before quality steps down.
-    const dyn = this.settings.adaptive ? Math.max(.65, this.dynScale) : 1;
-    const scale = dyn * Math.max(.65, this.settings.resolutionScale || 1);
-    this.renderer.setPixelRatio(clamp(Math.min(dpr, cap) * scale, .6, 2.2));
+    const cap = q === 'low' ? .9 : q === 'medium' ? 1.1 : q === 'ultra' ? 1.5 : 1.35;
+    // Dynamic scaler may drop to 60% of native before quality steps down.
+    const dyn = this.settings.adaptive ? Math.max(.6, this.dynScale) : 1;
+    const scale = dyn * Math.max(.6, this.settings.resolutionScale || 1);
+    this.renderer.setPixelRatio(clamp(Math.min(dpr, cap) * scale, .55, 2));
     this.renderer.setSize(window.innerWidth, window.innerHeight, false);
     const sh = this.settings.shadows;
     this.renderer.shadowMap.enabled = sh !== 'off';
@@ -264,6 +268,9 @@ export class Game {
 
     this.hud = new HUD(this);
     this.matchMgr = new MatchManager(this);
+    // Paint the 3D flags to match the opening ownership (carrier blue, every
+    // island flag neutral) before the menu is shown.
+    for (const cp of this.capturePoints) this.matchMgr.paintFlag(cp.id, this.captureState[cp.id].owner);
     this.playerCtrl = new PlayerController(this);
     this.ai = new BotDirector(this);
     this.aa = new AirDefenseSystem(this);
@@ -489,10 +496,20 @@ export class Game {
     if (this.adaptClock > 1.5 && this.settings.adaptive && this.inMatch && !this.paused) {
       this.adaptClock = 0;
       let changed = false;
-      if (this.fps < 30 && this.dynScale > .65) { this.dynScale = Math.max(.65, this.dynScale - .1); changed = true; }
-      else if (this.fps < 45 && this.dynScale > .65) { this.dynScale = Math.max(.65, this.dynScale - .05); changed = true; }
+      if (this.fps < 30 && this.dynScale > .6) { this.dynScale = Math.max(.6, this.dynScale - .1); changed = true; }
+      else if (this.fps < 45 && this.dynScale > .6) { this.dynScale = Math.max(.6, this.dynScale - .05); changed = true; }
       else if (this.fps > 57 && this.dynScale < 1) { this.dynScale = Math.min(1, this.dynScale + .035); changed = true; }
       if (changed) this.applyRendererSettings();
+      // If even the minimum render scale cannot hold ~30 FPS, step the
+      // graphics preset down once instead of leaving a permanently blurry
+      // high preset running at single-digit frame rates.
+      if (this.fps < 30 && this.dynScale <= .61) this.lowFpsCount++;
+      else this.lowFpsCount = 0;
+      if (this.lowFpsCount >= 3 && (this.settings.quality === 'high' || this.settings.quality === 'ultra')) {
+        this.lowFpsCount = 0;
+        this.applyQuality('medium');
+        this.hud?.notify('PERFORMANCE MODE — MEDIUM GRAPHICS', 2.4);
+      }
     }
   }
 
@@ -516,6 +533,7 @@ export class Game {
     cfg.difficulty = cfg.difficulty || this.settings.difficulty;
     this.settings.difficulty = cfg.difficulty;
     this.audioInit();
+    this.cancelSpawnChoice();
     this.clearBattlefield();
 
     this.lastConfig = cfg;
@@ -760,8 +778,15 @@ export class Game {
   }
   closeMap() {
     if (!this.mapOpen) return;
+    const wasAwaitingSpawn = this.awaitingSpawn;
+    this.awaitingSpawn = false;
     this.mapOpen = false;
     this.ui?.showScreen(null);
+    if (wasAwaitingSpawn && this.playerCtrl?.dead) {
+      // Closing the death map without clicking a flag accepts the highlighted
+      // default insertion point instead of leaving the player dead forever.
+      this.respawnPlayer();
+    }
     if (this.inMatch && !this.resultsShown) {
       this.paused = false;
       this.requestPointerLock();
@@ -783,6 +808,48 @@ export class Game {
     }
     this.selectedSpawnId = id;
     this.hud.notify('NEXT DEPLOY — ' + id);
+  }
+
+  scheduleSpawnChoice() {
+    const mode = this.lastConfig?.mode || 'play';
+    // Sandbox / test range keep the quick automatic respawn; only live
+    // conquest battles pause for an insertion-point decision.
+    if (mode !== 'play' && mode !== 'instant') return;
+    clearTimeout(this.spawnChoiceTimer);
+    this.spawnChoiceTimer = setTimeout(() => {
+      const pc = this.playerCtrl;
+      if (!this.inMatch || this.resultsShown || !pc || !pc.dead) return;
+      this.openSpawnChoice();
+    }, 950);
+  }
+
+  cancelSpawnChoice() {
+    clearTimeout(this.spawnChoiceTimer);
+    this.spawnChoiceTimer = null;
+    this.awaitingSpawn = false;
+  }
+
+  openSpawnChoice() {
+    const pc = this.playerCtrl;
+    if (!pc || !pc.dead) return;
+    const mode = this.lastConfig?.mode || 'play';
+    if (mode !== 'play' && mode !== 'instant') return;
+    // Freeze the auto-respawn so the player can actually choose a flag.
+    pc.respawnT = 0;
+    this.awaitingSpawn = true;
+    // Suggest the closest friendly flag to where the player fell; every
+    // friendly deploy button remains clickable on the tactical map.
+    const death = pc.s?.pos;
+    const suggested = death
+      ? recoverySpawnBase(this.capturePoints, this.captureState, pc.team, mode, death.x, death.z)
+      : defaultSpawnBase(this.capturePoints, this.captureState, pc.team, mode);
+    if (suggested) {
+      this.selectedSpawnId = suggested.id;
+      this.ui && (this.ui.selectedSpawn = suggested.id);
+    }
+    this.openMap();
+    this.hud.radio(`<b>${pc.team.toUpperCase()}</b> — CHOOSE A DEPLOYMENT FLAG`);
+    this.hud.notify('SELECT A DEPLOYMENT POINT — OR CLOSE TO USE THE HIGHLIGHTED FLAG', 3.4);
   }
 
   // Deploy action used by the tactical capture-point list.
@@ -816,6 +883,7 @@ export class Game {
   respawnPlayer() {
     const pc = this.playerCtrl;
     if (!pc || !pc.s) return;
+    this.cancelSpawnChoice();
     const team = pc.team;
     const mode = this.lastConfig?.mode || 'play';
     // Honour the chosen insertion point when it is legal for the faction;
@@ -830,6 +898,9 @@ export class Game {
     pc.respawn(sp.x + rand(-1.5, 1.5), sp.z + rand(-1.5, 1.5));
     this.crouch = false;
     this.player = pc.s;
+    // Browsers often refuse pointer lock immediately after the respawn click;
+    // don't turn that into a pause menu on the following pointerlockchange.
+    this.ignoreUnlockUntil = this.time + 1.5;
     this.updateTouchVisibility();
     this.updateInputMode();
     this.requestPointerLock();
@@ -1050,8 +1121,9 @@ export class Game {
     this.hud.kill(attacker, attackerTeam, s.name, s.team, weapon, playerInvolved);
     if (s.isPlayer) {
       this.playerCtrl.die(source);
-      this.hud.notify('KILLED IN ACTION — REDEPLOYING', 3);
+      this.hud.notify('KILLED IN ACTION — SELECT DEPLOYMENT', 3);
       this.audio.alarm();
+      this.scheduleSpawnChoice();
     } else if ((source?.isPlayer || source?.controlled) && !s.isPlayer) {
       this.playerCtrl.kills++;
       const ps = this.playerCtrl.s;
@@ -1143,6 +1215,7 @@ export class Game {
   quitToMenu() {
     this.inMatch = false; this.paused = true; this.resultsShown = false;
     this.mapOpen = false; this.spectating = false; this.replay = null;
+    this.cancelSpawnChoice();
     this.clearBattlefield();
     this.match = null; this.matchTime = 0;
     this.hud?.el && ($('hud').classList.add('hidden'));
@@ -1154,8 +1227,9 @@ export class Game {
     // restore flags for the menu map
     for (const cp of this.capturePoints) {
       const st = this.captureState[cp.id];
-      st.owner = cp.start; st.progress = cp.start === 'neutral' ? 0 : 100; st.captureTeam = null; st.contested = false;
-      this.matchMgr?.paintFlag(cp.id, cp.start);
+      const owner = openingOwner(cp);
+      st.owner = owner; st.progress = owner === 'neutral' ? 0 : 100; st.captureTeam = null; st.contested = false;
+      this.matchMgr?.paintFlag(cp.id, owner);
     }
     this.blueFlags = this.capturePoints.filter(c => this.captureState[c.id].owner === 'blue').length;
     this.redFlags = this.capturePoints.filter(c => this.captureState[c.id].owner === 'red').length;

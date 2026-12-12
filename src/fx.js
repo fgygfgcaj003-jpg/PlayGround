@@ -262,6 +262,30 @@ export class FX {
         rand(-2, 2), rand(4, 9) * scale, rand(-2, 2), rand(1.4, 2.6) * scale,
         new THREE.Color().setHSL(.11, .55, rand(.82, .96)), rand(.18, .4), scale * 2.4, .9);
     }
+    // Ground blasts throw a brown dirt plume and coarse ejecta straight up;
+    // water hits get a collapsing spray column instead. This is what makes a
+    // tank round on soil read differently from a splash.
+    if (water) {
+      for (let i = 0; i < Math.floor(18 * scale); i++) {
+        const a = Math.random() * 6.283;
+        this.smokePool.spawn(pos.x + Math.cos(a) * rand(0, 2) * scale, pos.y + rand(0, 1) * scale, pos.z + Math.sin(a) * rand(0, 2) * scale,
+          Math.cos(a) * rand(2, 7) * scale, rand(9, 24) * scale, Math.sin(a) * rand(2, 7) * scale,
+          rand(1.1, 2.6) * scale, new THREE.Color(0xdceceb), rand(.9, 1.8), -.9, .94);
+      }
+    } else {
+      for (let i = 0; i < Math.floor(16 * scale); i++) {
+        const a = Math.random() * 6.283, r = rand(0, 2.2) * scale;
+        const dirt = new THREE.Color().setHSL(rand(.07, .11), rand(.25, .5), rand(.22, .4));
+        this.smokePool.spawn(pos.x + Math.cos(a) * r, pos.y + rand(0, .7) * scale, pos.z + Math.sin(a) * r,
+          Math.cos(a) * rand(2, 8) * scale, rand(8, 19) * scale, Math.sin(a) * rand(2, 8) * scale,
+          rand(1.1, 2.5) * scale, dirt, rand(1.1, 2.4), -.8, .95);
+      }
+      for (let i = 0; i < Math.floor(9 * scale); i++) {
+        this.firePool.spawn(pos.x + rand(-1.4, 1.4) * scale, pos.y + rand(.2, 1) * scale, pos.z + rand(-1.4, 1.4) * scale,
+          rand(-7, 7) * scale, rand(6, 14) * scale, rand(-7, 7) * scale,
+          rand(.12, .28) * scale, new THREE.Color().setHSL(rand(.03, .1), 1, rand(.58, .8)), rand(.5, 1.1), -.35, .98);
+      }
+    }
     // slow burning embers thrown outward
     for (let i = 0; i < Math.floor(11 * scale); i++) {
       const c = new THREE.Color().setHSL(rand(.01, .09), 1, rand(.55, .82));

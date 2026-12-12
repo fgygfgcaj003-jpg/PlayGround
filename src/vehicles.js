@@ -1176,7 +1176,10 @@ export class Vehicle {
     v.inTransport = this;
     v.cargoSlot = this.cargo.length - 1;
     // Cargo stays visible: vehicles are parked on the landing craft deck for
-    // the crossing instead of vanishing into an abstract hold.
+    // the crossing instead of vanishing into an abstract hold. boardFrom/boardT
+    // drive a short drive-up-the-ramp animation.
+    v.boardFrom = v.pos.clone();
+    v.boardT = 1;
     v.group.visible = true;
     if (v.marker) v.marker.visible = false;
     v.speed = 0;
@@ -1186,16 +1189,49 @@ export class Vehicle {
   cargoSpace() { return Math.max(0, this.cargoMax - this.cargo.length); }
   passengerSpace() { return Math.max(0, this.seats - this.passengers.length); }
 
+  // Where a soldier actually walks to get aboard. The craft hull is 21 units
+  // long, so the centre is inside the hull and unreachable; the stern lip is
+  // the real boarding point for a landing craft.
+  boardingPoint() {
+    if (!this.isLanding) return { x: this.pos.x, z: this.pos.z };
+    const dx = Math.sin(this.yaw) * 10.2, dz = Math.cos(this.yaw) * 10.2;
+    return { x: this.pos.x + dx, z: this.pos.z + dz };
+  }
+
   updateCargo(dt) {
     const p = this.inTransport;
-    if (!p || p.destroyed) { this.inTransport = null; this.group.visible = true; return; }
+    if (!p || p.destroyed) {
+      this.inTransport = null;
+      this.boardT = 0; this.boardFrom = null;
+      this.group.visible = true;
+      this.group.scale.setScalar(1);
+      if (this.marker) this.marker.visible = true;
+      this.pos.y = Math.max(this.pos.y, this.game.world.groundAt(this.pos.x, this.pos.z));
+      return;
+    }
     const n = Math.max(1, p.cargo.length);
     const i = Math.max(0, p.cargo.indexOf(this));
-    // Park vehicles in the LCU's vehicle bay, visible above the ramp.
-    const slotX = (i - (n - 1) / 2) * 3.8;
-    const slotZ = -2 - Math.floor(i / 2) * 7.5;
-    _v.set(slotX, 1.35, slotZ).applyAxisAngle(UP, p.yaw);
-    this.pos.set(p.pos.x + _v.x, p.pos.y + _v.y, p.pos.z + _v.z);
+    // Park vehicles in the LCU's vehicle bay, visible above the ramp. The bay
+    // is only ~6.1 wide and 13 long, so keep the slots inside that footprint:
+    // two abreast and a third behind, instead of hanging over the bow ramp.
+    const slotX = n === 1 ? 0 : (i % 2 === 0 ? -1.55 : 1.55);
+    const slotZ = 1.4 - Math.floor(i / 2) * 3.9;
+    _v.set(slotX, 1.75, slotZ).applyAxisAngle(UP, p.yaw);
+    const tx = p.pos.x + _v.x, ty = p.pos.y + _v.y, tz = p.pos.z + _v.z;
+    if (this.boardT > 0) this.boardT = Math.max(0, this.boardT - dt * 1.6);
+    if (this.boardT > 0 && this.boardFrom) {
+      // Ease the vehicle up the bow ramp instead of snapping it onto the deck.
+      const k = 1 - this.boardT;
+      const ease = k * k * (3 - 2 * k);
+      this.pos.set(
+        lerp(this.boardFrom.x, tx, ease),
+        lerp(this.boardFrom.y, ty, ease) + Math.sin(Math.PI * ease) * 1.1,
+        lerp(this.boardFrom.z, tz, ease)
+      );
+    } else {
+      this.boardFrom = null;
+      this.pos.set(tx, ty, tz);
+    }
     this.yaw = p.yaw;
     this.group.visible = true;
     this.group.position.copy(this.pos);
@@ -1223,6 +1259,7 @@ export class Vehicle {
       const p = spot(9 + i * 6, (i - (this.cargo.length - 1) / 2) * 6) || { x: this.pos.x + fwd.x * 10, z: this.pos.z + fwd.z * 10 };
       v.inTransport = null;
       v.cargoSlot = null;
+      v.boardT = 0; v.boardFrom = null;
       v.pos.set(p.x, g.world.groundAt(p.x, p.z), p.z);
       v.y = v.pos.y;
       v.group.visible = true;

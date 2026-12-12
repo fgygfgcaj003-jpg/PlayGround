@@ -115,7 +115,10 @@ export class BotDirector {
     if (!c) return false;
     const cx = c.position ? c.position.x : (c.x ?? 0);
     const cz = c.position ? c.position.z : (c.z ?? 3850);
-    if (dist2(s.pos.x, s.pos.z, cx, cz) > 215) return false;
+    // The stern stair landing sits ~223 units aft of the carrier's centre;
+    // the radius must cover the whole hull or bots at the bottom of the tower
+    // stop being treated as crew and wander off into the sea.
+    if (dist2(s.pos.x, s.pos.z, cx, cz) > 240) return false;
     return this.game.world.groundAt(s.pos.x, s.pos.z, s.pos.y) > .8;
   }
 
@@ -162,6 +165,40 @@ export class BotDirector {
       if (d < bd) { bd = d; best = c; }
     }
     return best ? { ...best, defend: true, threat: true } : null;
+  }
+
+  // Called the instant a flag changes hands. The losing side's nearby bots
+  // fall back to the nearest sector their team still owns (rather than
+  // wandering through the newly hostile one), and every squad re-evaluates
+  // its objective immediately instead of waiting for the 9s refresh timer.
+  onCapture(cp, team) {
+    const g = this.game;
+    this.pickSquadTargets();
+    const enemy = team === 'blue' ? 'red' : 'blue';
+    const mode = g.lastConfig?.mode || 'play';
+    let fallback = null, bd = Infinity;
+    for (const b of usableSpawnBases(g.capturePoints, g.captureState, enemy, mode)) {
+      if (isCarrierBase(b)) continue; // never drag island squads to the carrier
+      const d = dist2(b.x, b.z, cp.x, cp.z);
+      if (d < bd) { bd = d; fallback = b; }
+    }
+    if (!fallback) return;
+    const radius = Math.max(cp.r * 2.4, 190);
+    for (const s of g.soldiers) {
+      if (s.dead || s.isPlayer || s.team !== enemy) continue;
+      if (dist2(s.pos.x, s.pos.z, cp.x, cp.z) > radius) continue;
+      const ai = s.aiState;
+      if (!ai) continue;
+      ai.targetObj = { ...fallback, defend: true, retreat: true };
+      ai.defend = true;
+      ai.move = {
+        x: fallback.x + rand(-fallback.r * .55, fallback.r * .55),
+        z: fallback.z + rand(-fallback.r * .55, fallback.r * .55)
+      };
+      ai.hold = 0;
+      ai.stuckCount = 0;
+      s.boardCraft = null;
+    }
   }
 
   // Is there a friendly transport the bot could plausibly use to cross water?
@@ -366,9 +403,10 @@ export class BotDirector {
       if (craft) {
         // Walk (or swim) to the landing craft ramp until picked up. The
         // commit run stops only at the boarding radius, leaving tryBoarding()
-        // to perform the exact 4.2-unit pickup check.
-        const d = dist2(s.pos.x, s.pos.z, craft.pos.x, craft.pos.z);
-        if (d > 4.2) { moveX = craft.pos.x - s.pos.x; moveZ = craft.pos.z - s.pos.z; }
+        // to perform the exact pickup check.
+        const bp = craft.boardingPoint ? craft.boardingPoint() : craft.pos;
+        const d = dist2(s.pos.x, s.pos.z, bp.x, bp.z);
+        if (d > 3.6) { moveX = bp.x - s.pos.x; moveZ = bp.z - s.pos.z; }
         s.aiming = false;
       } else if (this.deployT > 0) {
         // Assemble in one place; this is when bots visibly pile into the
@@ -411,10 +449,15 @@ export class BotDirector {
             ai.move = { x: dest.x, z: dest.z };
           } else if (!ai.move || dist2(s.pos.x, s.pos.z, ai.move.x, ai.move.z) < 3.5) {
             let mx = s.pos.x, mz = s.pos.z;
-            for (let k = 0; k < 8; k++) {
-              const a = Math.random() * 6.283, r = 4 + Math.random() * 20;
+            // Only wander onto the deck level the bot is already standing on.
+            // Sampling without a height used to pick the flight deck from the
+            // well dock, sending deckhands straight off an edge.
+            const deckY = s.pos.y;
+            for (let k = 0; k < 12; k++) {
+              const a = Math.random() * 6.283, r = 4 + Math.random() * 18;
               const tx = s.pos.x + Math.cos(a) * r, tz = s.pos.z + Math.sin(a) * r;
-              if (g.world.groundAt(tx, tz) > 1.0) { mx = tx; mz = tz; break; }
+              const gh = g.world.groundAt(tx, tz, deckY);
+              if (gh > 1.0 && Math.abs(gh - deckY) < 1.6) { mx = tx; mz = tz; break; }
             }
             ai.move = { x: mx, z: mz };
           }
@@ -646,12 +689,13 @@ export class BotDirector {
         if (d < bd) { bd = d; bestV = v; }
       }
       if (bestV) {
-        const d = dist2(bestV.pos.x, bestV.pos.z, s.pos.x, s.pos.z);
-        if (d > 4.2) {
+        const bp = bestV.boardingPoint ? bestV.boardingPoint() : bestV.pos;
+        const d = dist2(bp.x, bp.z, s.pos.x, s.pos.z);
+        if (d > 3.6) {
           // Walk to the ramp / door first; visible boarding run instead of
           // teleporting straight into the hull.
           s.boardCraft = bestV;
-          if (s.aiState) s.aiState.rally = { x: bestV.pos.x, z: bestV.pos.z };
+          if (s.aiState) s.aiState.rally = { x: bp.x, z: bp.z };
         } else {
           if (!s.boardAt) s.boardAt = g.time + rand(.35, .85);
           if (g.time >= s.boardAt && bestV.addPassenger(s)) {
@@ -721,16 +765,18 @@ export class BotDirector {
         }
       }
       if (loading && craft.passengerSpace() > 0) {
+        const bp = craft.boardingPoint();
         for (const s of g.soldiers) {
           if (s.isPlayer || s.dead || s.inVehicle || s.knocked || s.bailing) continue;
           if (s.team !== craft.team) continue;
           const d = dist2(craft.pos.x, craft.pos.z, s.pos.x, s.pos.z);
-          if (d > loadRadius || d > 18) continue;
+          const bd = dist2(bp.x, bp.z, s.pos.x, s.pos.z);
+          if (d > loadRadius || bd > 18) continue;
           // Boarding is intentionally strict and actual, never proximity-only.
-          // Bots that are already committed remain within 4.2 units of the
-          // ramp in tryBoarding(), so addPassenger() here is the fallback used
-          // by the ferry manager while the craft is stationary in a dock.
-          if (d > 4.2) continue;
+          // Bots that are already committed remain within 3.6 units of the
+          // stern ramp in tryBoarding(), so addPassenger() here is the fallback
+          // used by the ferry manager while the craft is stationary in a dock.
+          if (bd > 4.2) continue;
           if (!s.boardAt) s.boardAt = g.time + rand(.3, .7);
           if (g.time < s.boardAt) continue;
           if (craft.addPassenger(s)) {
@@ -809,7 +855,11 @@ export class BotDirector {
           const delay = 4 + (v.departDelay || 0);
           const troopsAboard = v.passengers.length >= Math.min(10, v.seats);
           const hasPayload = v.passengers.length > 0 || v.cargo.length > 0;
-          if (waited > delay && (troopsAboard || (v.passengers.length >= 7 && hasPayload))) {
+          // A cargo-only ferry (tank/APC deck) may sail once its vehicles are
+          // lashed down; waiting for ten infantry that cannot fit through the
+          // hull left the landing craft stuck in the well dock all match.
+          const cargoReady = v.cargo.length > 0 && waited > delay + 4;
+          if (waited > delay && (troopsAboard || (v.passengers.length >= 7 && hasPayload) || cargoReady)) {
             v.transportPhase = 'assault';
             v.transportT = 0;
             v.loadStart = null;

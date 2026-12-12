@@ -101,7 +101,8 @@ export function bindInput(game) {
       return;
     }
     game.pointerLocked = false;
-    if (game.inMatch && !game.paused && !game.resultsShown && !game.mapOpen && !game.touchEnabled && !game.playerCtrl?.dead && !game.spectating) {
+    if (game.inMatch && !game.paused && !game.resultsShown && !game.mapOpen && !game.touchEnabled && !game.playerCtrl?.dead && !game.spectating &&
+      game.time > (game.ignoreUnlockUntil || 0)) {
       game.openPause();
     }
   });

@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   CARRIER_ID, canUseSpawnBase, usableSpawnBases, defaultSpawnBase,
-  resolveSpawnBase, recoverySpawnBase, nearestSpawnBase, isAmphibiousMode
+  resolveSpawnBase, recoverySpawnBase, nearestSpawnBase, isAmphibiousMode,
+  openingOwner, homeStagingBase
 } from '../src/spawnRules.js';
 
 // Positions mirror util.js CAPTURE_POINTS so distance-based recovery behaves
@@ -112,4 +113,21 @@ test('red with all points lost still falls back to home ground, not carrier', ()
   const base = defaultSpawnBase(POINTS, lost, 'red', 'instant');
   assert.ok(base);
   assert.equal(base.id, 'A');
+});
+
+test('opening ownership: only the carrier is blue, every island flag neutral', () => {
+  for (const p of POINTS) {
+    assert.equal(openingOwner(p), p.id === CARRIER_ID ? 'blue' : 'neutral', `point ${p.id}`);
+  }
+});
+
+test('with no island sectors captured both sides still get a staging point', () => {
+  const fresh = Object.fromEntries(POINTS.map(p => [p.id, { owner: openingOwner(p) }]));
+  // Blue uses the carrier; red musters at its home ground but never F.
+  assert.equal(defaultSpawnBase(POINTS, fresh, 'blue', 'play').id, 'F');
+  const red = homeStagingBase(POINTS, 'red');
+  assert.ok(red);
+  assert.notEqual(red.id, CARRIER_ID);
+  assert.equal(usableSpawnBases(POINTS, fresh, 'blue', 'play').map(b => b.id).join(','), 'F');
+  assert.equal(usableSpawnBases(POINTS, fresh, 'red', 'play').length, 0);
 });

@@ -453,6 +453,12 @@ export function buildCarrier(world, centerX, centerZ) {
   world.addCollider(sternRail.x, sternRail.z, 22, .3, 0, -Infinity, 12);
   const sternInner = W(0, 199.3);
   world.addCollider(sternInner.x, sternInner.z, 24, .3, 0, -Infinity, 12);
+  // Outer edges of the stair landing: without these a bot descending the
+  // tower can drift off the open platform and end up swimming beside the ship.
+  const landingAft = W(33, 223);
+  world.addCollider(landingAft.x, landingAft.z, 8.5, .3, 0, -Infinity, 12);
+  const landingOuter = W(41.5, 217);
+  world.addCollider(landingOuter.x, landingOuter.z, .3, 6, 0, -Infinity, 12);
 
   // Island superstructure colliders.
   world.addCollider(cx - 28, cz + 18, 9.5, 27, 0);
@@ -507,10 +513,14 @@ export function buildCarrier(world, centerX, centerZ) {
 
   // Continuous deck-access route used by AI deck patrols: vehicle deck ->
   // starboard catwalk -> stern platform -> stair tower -> flight deck.
+  // Waypoints stay on top of the actual walkable rectangles: the two corners
+  // between the well deck, side catwalk and stern platform get an extra point
+  // each, otherwise a bot walking the diagonal clips through the gap where
+  // neither surface contains the sampled position and drops into the water.
   const accessPath = [
-    [0, 88], [20, 88], [CAT_X, 94], [CAT_X, 140], [CAT_X, 190], [CAT_X, 204],
-    [33, 216], [36, 221], [36, 214], [36, 205], [36, 198], [30, 195],
-    [20, 190], [0, 170]
+    [0, 88], [20, 88], [CAT_X, 88], [CAT_X, 94], [CAT_X, 140], [CAT_X, 190],
+    [CAT_X, 205], [CAT_X, 208], [33, 216], [36, 221], [36, 214], [36, 205],
+    [36, 198], [30, 195], [20, 190], [0, 170]
   ].map(([lx, lz]) => W(lx, lz));
 
   return {

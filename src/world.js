@@ -224,6 +224,9 @@ export class World {
     P(.3, 'CONNECTING ROADS');
     this.buildRoads();
     await tick();
+    P(.36, 'BORING TUNNELS');
+    this.buildTunnels();
+    await tick();
     P(.42, 'PLANTING VEGETATION');
     this.buildVegetation();
     await tick();
@@ -275,10 +278,11 @@ export class World {
     this.sun = new THREE.DirectionalLight(0xffe6bf, 2.3);
     this.sun.castShadow = true;
     const q = this.quality;
-    this.sun.shadow.mapSize.set(q === 'low' ? 1024 : 2048, q === 'low' ? 1024 : 2048);
+    const shadowSize = q === 'low' ? 512 : q === 'ultra' ? 2048 : 1024;
+    this.sun.shadow.mapSize.set(shadowSize, shadowSize);
     this.sun.shadow.camera.left = -95; this.sun.shadow.camera.right = 95;
     this.sun.shadow.camera.top = 95; this.sun.shadow.camera.bottom = -95;
-    this.sun.shadow.camera.near = 1; this.sun.shadow.camera.far = 460;
+    this.sun.shadow.camera.near = 1; this.sun.shadow.camera.far = q === 'ultra' ? 420 : 300;
     this.sun.shadow.bias = -0.00045; this.sun.shadow.normalBias = .05;
     s.add(this.sun); s.add(this.sun.target);
     this.ambient = new THREE.AmbientLight(0x5c7386, .22); s.add(this.ambient);
@@ -468,12 +472,111 @@ export class World {
     }
   }
 
+  // Cut-and-cover road tunnels. These are built as a rock shell over a
+  // low-variance road segment, so the road visibly disappears into the
+  // hillside and re-emerges on the far side without needing to rewrite the
+  // heightfield. Both portals are open and drivable.
+  buildTunnels() {
+    const specs = [
+      { road: 'A-I', w: 12, h: 9, half: 10 },
+      { road: 'H-L', w: 11, h: 8, half: 9 },
+      { road: 'G-I', w: 10, h: 8, half: 8 },
+    ];
+    const stone = 0x6b675a, stone2 = 0x59564b, dark = 0x1d1b17;
+    const walls = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .98, metalness: .01 });
+    const lining = new THREE.MeshStandardMaterial({ color: dark, roughness: 1, metalness: 0 });
+    const lamp = new THREE.MeshBasicMaterial({ color: 0xffd27a });
+    for (const spec of specs) {
+      const road = this.roadPaths.find(r => r.name === spec.road);
+      if (!road || road.points.length < 28) continue;
+      const pts = road.points;
+      // Pick the flattest road segment of the requested span so the tunnel
+      // floor is roughly level and does not clip through a hill.
+      let best = null;
+      for (let i = spec.half + 4; i < pts.length - spec.half - 4; i += 3) {
+        const a = pts[i - spec.half], b = pts[i + spec.half], c = pts[i];
+        let lo = Infinity, hi = -Infinity;
+        for (let k = -spec.half; k <= spec.half; k += 2) {
+          const h = terrainHeight(pts[i + k].x, pts[i + k].z);
+          if (h < lo) lo = h; if (h > hi) hi = h;
+        }
+        const span = Math.hypot(b.x - a.x, b.z - a.z);
+        const score = (hi - lo) * 3 + Math.abs(span - spec.half * 7) * .05;
+        if (!best || score < best.score) best = { a, b, c, i, score, span, lo, hi };
+      }
+      if (!best) continue;
+      const cx = (best.a.x + best.b.x) / 2, cz = (best.a.z + best.b.z) / 2;
+      const yaw = Math.atan2(best.b.x - best.a.x, best.b.z - best.a.z);
+      const cy = (best.lo + best.hi) / 2;
+      const len = Math.max(spec.half * 6, best.span + 8);
+      const w = spec.w, h = spec.h;
+      const group = new THREE.Group();
+      group.position.set(cx, cy, cz);
+      group.rotation.y = yaw;
+
+      const b = new PartBuilder();
+      // outer rock shell: thick side walls + roof slab
+      for (const side of [-1, 1]) {
+        b.box(2.2, h + 1.4, len, stone2, [side * (w / 2 + 1.1), (h + 1.4) / 2 - .3, 0]);
+      }
+      b.box(w + 4.4, 1.6, len, stone, [0, h + .9, 0]);
+      // heavy portal frames at both mouths
+      for (const end of [-1, 1]) {
+        const z = end * (len / 2 + .4);
+        for (const side of [-1, 1]) {
+          b.box(2.5, h + 2.4, 2.2, stone, [side * (w / 2 + 1.15), (h + 2.4) / 2 - .4, z]);
+        }
+        b.box(w + 5.2, 2.1, 2.2, stone2, [0, h + 1.5, z]);
+        b.box(w + 4.2, .5, 2.6, 0x7d7867, [0, h + 2.7, z]);
+        // rubble spilling out of each portal
+        for (let k = 0; k < 12; k++) {
+          const sx = (Math.random() - .5) * (w + 9);
+          const sz = z + end * (2 + Math.random() * 9);
+          const sy = .2 + Math.random() * 1.2;
+          const g = new THREE.DodecahedronGeometry(.7 + Math.random() * 2.2, 0);
+          const shade = k % 3 === 0 ? 0x827d6b : k % 3 === 1 ? 0x5e5a4d : 0x716d5e;
+          b.add(g, shade, [sx, sy, sz], [Math.random() * 2, Math.random() * 3, Math.random() * 2], [1, .7, 1]);
+        }
+      }
+      const shell = b.mesh(walls); shell.castShadow = true; shell.receiveShadow = true;
+      group.add(shell);
+
+      // dark inner lining so the tunnel reads as a void, not a stone box
+      const lb = new PartBuilder();
+      for (const side of [-1, 1]) lb.box(.22, h - .2, len - 1.2, dark, [side * (w / 2 - .12), (h - .2) / 2, 0]);
+      lb.box(w, .22, len - 1.2, dark, [0, h - .12, 0]);
+      const lmesh = lb.mesh(lining.clone(), false, false);
+      group.add(lmesh);
+
+      // ceiling lamps, spaced so a vehicle sees the exit
+      for (let i = 0; i < 4; i++) {
+        const z = -len / 2 + (i + .5) * (len / 4);
+        const lampMesh = new THREE.Mesh(new THREE.BoxGeometry(1.2, .12, .45), lamp);
+        lampMesh.position.set(0, h - .35, z);
+        group.add(lampMesh);
+      }
+      const glow = new THREE.PointLight(0xffd7a0, 5.5, 26, 2);
+      glow.position.set(0, h - 1.4, 0);
+      group.add(glow);
+
+      this.scene.add(group);
+      // solid side walls (open at both ends)
+      for (const side of [-1, 1]) {
+        const wx = cx + Math.cos(yaw) * side * (w / 2 + 1.1);
+        const wz = cz - Math.sin(yaw) * side * (w / 2 + 1.1);
+        this.addCollider(wx, wz, 1.2, len / 2, -yaw);
+      }
+      this.tunnels = this.tunnels || [];
+      this.tunnels.push({ x: cx, z: cz, yaw, len, w, h, y: cy });
+    }
+  }
+
   buildVegetation() {
     const rng = (() => { let s = 4242; return () => { s = (s * 16807) % 2147483647; return s / 2147483647; }; })();
     const q = this.quality;
     const palmN = q === 'low' ? 380 : q === 'ultra' ? 1250 : 900;
     const shrubN = q === 'low' ? 1000 : q === 'ultra' ? 3200 : 2400;
-    const rockN = q === 'low' ? 220 : q === 'ultra' ? 560 : 440;
+    const rockN = q === 'low' ? 260 : q === 'ultra' ? 700 : 540;
     const spread = WORLD - 240;
     const palms = buildPalmGeometry();
     const N = palmN;
@@ -501,15 +604,21 @@ export class World {
 
     // rocks
     const rockGeo = buildRockGeometry();
-    const rockMat = new THREE.MeshStandardMaterial({ color: 0x6d6c60, roughness: 1, vertexColors: false });
+    const rockMat = new THREE.MeshStandardMaterial({ color: 0x6f6b5e, roughness: 1, flatShading: true });
     const rocks = new THREE.InstancedMesh(rockGeo, rockMat, rockN);
     n = 0; guard = 0;
-    while (n < rockN && guard++ < 12000) {
+    while (n < rockN && guard++ < 20000) {
       const x = (rng() - .5) * spread, z = (rng() - .5) * spread;
       const h = terrainHeight(x, z);
-      if (h < .5 || h > 70) continue;
-      if (this.nearBase(x, z, 34)) continue;
-      const s = .7 + rng() * 2.8;
+      if (h < .5 || h > 78) continue;
+      if (this.nearBase(x, z, 30)) continue;
+      // Bias boulders toward steep ground so ridgelines and cliff faces read
+      // as broken rock instead of scattered decorative stones.
+      const e = 4;
+      const slope = Math.hypot(terrainHeight(x + e, z) - terrainHeight(x - e, z),
+        terrainHeight(x, z + e) - terrainHeight(x, z - e)) / (2 * e);
+      if (slope < .16 && rng() < .62) continue;
+      const s = .75 + rng() * 3.2;
       p.set(x, h, z); qq.setFromAxisAngle(up, rng() * 6.28); sc.set(s, s * (.5 + rng() * .6), s * (.8 + rng() * .5));
       m.compose(p, qq, sc); rocks.setMatrixAt(n++, m);
     }
@@ -753,8 +862,10 @@ export class World {
   setQuality(q) {
     this.quality = q;
     if (this.sun) {
-      const size = q === 'low' ? 1024 : 2048;
+      const size = q === 'low' ? 512 : q === 'ultra' ? 2048 : 1024;
       if (this.sun.shadow.mapSize.x !== size) { this.sun.shadow.mapSize.set(size, size); this.sun.shadow.map?.dispose(); this.sun.shadow.map = null; }
+      this.sun.shadow.camera.far = q === 'ultra' ? 420 : 300;
+      this.sun.shadow.camera.updateProjectionMatrix();
       this.sun.castShadow = q !== 'low';
     }
   }

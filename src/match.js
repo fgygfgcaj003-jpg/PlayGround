@@ -98,12 +98,17 @@ export class MatchManager {
           st.progress = 100; st.captureTeam = null;
         } else {
           if (st.captureTeam !== team) { st.captureTeam = team; st.progress = 0; }
-          const rate = (100 / 7.5) * clamp(.55 + n * .32, .55, 2.4);
+          // Gradual capture: one infantryman needs ~25s, while a full squad
+          // takes a sector in roughly 8-12s. The old 7.5s base rate flipped
+          // flags almost instantly when two or three bots touched them.
+          const rate = (100 / 14) * clamp(.5 + n * .22, .5, 1.9);
           st.progress = Math.min(100, st.progress + dt * rate);
           if (st.progress >= 100) {
+            const prevOwner = st.owner;
             st.owner = team; st.progress = 100; st.captureTeam = null;
             g.captureTime[cp.id] = g.matchTime;
-            this.onCaptured(cp, team, blue, red);
+            this.onCaptured(cp, team, blue, red, prevOwner);
+            g.ai?.onCapture?.(cp, team);
           }
         }
       } else {
@@ -156,12 +161,12 @@ export class MatchManager {
     }
   }
 
-  onCaptured(cp, team, blue, red) {
+  onCaptured(cp, team, blue, red, prevOwner = 'neutral') {
     const g = this.game, m = this.match;
     g.hud.toast(cp.name, team);
     g.audio.alarm();
     this.paintFlag(cp.id, team);
-    const verb = cp.start === 'neutral' ? 'SECURED' : 'CAPTURED';
+    const verb = prevOwner === 'neutral' ? 'SECURED' : 'CAPTURED';
     g.hud.radio(`<b class="${team}">${cp.name}</b> ${verb} — ${blue} BLUE / ${red} RED`);
 
     const pc = g.playerCtrl;
