@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import {
   clamp, lerp, rand, terrainHeight, formatTime, SEA_LEVEL, WORLD, PartBuilder, vertexMat
 } from './util.js';
+import { recoverySpawnBase, isCarrierBase } from './spawnRules.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const _v = new THREE.Vector3();
@@ -233,7 +234,7 @@ export class PlayerController {
     const f = g.input.forward, st = g.input.strafe;
     let move = Math.min(1, Math.hypot(f, st));
 
-    const ground = g.world.groundAt(s.pos.x, s.pos.z);
+    const ground = g.world.groundAt(s.pos.x, s.pos.z, s.pos.y);
     const deep = ground < SEA_LEVEL - .75;
     this.swimming = deep;
     s.swimming = deep;
@@ -261,12 +262,12 @@ export class PlayerController {
       s.pos.x = clamp(s.pos.x + vx * dt, -limit, limit);
       s.pos.z = clamp(s.pos.z + vz * dt, -limit, limit);
       if (!deep) {
-        g.world.resolveCollision(s.pos, .55);
-        g.world.resolveCollision(s.pos, 0);
+        g.world.resolveCollision(s.pos, .55, s.pos.y);
+        g.world.resolveCollision(s.pos, 0, s.pos.y);
       }
     }
 
-    const gh = g.world.groundAt(s.pos.x, s.pos.z);
+    const gh = g.world.groundAt(s.pos.x, s.pos.z, s.pos.y);
     const nowDeep = gh < SEA_LEVEL - .75;
     this.swimming = nowDeep;
     s.swimming = nowDeep;
@@ -295,10 +296,11 @@ export class PlayerController {
     if (!Number.isFinite(s.pos.x) || !Number.isFinite(s.pos.z) || !Number.isFinite(s.pos.y) ||
       s.pos.y < Math.min(gh, SEA_LEVEL) - 9) {
       const team = s.team;
-      const base = g.capturePoints.find(c => c.id !== 'F' && g.captureState[c.id]?.owner === team) ||
-        g.capturePoints.find(c => c.id === (team === 'blue' ? 'B' : 'A') && c.id !== 'F');
+      const base = recoverySpawnBase(g.capturePoints, g.captureState, team,
+        g.lastConfig?.mode || 'play', s.pos.x, s.pos.z);
       if (!base) return;
-      const sp = g.pickSpawn(base, 'infantry', team) || { x: base.x, z: base.z };
+      const sp = g.pickSpawn(base, 'infantry', team) || (isCarrierBase(base) ? null : { x: base.x, z: base.z });
+      if (!sp) return;
       s.pos.set(sp.x, g.world.groundAt(sp.x, sp.z), sp.z);
       this.vy = 0; this.onGround = true;
     }
@@ -416,7 +418,7 @@ export class PlayerController {
       n.fuse -= dt;
       n.vel.y -= 17 * dt;
       n.mesh.position.addScaledVector(n.vel, dt);
-      const gh = g.world.groundAt(n.mesh.position.x, n.mesh.position.z);
+      const gh = g.world.groundAt(n.mesh.position.x, n.mesh.position.z, n.mesh.position.y);
       if (n.mesh.position.y < gh + .12) {
         n.mesh.position.y = gh + .12;
         if (n.vel.y < -2) { n.vel.y *= -.32; n.vel.x *= .6; n.vel.z *= .6; }
@@ -471,7 +473,7 @@ export class PlayerController {
     const dur = v.isLanding ? .85 : v.type === 'heli' ? .7 : .5;
     const t = clamp(this.boardT / dur, 0, 1);
     const entry = v.getExitPosition();
-    const entryY = Math.max(g.world.groundAt(entry.x, entry.z), v.pos.y - .4);
+    const entryY = Math.max(g.world.groundAt(entry.x, entry.z, v.pos.y), v.pos.y - .4);
     s.pos.x = lerp(b.from.x, entry.x, t);
     s.pos.z = lerp(b.from.z, entry.z, t);
     s.pos.y = lerp(b.from.y, entryY, t);
@@ -502,7 +504,7 @@ export class PlayerController {
     const g = this.game, s = this.s, v = s.inVehicle;
     if (!v) return;
     const exit = v.getExitPosition();
-    s.pos.set(exit.x, Math.max(g.world.groundAt(exit.x, exit.z), v.pos.y - .4), exit.z);
+    s.pos.set(exit.x, Math.max(g.world.groundAt(exit.x, exit.z, v.pos.y), v.pos.y - .4), exit.z);
     s.inVehicle = null; v.controlled = false; v.isPlayerVehicle = false;
     s.hidden = true; s.group.visible = false;
     s.group.position.copy(s.pos);
@@ -548,7 +550,7 @@ export class PlayerController {
         _v.copy(local).applyAxisAngle(UP, v.yaw);
         _camTarget.copy(v.pos); _camTarget.y += v.type === 'jet' ? 4 : 2.2;
         _v.add(v.pos);
-        if (_v.y < g.world.groundAt(_v.x, _v.z) + 1.2) _v.y = g.world.groundAt(_v.x, _v.z) + 1.2;
+        if (_v.y < g.world.groundAt(_v.x, _v.z, _v.y) + 1.2) _v.y = g.world.groundAt(_v.x, _v.z, _v.y) + 1.2;
         cam.position.lerp(_v, k);
         _camTarget.addScaledVector(v.forward, 10);
         cam.lookAt(_camTarget);

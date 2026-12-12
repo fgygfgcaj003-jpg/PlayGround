@@ -74,6 +74,17 @@ export class MatchManager {
       const st = g.captureState[cp.id];
       const wasOwner = st.owner;
 
+      // The carrier is a staging platform, not a capturable objective.  This
+      // also guarantees red can never flip point F and inherit its staging.
+      if (cp.type === 'carrier') {
+        st.contested = false;
+        st.captureTeam = null;
+        st.progress = st.owner === 'neutral' ? 0 : 100;
+        if (st.owner === 'blue') blueFlags++;
+        else if (st.owner === 'red') redFlags++;
+        continue;
+      }
+
       if (blue > 0 && red > 0) {
         st.contested = true;
         st.captureTeam = null;

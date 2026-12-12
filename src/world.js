@@ -7,6 +7,8 @@ import { buildPalmGeometry, buildRockGeometry } from './models.js';
 import { buildAllBases } from './bases.js';
 
 const HALF = WORLD / 2;
+// Maximum step a unit can climb onto a surface.  Stairs use smaller steps.
+const SURFACE_STEP = 1.7;
 
 function makeDepthMap(size = 512) {
   const c = document.createElement('canvas'); c.width = c.height = size;
@@ -591,27 +593,41 @@ export class World {
   }
 
   // ------------------------------------------------------------ HELPERS
-  addCollider(x, z, hw, hd, rot = 0) {
-    this.colliders.push({ x, z, hw, hd, rot, cos: Math.cos(-rot), sin: Math.sin(-rot) });
+  // Colliders are 2D footprints.  Optional `y0`/`y1` bound them vertically so
+  // internal spaces (the carrier well dock) do not create invisible walls on
+  // the deck directly above.
+  addCollider(x, z, hw, hd, rot = 0, y0 = -Infinity, y1 = Infinity) {
+    this.colliders.push({
+      x, z, hw, hd, rot, cos: Math.cos(-rot), sin: Math.sin(-rot), y0, y1
+    });
   }
   addSurface(x, z, hw, hd, y, rot = 0) {
     this.surfaces.push({ x, z, hw, hd, y, rot, cos: Math.cos(-rot), sin: Math.sin(-rot) });
   }
-  surfaceAt(x, z) {
+  // Surfaces can stack (carrier well deck below, flight deck above).  When a
+  // unit height `y` is supplied, return the highest surface the unit can stand
+  // on from that height; surfaces far above its feet are ignored so a unit in
+  // the well is not yanked up through the flight deck.  Without `y` the legacy
+  // first-match lookup is kept for terrain/prop placement.
+  surfaceAt(x, z, y = null) {
+    let reachable = null;
     for (const s of this.surfaces) {
       const dx = x - s.x, dz = z - s.z;
       const lx = dx * s.cos - dz * s.sin, lz = dx * s.sin + dz * s.cos;
-      if (Math.abs(lx) < s.hw && Math.abs(lz) < s.hd) return s.y;
+      if (Math.abs(lx) >= s.hw || Math.abs(lz) >= s.hd) continue;
+      if (y === null) return s.y;
+      if (s.y <= y + SURFACE_STEP && (reachable === null || s.y > reachable)) reachable = s.y;
     }
-    return null;
+    return reachable;
   }
-  groundAt(x, z) {
+  groundAt(x, z, y = null) {
     const t = terrainHeight(x, z);
-    const s = this.surfaceAt(x, z);
+    const s = this.surfaceAt(x, z, y);
     return s !== null ? Math.max(t, s) : t;
   }
-  resolveCollision(pos, radius) {
+  resolveCollision(pos, radius, y = null) {
     for (const c of this.colliders) {
+      if (y !== null && (y < c.y0 || y > c.y1)) continue;
       const dx = pos.x - c.x, dz = pos.z - c.z;
       const lx = dx * c.cos - dz * c.sin, lz = dx * c.sin + dz * c.cos;
       const cx = clamp(lx, -c.hw, c.hw), cz = clamp(lz, -c.hd, c.hd);

@@ -25,10 +25,11 @@ export class Vehicle {
     const def = VEHICLE_BUILDERS[type](team, variant);
     this.def = def;
     this.group = def.group;
-    this.group.position.set(spec.x || 0, 0, spec.z || 0);
+    const spawnY = Number.isFinite(spec.y) ? spec.y : null;
+    this.group.position.set(spec.x || 0, spawnY ?? 0, spec.z || 0);
     this.yaw = spec.yaw || 0;
     this.group.rotation.y = this.yaw;
-    this.pos = new THREE.Vector3(spec.x || 0, 0, spec.z || 0);
+    this.pos = new THREE.Vector3(spec.x || 0, spawnY ?? 0, spec.z || 0);
     this.basePos = this.pos.clone();
     this.hp = def.hp; this.maxHp = def.hp;
     this.name = def.name; this.role = def.role;
@@ -76,7 +77,9 @@ export class Vehicle {
     this.transportPhase = 'load'; this.transportT = 0; this.reverseT = 0;
     this.departDelay = spec.depart || 0;
 
-    const baseY = this.groundY(spec.x || 0, spec.z || 0);
+    // Explicit deck height wins (carrier flight deck / well dock).  Otherwise
+    // keep the legacy terrain probe so land and pier spawns are unchanged.
+    const baseY = spawnY !== null ? spawnY : this.groundY(spec.x || 0, spec.z || 0);
     if (type === 'jet') this.y = baseY + 1.45;
     else if (type === 'heli') this.y = baseY + 1.4;
     else if (type === 'boat') this.y = 0;
@@ -88,7 +91,7 @@ export class Vehicle {
     if (spec.hidden) this.group.visible = false;
   }
 
-  groundY(x, z) { return this.game.world.groundAt(x, z); }
+  groundY(x, z) { return this.game.world.groundAt(x, z, this.pos.y); }
 
   addMarker(texture) {
     if (!texture) return;
@@ -219,7 +222,7 @@ export class Vehicle {
     }
     // collision
     const before = this.pos.clone();
-    this.game.world.resolveCollision(this.pos, isTank ? 2.6 : 1.9);
+    this.game.world.resolveCollision(this.pos, isTank ? 2.6 : 1.9, this.pos.y);
     if (this.pos.distanceToSquared(before) > .01) this.speed *= .35;
     const gy = this.groundY(this.pos.x, this.pos.z);
     const afloat = this.amphibious && gy < SEA_LEVEL - .3;

@@ -1,4 +1,5 @@
 import { WORLD, CAPTURE_POINTS, clamp, formatTime } from './util.js';
+import { canUseSpawnBase, usableSpawnBases, isAmphibiousMode } from './spawnRules.js';
 
 const $ = id => document.getElementById(id);
 const OWNER = { blue: '#4b9fe8', red: '#e8614f', neutral: '#9aa6a6' };
@@ -70,13 +71,17 @@ export class UI {
     this.drawMenuMap();
   }
 
+  _mode() {
+    return this.pendingMode || this.game.lastConfig?.mode || 'play';
+  }
+
   _firstOwned(team) {
     const g = this.game;
-    const owned = g.capturePoints.filter(c => g.captureState[c.id].owner === team);
-    const preferredId = team === 'blue' ? 'B' : 'A';
+    const owned = usableSpawnBases(g.capturePoints, g.captureState, team, this._mode());
+    const preferredId = team === 'blue' ? (isAmphibiousMode(this._mode()) ? 'F' : 'B') : 'A';
     const chosen = owned.find(c => c.id === preferredId) || owned.find(c => c.key === 'landing' || c.key === 'airstrip') ||
-      owned[0] || g.capturePoints.find(c => c.id === preferredId);
-    return chosen.id;
+      owned[0] || g.capturePoints.find(c => c.id === preferredId) || g.capturePoints[0];
+    return chosen?.id;
   }
 
   openDeploy(mode = 'play') {
@@ -108,7 +113,7 @@ export class UI {
     list.innerHTML = '';
     for (const cp of g.capturePoints) {
       const st = g.captureState[cp.id];
-      const owned = st.owner === this.team;
+      const owned = canUseSpawnBase(cp, g.captureState, this.team, this._mode());
       const row = document.createElement('div');
       row.className = 'spawn-row' + (this.selectedSpawn === cp.id ? ' active' : '') + (owned ? '' : ' unavailable');
       row.dataset.spawn = cp.id;
@@ -350,7 +355,8 @@ export class UI {
     this.qsa('.team-btn').forEach(btn => btn.addEventListener('click', () => {
       this.team = btn.dataset.team;
       this.game.playerTeamPref = this.team;
-      if (!this.game.capturePoints.some(c => c.id === this.selectedSpawn && this.game.captureState[c.id].owner === this.team)) {
+      const current = this.game.capturePoints.find(c => c.id === this.selectedSpawn);
+      if (!canUseSpawnBase(current, this.game.captureState, this.team, this._mode())) {
         this.selectedSpawn = this._firstOwned(this.team);
       }
       this.game.selectedSpawnId = this.selectedSpawn;
@@ -390,7 +396,7 @@ export class UI {
         const d = Math.hypot(cp.x - w.x, cp.z - w.z);
         if (d < bd) { bd = d; best = cp; }
       }
-      if (best && bd < 120 && this.game.captureState[best.id].owner === this.team) {
+      if (best && bd < 120 && canUseSpawnBase(best, this.game.captureState, this.team, this._mode())) {
         this.selectedSpawn = best.id; this.game.selectedSpawnId = best.id;
         this.renderSpawnList(); this.drawDeployMap(); this.game.audio.click();
       }
@@ -463,7 +469,7 @@ export class UI {
       const row = e.target.closest('[data-tacspawn]');
       if (!row) return;
       const id = row.dataset.tacspawn;
-      if (this.game.captureState[id].owner === this.game.player.team) this.game.setSelectedSpawn(id);
+      this.game.setSelectedSpawn(id);
     });
 
     // Pause

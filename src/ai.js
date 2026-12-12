@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 import { clamp, rand, terrainHeight, dist2, pick, SEA_LEVEL, WORLD } from './util.js';
+import {
+  isCarrierBase, isAmphibiousMode, usableSpawnBases, defaultSpawnBase, recoverySpawnBase
+} from './spawnRules.js';
 
 const DIFF = { recruit: .65, regular: 1, veteran: 1.4 };
 const ROLES = ['rifleman', 'rifleman', 'rifleman', 'medic', 'support', 'scout', 'engineer'];
@@ -113,7 +116,7 @@ export class BotDirector {
     const cx = c.position ? c.position.x : (c.x ?? 0);
     const cz = c.position ? c.position.z : (c.z ?? 3850);
     if (dist2(s.pos.x, s.pos.z, cx, cz) > 215) return false;
-    return this.game.world.groundAt(s.pos.x, s.pos.z) > .8;
+    return this.game.world.groundAt(s.pos.x, s.pos.z, s.pos.y) > .8;
   }
 
   // Choose an objective the bot can actually walk to. Used when the squad's
@@ -425,15 +428,15 @@ export class BotDirector {
           g.world.groundAt(s.pos.x + tx * 7, s.pos.z + tz * 7) > SEA_LEVEL - .5) {
           dx = tx; dz = tz;
         }
-        const here = g.world.groundAt(s.pos.x, s.pos.z);
+        const here = g.world.groundAt(s.pos.x, s.pos.z, s.pos.y);
         const swimming = here < SEA_LEVEL - .75;
         let speed = target ? (ai.dist > 55 ? ai.speed * 1.4 : ai.speed * .8) : ai.speed * (ml > 40 ? 1.45 : 1);
         if (swimming) speed *= .5;
         const nx = clamp(s.pos.x + dx * speed * dt, -limit, limit);
         const nz = clamp(s.pos.z + dz * speed * dt, -limit, limit);
         s.pos.x = nx; s.pos.z = nz;
-        if (!swimming) g.world.resolveCollision(s.pos, .5);
-        const gh = g.world.groundAt(s.pos.x, s.pos.z);
+        if (!swimming) g.world.resolveCollision(s.pos, .5, s.pos.y);
+        const gh = g.world.groundAt(s.pos.x, s.pos.z, s.pos.y);
         const deep = gh < SEA_LEVEL - .75;
         s.swimming = deep;
         if (deep && s.pos.y > SEA_LEVEL + 1.4) {
@@ -448,7 +451,7 @@ export class BotDirector {
         s.yaw = Math.atan2(-dx, -dz);
         moving = true;
       } else {
-        const gh = g.world.groundAt(s.pos.x, s.pos.z);
+        const gh = g.world.groundAt(s.pos.x, s.pos.z, s.pos.y);
         const deep = gh < SEA_LEVEL - .75;
         s.swimming = deep;
         if (deep && s.pos.y > SEA_LEVEL + 1.4) {
@@ -461,7 +464,7 @@ export class BotDirector {
 
       // Last-resort safety net: no bot is ever allowed to leave the map or
       // fall through the terrain/sea floor.
-      const gh2 = g.world.groundAt(s.pos.x, s.pos.z);
+      const gh2 = g.world.groundAt(s.pos.x, s.pos.z, s.pos.y);
       if (s.swimming) {
         s.swimT = (s.swimT || 0) + dt;
         // If a bot has been swimming for a long time with no transport, it is
@@ -491,12 +494,12 @@ export class BotDirector {
       } else s.swimT = 0;
       if (!Number.isFinite(s.pos.x) || !Number.isFinite(s.pos.z) || !Number.isFinite(s.pos.y) ||
         s.pos.y < Math.min(gh2, SEA_LEVEL) - 6) {
-        const amphibious = g.lastConfig?.mode === 'play' || g.lastConfig?.mode === 'instant';
-        const carrier = amphibious ? g.capturePoints.find(c => c.id === 'F') : null;
-        const base = carrier || g.capturePoints.find(c => c.id !== 'F' && g.captureState[c.id]?.owner === s.team) ||
-          g.capturePoints.find(c => c.id === (s.team === 'blue' ? 'B' : 'A') && c.id !== 'F');
+        const base = recoverySpawnBase(g.capturePoints, g.captureState, s.team,
+          g.lastConfig?.mode || 'play', s.pos.x, s.pos.z);
         if (!base) continue;
-        const sp = g.pickSpawn(base, 'infantry', s.team) || { x: base.x, z: base.z };
+        const sp = g.pickSpawn(base, 'infantry', s.team) ||
+          (isCarrierBase(base) ? null : { x: base.x, z: base.z });
+        if (!sp) continue;
         s.pos.set(sp.x, g.world.groundAt(sp.x, sp.z), sp.z);
         s.swimming = false;
       }
@@ -505,7 +508,7 @@ export class BotDirector {
       // Final feet-on-ground correction: never let a live bot sink below the
       // terrain (or carrier deck) it is standing on.
       if (!s.swimming) {
-        const gy = g.world.groundAt(s.pos.x, s.pos.z);
+        const gy = g.world.groundAt(s.pos.x, s.pos.z, s.pos.y);
         if (s.pos.y < gy - .2) s.pos.y = gy;
       }
 
@@ -578,7 +581,7 @@ export class BotDirector {
         s.boardCraft.team === s.team) continue;
       const obj = this.objectiveFor(s);
       const far = obj && dist2(s.pos.x, s.pos.z, obj.x, obj.z) > 165;
-      const wet = g.world.groundAt(s.pos.x, s.pos.z) < 1.2;
+      const wet = g.world.groundAt(s.pos.x, s.pos.z, s.pos.y) < 1.2;
       if (!far && !wet) continue;
       let bestV = null, bd = 999;
       for (const v of g.vehicles) {
@@ -841,9 +844,16 @@ export class BotDirector {
       const alive = g.soldiers.filter(s => s.team === team && !s.dead && !s.isPlayer).length;
       if (alive >= target) continue;
       if (m[team + 'Tickets'] <= 0) continue;
-      const carrier = g.capturePoints.find(c => c.id === 'F');
-      const amphibious = carrier && (g.lastConfig?.mode === 'play' || g.lastConfig?.mode === 'instant');
-      const bases = amphibious ? [carrier] : g.capturePoints.filter(c => g.captureState[c.id].owner === team);
+      const mode = g.lastConfig?.mode || 'play';
+      let bases = usableSpawnBases(g.capturePoints, g.captureState, team, mode);
+      // Blue reinforcement waves may arrive on the carrier; red waves always
+      // come from red-held ground.
+      if (team === 'blue' && isAmphibiousMode(mode)) {
+        const carrier = g.capturePoints.find(isCarrierBase);
+        bases = carrier ? [carrier] : [];
+      } else {
+        bases = bases.filter(b => !isCarrierBase(b));
+      }
       if (!bases.length) continue;
       const count = Math.min(3, target - alive);
       for (let i = 0; i < count; i++) {

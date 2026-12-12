@@ -47,6 +47,10 @@ export function buildAllBases(world) {
     buildSandbagWall(world, cx - 210, cz - 25, cx - 170, cz - 25, 2, false);
     buildSandbagWall(world, cx + 130, cz + 38, cx + 170, cz + 38, 2, false);
     const staticJet = buildJet('red'); staticJet.group.position.set(cx + 75, world.groundAt(cx + 75, cz - 67), cz - 67); staticJet.group.rotation.y = 1.65; staticJet.group.scale.setScalar(.92); world.scene.add(staticJet.group);
+    // Red amphibious flotilla: its own landing craft staged on the airstrip
+    // coast, thousands of metres from the blue carrier.
+    const redCraft1 = seaPoint(cx, cz, 2.62, 3.2, 420);
+    const redCraft2 = seaPoint(cx, cz, 2.78, 3.2, 420);
     S.A = {
       infantry: [
         { x: cx - 185, z: cz - 46 }, { x: cx - 125, z: cz - 48 }, { x: cx - 55, z: cz - 48 }, { x: cx + 15, z: cz - 47 },
@@ -59,7 +63,10 @@ export function buildAllBases(world) {
       apcs: [{ x: cx - 105, z: cz + 64, yaw: -Math.PI / 2 }],
       trucks: [{ x: cx - 45, z: cz + 64, yaw: -Math.PI / 2 }, { x: cx + 10, z: cz + 64, yaw: -Math.PI / 2 }],
       buggies: [{ x: cx + 65, z: cz + 64, yaw: -Math.PI / 2 }],
-      boats: [],
+      boats: [
+        { x: redCraft1.x, z: redCraft1.z, yaw: redCraft1.yaw, landing: true, ai: true, depart: 18 },
+        { x: redCraft2.x, z: redCraft2.z, yaw: redCraft2.yaw, landing: true, ai: true, depart: 9 },
+      ],
     };
   }
 
@@ -208,13 +215,13 @@ export function buildAllBases(world) {
     const carrier = buildCarrier(world, P.F.x, P.F.z);
     const sp = carrier.spawns;
     S.F = {
-      infantry: sp.infantry.map(p => ({ x: p.x, z: p.z })),
+      // The carrier is BLUE-ONLY staging.  Generic lists mirror blue's gear so
+      // the deploy screen never advertises red equipment on this ship.
+      infantry: sp.infantryBlue.map(p => ({ x: p.x, z: p.z })),
       player: { ...sp.player },
-      jets: sp.jets.map(p => ({ ...p })),
+      jets: sp.jets.slice(0, 2).map(p => ({ ...p })),
       helis: sp.helis.map(p => ({ ...p })),
       tanks: [], apcs: [], trucks: [], buggies: [], boats: [],
-      // Team-specific lowest-deck staging: each side has its own vehicles and
-      // its own landing craft moored inside the flooded stern dock.
       byTeam: {
         blue: {
           infantry: sp.infantryBlue.map(p => ({ x: p.x, z: p.z })),
@@ -224,14 +231,8 @@ export function buildAllBases(world) {
           jets: sp.jets.slice(0, 2).map(p => ({ ...p })),
           helis: sp.helis.map(p => ({ ...p })), trucks: [], buggies: [],
         },
-        red: {
-          infantry: sp.infantryRed.map(p => ({ x: p.x, z: p.z })),
-          tanks: sp.tanks.slice(2).map(p => ({ ...p })),
-          apcs: sp.apcs.slice(2).map(p => ({ ...p })),
-          boats: sp.boats.filter((_, i) => i >= 4).map(p => ({ ...p })),
-          jets: sp.jets.slice(2).map(p => ({ ...p })),
-          helis: [], trucks: [], buggies: [],
-        },
+        // Red must never spawn, deploy or stage on the blue carrier.
+        red: { infantry: [], tanks: [], apcs: [], boats: [], jets: [], helis: [], trucks: [], buggies: [] },
       },
     };
     world.carrier = carrier;

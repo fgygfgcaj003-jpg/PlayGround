@@ -15,6 +15,10 @@ import { AirDefenseSystem } from './aa.js';
 import { MatchManager } from './match.js';
 import { UI } from './ui.js';
 import { bindInput } from './input.js';
+import {
+  isCarrierBase, isAmphibiousMode, usableSpawnBases, resolveSpawnBase,
+  defaultSpawnBase, recoverySpawnBase, canUseSpawnBase
+} from './spawnRules.js';
 
 const $ = id => document.getElementById(id);
 
@@ -453,12 +457,11 @@ export class Game {
       const bad = !Number.isFinite(s.pos.x) || !Number.isFinite(s.pos.z) || !Number.isFinite(s.pos.y) ||
         Math.abs(s.pos.x) > limit || Math.abs(s.pos.z) > limit || s.pos.y < -70;
       if (bad) {
-        const amphibious = this.lastConfig?.mode === 'play' || this.lastConfig?.mode === 'instant';
-        const carrier = amphibious ? this.capturePoints.find(c => c.id === 'F') : null;
-        const base = carrier || this.capturePoints.find(c => c.id !== 'F' && this.captureState[c.id]?.owner === s.team) ||
-          this.capturePoints.find(c => c.id === (s.team === 'blue' ? 'B' : 'A') && c.id !== 'F');
+        const base = recoverySpawnBase(this.capturePoints, this.captureState, s.team,
+          this.lastConfig?.mode || 'play', s.pos.x, s.pos.z);
         if (!base) continue;
-        const sp = this.pickSpawn(base, 'infantry', s.team) || { x: base.x, z: base.z };
+        const sp = this.pickSpawn(base, 'infantry', s.team) || (isCarrierBase(base) ? null : { x: base.x, z: base.z });
+        if (!sp) continue;
         s.pos.set(sp.x, this.world.groundAt(sp.x, sp.z), sp.z);
         s.swimming = false;
       }
@@ -589,22 +592,10 @@ export class Game {
   }
 
   spawnPlayer(team, spawnId, mode) {
-    let base;
-    // Amphibious deployment is carrier-only.  Testing/sandbox use owned land
-    // insertion points and never place a player on the carrier.
-    if (mode === 'play' || mode === 'instant') {
-      base = this.capturePoints.find(c => c.id === 'F');
-    }
-    if (!base) base = this.capturePoints.find(c => c.id === spawnId && c.id !== 'F' && this.captureState[c.id]?.owner === team);
-    if (!base) base = this.capturePoints.find(c => c.id !== 'F' && this.captureState[c.id]?.owner === team);
-    if (!base) base = this.capturePoints.find(c => c.id === (team === 'blue' ? 'B' : 'A') && c.id !== 'F');
-    let sp;
-    if (base?.id === 'F') {
-      const teamSp = this.pickSpawn(base, 'infantry', team);
-      sp = teamSp || this.world.spawns?.F?.byTeam?.[team]?.infantry?.[0] || null;
-    } else {
-      sp = base ? (this.pickSpawn(base, 'infantry', team) || { x: base.x, z: base.z }) : null;
-    }
+    const base = resolveSpawnBase(this.capturePoints, this.captureState, team, mode, spawnId);
+    if (!base) return;
+    const sp = this.pickSpawn(base, 'infantry', team) ||
+      (isCarrierBase(base) ? null : { x: base.x, z: base.z });
     if (!sp) return;
     this.playerCtrl.spawn(team, sp.x + rand(-1, 1), sp.z + rand(-1, 1), 'rifleman');
     this.player = this.playerCtrl.s;
@@ -616,34 +607,29 @@ export class Game {
   }
 
   spawnInitialBots() {
-    const carrier = this.capturePoints.find(c => c.id === 'F');
-    const amphibious = !!carrier && (this.lastConfig?.mode === 'play' || this.lastConfig?.mode === 'instant');
+    const mode = this.lastConfig?.mode || 'play';
+    const amphibious = isAmphibiousMode(mode);
     for (const team of ['blue', 'red']) {
       const n = this.botTarget[team] || 0;
       let made = 0, squad = 0;
-      if (amphibious) {
-        // Everyone musters on the carrier's lowest deck, split into blue and
-        // red halves of the flooded well dock.
-        while (made < n) {
-          const sp = this.pickSpawn(carrier, 'infantry', team);
-          if (!sp) break;
-          const groupSize = Math.min(4, n - made);
-          for (let k = 0; k < groupSize; k++, made++) {
-            this.spawnBot(team, sp.x + rand(-2.4, 2.4), sp.z + rand(-2.4, 2.4), null, squad);
-          }
-          squad++;
-        }
-        continue;
+      // Blue musters on its carrier staging in amphibious modes.  Red always
+      // uses red-held ground points and is never placed on the carrier.
+      let pool;
+      if (amphibious && team === 'blue') {
+        const carrier = this.capturePoints.find(isCarrierBase);
+        pool = carrier ? [carrier] : [];
+      } else {
+        pool = usableSpawnBases(this.capturePoints, this.captureState, team, mode)
+          .filter(b => !isCarrierBase(b));
       }
-      const bases = this.capturePoints.filter(c => this.captureState[c.id].owner === team);
-      const pool = bases.length ? bases : [this.capturePoints.find(c => c.id === (team === 'blue' ? 'B' : 'A'))].filter(Boolean);
+      if (!pool.length) continue;
       while (made < n) {
         const base = pick(pool);
         const sp = this.pickSpawn(base, 'infantry', team);
         if (!sp) break;
         const groupSize = Math.min(4, n - made);
         for (let k = 0; k < groupSize; k++, made++) {
-          this.spawnBot(team, sp.x + rand(-3.2, 3.2), sp.z + rand(-3.2, 3.2), null, squad);
+          this.spawnBot(team, sp.x + rand(-2.4, 2.4), sp.z + rand(-2.4, 2.4), null, squad);
         }
         squad++;
       }
@@ -667,11 +653,7 @@ export class Game {
 
   spawnBot(team, x, z, role, squad = null) {
     if (this.world.groundAt(x, z) < .35) {
-      const amphibious = this.lastConfig?.mode === 'play' || this.lastConfig?.mode === 'instant';
-      const carrier = amphibious ? this.capturePoints.find(c => c.id === 'F') : null;
-      const base = carrier ||
-        this.capturePoints.find(c => c.id !== 'F' && this.captureState[c.id]?.owner === team) ||
-        this.capturePoints.find(c => c.id === (team === 'blue' ? 'B' : 'A') && c.id !== 'F');
+      const base = defaultSpawnBase(this.capturePoints, this.captureState, team, this.lastConfig?.mode || 'play');
       const sp = base ? this.pickSpawn(base, 'infantry', team) : null;
       if (sp) { x = sp.x; z = sp.z; }
       else return null;
@@ -690,11 +672,15 @@ export class Game {
   }
 
   spawnVehiclesForTeam(team, opts = {}) {
-    const carrier = this.capturePoints.find(c => c.id === 'F');
+    const mode = this.lastConfig?.mode || 'play';
+    const carrier = this.capturePoints.find(isCarrierBase);
     const bases = opts.only
       ? this.capturePoints.filter(c => c.id === opts.only)
-      : this.capturePoints.filter(c => this.captureState[c.id].owner === team && c.id !== 'F');
-    if (!opts.only && carrier && (this.lastConfig?.mode === 'play' || this.lastConfig?.mode === 'instant' || opts.includeCarrier)) {
+      : usableSpawnBases(this.capturePoints, this.captureState, team, mode)
+        .filter(b => !isCarrierBase(b));
+    // The carrier is blue-only staging.  `includeCarrier` can never override
+    // that for red.
+    if (!opts.only && carrier && usableSpawnBases([carrier], this.captureState, team, mode).length) {
       bases.push(carrier);
     }
     const ai = opts.ai !== false;
@@ -710,11 +696,11 @@ export class Game {
         for (const p of list) {
           const landing = type === 'boat' && (!!p.landing || base.type === 'beach' || base.type === 'carrier');
           const v = new Vehicle(this, type, team, {
-            x: p.x, z: p.z, yaw: p.yaw || 0, ai: p.ai === false ? false : ai,
+            x: p.x, z: p.z, y: p.y, yaw: p.yaw || 0, ai: p.ai === false ? false : ai,
             landing, variant: p.variant, depart: p.depart
           });
           v.addMarker(this.markerTex);
-          v.basePos.set(p.x, this.world.groundAt(p.x, p.z), p.z);
+          v.basePos.set(p.x, Number.isFinite(p.y) ? p.y : this.world.groundAt(p.x, p.z), p.z);
           this.vehicles.push(v);
         }
       }
@@ -784,6 +770,16 @@ export class Game {
   toggleMap() { if (this.mapOpen) this.closeMap(); else this.openMap(); }
 
   setSelectedSpawn(id) {
+    // In the deploy screen use the team picked there; mid-match use the
+    // player's actual unit.  A disposed controller from the previous match
+    // must not validate the new team's insertion points.
+    const team = this.inMatch ? (this.playerCtrl?.team || this.playerTeamPref) : this.playerTeamPref;
+    const mode = this.lastConfig?.mode || 'play';
+    const base = this.capturePoints.find(c => c.id === id);
+    if (!canUseSpawnBase(base, this.captureState, team, mode)) {
+      this.hud?.notify('THAT INSERTION POINT IS NOT AVAILABLE', 1.8);
+      return;
+    }
     this.selectedSpawnId = id;
     this.hud.notify('NEXT DEPLOY — ' + id);
   }
@@ -794,8 +790,12 @@ export class Game {
     if (!pc?.s) return;
     const base = this.capturePoints.find(c => c.id === id);
     if (!base) return;
-    if (this.captureState[id].owner !== pc.team) {
-      this.hud.notify(`${base.name} IS NOT UNDER ${pc.team.toUpperCase()} CONTROL`, 2);
+    const mode = this.lastConfig?.mode || 'play';
+    if (!canUseSpawnBase(base, this.captureState, pc.team, mode)) {
+      const why = base.id === 'F'
+        ? `${base.name} IS BLUE STAGING ONLY`
+        : `${base.name} IS NOT UNDER ${pc.team.toUpperCase()} CONTROL`;
+      this.hud.notify(why, 2);
       return;
     }
     this.selectedSpawnId = id;
@@ -816,21 +816,16 @@ export class Game {
     const pc = this.playerCtrl;
     if (!pc || !pc.s) return;
     const team = pc.team;
-    let base;
-    // Reinforcements stay on the faction-specific carrier staging in amphibious
-    // modes, and on faction-held islands outside them.
-    if (this.lastConfig?.mode === 'play' || this.lastConfig?.mode === 'instant') {
-      base = this.capturePoints.find(c => c.id === 'F');
-    }
-    if (!base) {
-      let bases = this.capturePoints.filter(c => c.id !== 'F' && this.captureState[c.id]?.owner === team);
-      if (!bases.length) bases = [this.capturePoints.find(c => c.id === (team === 'blue' ? 'B' : 'A'))];
-      base = this.capturePoints.find(c => c.id === this.selectedSpawnId && this.captureState[c.id].owner === team);
-      if (!base) base = pick(bases.filter(Boolean));
-    }
-    if (!base) base = this.capturePoints.find(c => c.id === (team === 'blue' ? 'B' : 'A'));
+    const mode = this.lastConfig?.mode || 'play';
+    // Honour the chosen insertion point when it is legal for the faction;
+    // otherwise fall back to the faction default (blue carrier / red ground).
+    let base = this.capturePoints.find(c => c.id === this.selectedSpawnId);
+    if (!canUseSpawnBase(base, this.captureState, team, mode)) base = null;
+    if (!base) base = defaultSpawnBase(this.capturePoints, this.captureState, team, mode);
     if (!base) return;
-    const sp = this.pickSpawn(base, 'infantry', team) || { x: base.x, z: base.z };
+    const sp = this.pickSpawn(base, 'infantry', team) ||
+      (isCarrierBase(base) ? null : { x: base.x, z: base.z });
+    if (!sp) return;
     pc.respawn(sp.x + rand(-1.5, 1.5), sp.z + rand(-1.5, 1.5));
     this.crouch = false;
     this.player = pc.s;
@@ -1101,12 +1096,12 @@ export class Game {
       s.pos.copy(v.pos);
       s.pos.x += rand(-2.5, 2.5);
       s.pos.z += rand(-2.5, 2.5);
-      s.pos.y = Math.max(v.pos.y + 1.5, this.world.groundAt(s.pos.x, s.pos.z) + 1.5);
+      s.pos.y = Math.max(v.pos.y + 1.5, this.world.groundAt(s.pos.x, s.pos.z, v.pos.y) + 1.5);
       s.group.position.copy(s.pos);
       s.swimming = false;
       s.bailing = true;
       s.bailVel = -2;
-      s.bailChute = v.pos.y - this.world.groundAt(s.pos.x, s.pos.z) > 22;
+      s.bailChute = v.pos.y - this.world.groundAt(s.pos.x, s.pos.z, v.pos.y) > 22;
       s.aiState = null;
       s.knocked = false;
     }
@@ -1116,7 +1111,7 @@ export class Game {
   updateBailout(dt) {
     for (const s of this.soldiers) {
       if (!s.bailing || s.dead) continue;
-      const gy = this.world.groundAt(s.pos.x, s.pos.z);
+      const gy = this.world.groundAt(s.pos.x, s.pos.z, s.pos.y);
       if (!s.bailChute) s.bailVel -= 16 * dt;
       else s.bailVel = lerp(s.bailVel, -4.2, dt * 2);
       s.pos.y += s.bailVel * dt;

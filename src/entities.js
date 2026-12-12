@@ -111,7 +111,7 @@ export class Soldier {
     // Wounded troops leave a permanent, team-coloured pool on the ground.
     if (!silent && amount >= 4 && this.game.time - (this.lastBloodT || 0) > .4) {
       this.lastBloodT = this.game.time;
-      const gy = this.game.world.groundAt(this.pos.x, this.pos.z);
+      const gy = this.game.world.groundAt(this.pos.x, this.pos.z, this.pos.y);
       if (gy > .2) this.game.fx.bloodMark(new THREE.Vector3(this.pos.x, gy, this.pos.z), this.team, rand(.3, .6));
     }
     if (this.health <= 0) this.die(source);
@@ -136,7 +136,7 @@ export class Soldier {
     impulse.y += 2.2;
     this.knockRagdoll = this.game.spawnRagdoll(this.pos.clone(), this.team, this.role, impulse);
     this.game.fx.blood(this.headPos, this.team);
-    const gy = this.game.world.groundAt(this.pos.x, this.pos.z);
+    const gy = this.game.world.groundAt(this.pos.x, this.pos.z, this.pos.y);
     this.game.fx.bloodMark(new THREE.Vector3(this.pos.x, gy, this.pos.z), this.team, .7);
     this.game.audio?.hit?.(.5);
   }
@@ -165,7 +165,7 @@ export class Soldier {
     if (this.hidden) { this.hidden = false; }
     const dir = source?.pos ? this.pos.clone().sub(source.pos).normalize().multiplyScalar(2.4) : new THREE.Vector3(0, 2, 0);
     this.game.spawnRagdoll(this.pos.clone(), this.team, this.role, dir);
-    const gy = this.game.world.groundAt(this.pos.x, this.pos.z);
+    const gy = this.game.world.groundAt(this.pos.x, this.pos.z, this.pos.y);
     this.game.fx.bloodMark(new THREE.Vector3(this.pos.x, gy, this.pos.z), this.team, 1);
     this.game.onSoldierDeath(this, source);
     if (this.marker) this.marker.visible = false;
@@ -188,7 +188,7 @@ export class Ragdoll {
       const v = p.userData.vel;
       v.y -= 13 * dt;
       p.position.addScaledVector(v, dt);
-      const gh = g.groundAt(p.position.x, p.position.z) + p.userData.radius * .45;
+      const gh = g.groundAt(p.position.x, p.position.z, p.position.y) + p.userData.radius * .45;
       if (p.position.y < gh) {
         p.position.y = gh;
         if (v.y < -1.5) { v.y *= -.22; v.x *= .55; v.z *= .55; }

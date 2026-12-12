@@ -239,6 +239,31 @@ export function buildCarrier(world, centerX, centerZ) {
   // deck tractors
   b.box(3.4, 1.6, 2.4, 0xb49a42, [-30, 29.0, 22]);
   b.box(2.3, .85, 1.7, 0x2b3032, [-30, 30.1, 22]);
+
+  // ------------------------------------------------------- STERN ACCESS STAIR
+  // External stair tower on the starboard quarter, rising from the water at the
+  // open stern to the flight deck.  It is the only walkable route between the
+  // well dock (lowest deck) and the hangar / flight-deck level.
+  const STAIR_X = 36, STAIR_HW = 4, STAIR_Z0 = 221.5, STAIR_RUN = 1.0;
+  const STAIR_BASE = 1.2, STAIR_RISE = 1.35, STAIR_STEPS = 20;
+  for (let i = 0; i < STAIR_STEPS; i++) {
+    const lz = STAIR_Z0 - i * STAIR_RUN;
+    const y = STAIR_BASE + i * STAIR_RISE;
+    b.box(STAIR_HW * 2, .3, 1.15, i % 2 ? 0x535c60 : 0x495256, [STAIR_X, y - .15, lz]);
+    b.box(STAIR_HW * 2 - .6, .06, .22, STRIPE, [STAIR_X, y + .03, lz + .42]);
+  }
+  // landing that overlaps the flight-deck edge so the stair connects to it
+  b.box(26, .35, 10, 0x4e575b, [STAIR_X - 11, FLIGHT_Y - .18, 197]);
+  for (let i = 0; i <= 4; i++) {
+    // scaffold legs and cross bracing under the tower
+    const lz = STAIR_Z0 - 3 + i * 5;
+    for (const sx of [STAIR_X - STAIR_HW + .3, STAIR_X + STAIR_HW - .3]) {
+      b.box(.35, 30, .35, 0x3d4549, [sx, 14.5, lz]);
+    }
+  }
+  for (const sx of [STAIR_X - STAIR_HW, STAIR_X + STAIR_HW]) {
+    b.box(.18, 1.1, 22, 0x8f938c, [sx, FLIGHT_Y - 12, 212], [Math.atan2(FLIGHT_Y - STAIR_BASE, STAIR_STEPS * STAIR_RUN), 0, 0]);
+  }
   const hull = b.mesh(vertexMat()); group.add(hull);
 
   // Lowest-deck paint: lane arrows, dock name and hull number.
@@ -333,52 +358,49 @@ export function buildCarrier(world, centerX, centerZ) {
   world.scene.add(group);
 
   // ------------------------------------------------------------- WALKABLE SURFACES
-  // The lowest deck is registered first so it wins over the flight deck in the
-  // overlapping stern footprint (surface lookup is 2.5D).
+  // Surfaces are stacked: the well deck sits below the flight deck.  The world
+  // lookup is height-aware, so a unit in the well stays on DRY_Y and a unit on
+  // the deck stays on FLIGHT_Y instead of teleporting between them.
   const dry = W(0, 64), ramp1 = W(0, 97), ramp2 = W(0, 107);
   world.addSurface(dry.x, dry.z, WELL_HALF, 28, DRY_Y);
   world.addSurface(ramp1.x, ramp1.z, WELL_HALF, 8, 1.35);
   world.addSurface(ramp2.x, ramp2.z, WELL_HALF, 6, .85);
-  // Forward flight deck only (the aft deck above the well is decorative).
-  const fwdDeck = W(0, -80);
+  // Full flight deck (forward + aft) is walkable; the height-aware lookup keeps
+  // it from bleeding into the well deck underneath.
+  const fwdDeck = W(0, -80), aftDeck = W(0, 120);
   world.addSurface(fwdDeck.x, fwdDeck.z, BEAM / 2 + 4, 120, FLIGHT_Y);
+  world.addSurface(aftDeck.x, aftDeck.z, BEAM / 2 + 4, 80, FLIGHT_Y);
   world.addSurface(cx + 16, cz + 62, 17, 75, FLIGHT_Y, .13);
+  // Stern stair steps (visual geometry is built above).
+  for (let i = 0; i < STAIR_STEPS; i++) {
+    const p = W(STAIR_X, STAIR_Z0 - i * STAIR_RUN);
+    world.addSurface(p.x, p.z, STAIR_HW, .6, STAIR_BASE + i * STAIR_RISE);
+  }
+  // Top landing bridges the stair to the flight-deck edge.  It stops just
+  // short of the top steps so descending never skips a stair tread.
+  const landing = W(STAIR_X - 11, 197);
+  world.addSurface(landing.x, landing.z, 13, 5, FLIGHT_Y);
 
-  // Stair/ladder route from the lowest vehicle deck to the hangar/flight-deck
-  // level.  A set of overlapping stepped surfaces keeps infantry from falling
-  // through the carrier while crossing the central aft transition.
-  const ladder = W(-18, 36);
-  const stairLevels = [
-    [DRY_Y, 8], [5.0, 8], [8.2, 8], [11.4, 8], [14.6, 8],
-    [17.8, 8], [21.0, 8], [24.2, 8], [27.2, 10]
-  ];
-  for (let i = 0; i < stairLevels.length; i++) {
-    const [y, hd] = stairLevels[i];
-    const z = ladder.z + i * 5.2;
-    world.addSurface(ladder.x, z, 5.5, hd, y);
-  }
-
-  // Physical rails and rungs provide a clear visual ladder route.
-  for (const sx of [-21, -15]) {
-    const rail = W(sx, 40);
-    b.box(.35, 26, .35, 0x858a82, [sx, 13.0, 40]);
-  }
-  for (let i = 0; i < 10; i++) {
-    const rz = 36 - i * 5.2;
-    const rung = W(-18, rz);
-    b.box(6.2, .28, .28, 0x9a9b8a, [-18, DRY_Y + i * 2.7, rz]);
-  }
   // Island superstructure colliders.
   world.addCollider(cx - 28, cz + 18, 9.5, 27, 0);
   world.addCollider(cx - 27, cz + 12, 8, 19, 0);
   world.addCollider(cx - 24, cz + 6, 5.5, 9, 0);
   // Divider between the two embarkation halves (low enough to see over).
-  world.addCollider(cx, cz - 146, 1.2, 52, 0);
-
-  // Openings around the stern do not permit units to drop below the hull.
-  // A broad carrier footprint catches recovery just before the ground probe
-  // reaches the sea, and remains harmless outside the ship.
-  world.addSurface(cx, cz, BEAM / 2 + 4, 220, DRY_Y);
+  // Only exists on the vehicle deck; the flight deck above stays clear.
+  world.addCollider(cx, cz - 146, 1.2, 52, 0, -Infinity, 12);
+  // Hold units inside the well deck: forward bulkhead, side walls and the
+  // transverse bulkhead shoulders.  Without these a bot walks into the hull
+  // mesh and drops into the sea underneath the ship.  Bounded below deck
+  // height so they never block walking across the flight deck above.
+  const WELL_TOP = 12;
+  const fwdWall = W(0, 36.5);
+  world.addCollider(fwdWall.x, fwdWall.z, WELL_HALF, 1.4, 0, -Infinity, WELL_TOP);
+  for (const side of [-1, 1]) {
+    const wall = W(side * (WELL_HALF + .6), 64);
+    world.addCollider(wall.x, wall.z, .9, 28, 0, -Infinity, WELL_TOP);
+    const bulk = W(side * 30, 90);
+    world.addCollider(bulk.x, bulk.z, 13, 2, 0, -Infinity, WELL_TOP);
+  }
 
   // ------------------------------------------------------------- SPAWN POINTS
   const teamInf = (side) => {
