@@ -597,9 +597,20 @@ export class Vehicle {
         this.vertVel += gravity * dt;
         this.vertVel = lerp(this.vertVel, 0, dt * 2.6);
       }
-      // Air targets make the crew pitch the nose up so the door gun can
-      // reach aircraft passing overhead.
-      this.pitch = lerp(this.pitch, clamp(pitchIn, -.55, .7) * liftAuthority, dt * 2.6);
+      // Helicopters nose down in forward flight and lean back only when
+      // explicitly reversing.  Separate the input-based trim from collective
+      // pitch: this makes a fast helicopter visibly tilt forward even in AI
+      // flight, where pitchIn is also used for target tracking.
+      const forwardAmount = clamp(fwdIn, -1, 1);
+      const forwardSpeed = clamp(Math.abs(this.speed) / 34, 0, 1);
+      const forwardTilt = forwardAmount >= 0
+        ? -forwardAmount * forwardSpeed * .38
+        : forwardAmount * .12;
+      const hoverTrim = clamp(pitchIn, -.55, .7) * liftAuthority;
+      const desiredPitch = (forwardAmount !== 0 || forwardSpeed > .12)
+        ? lerp(hoverTrim, forwardTilt, clamp(forwardSpeed * .75 + .25, 0, 1))
+        : lerp(hoverTrim, 0, dt * 3.2);
+      this.pitch = lerp(this.pitch, clamp(desiredPitch, -.55, .7), dt * 2.6);
       this.roll = lerp(this.roll, clamp(rollIn - yawIn * .22, -.62, .62) * liftAuthority, dt * 2.6);
       // Real helicopters yaw briskly to bring the nose onto a target, but
       // lose forward speed while doing it.
