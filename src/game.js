@@ -174,10 +174,9 @@ export class Game {
     this.hud?.notify('SETTINGS RESET TO HARDWARE DEFAULT');
   }
 
-  // Lowest dynamic render scale.  Desktop keeps at least 85% so the image
-  // stays sharp at range; dropping to 60% made distant terrain look pixelated.
-  // Mobile may go a little lower but never turns into a blurry mess.
-  dynFloor() { return this.device?.mobile ? .74 : .85; }
+  // Never let adaptive resolution drop below native-looking territory. The
+  // previous scaler could descend to 60% and blur distant silhouettes badly.
+  dynFloor() { return .9; }
 
   applyRendererSettings(save = false) {
     if (!this.renderer) return;
@@ -188,7 +187,11 @@ export class Game {
     const cap = q === 'low' ? 1.05 : q === 'medium' ? 1.3 : q === 'ultra' ? 2.0 : 1.6;
     const floor = this.dynFloor();
     const dyn = this.settings.adaptive ? Math.max(floor, this.dynScale) : 1;
-    const scale = dyn * Math.max(.75, this.settings.resolutionScale || 1);
+    const userScale = clamp(this.settings.resolutionScale || 1, .9, 1);
+    this.settings.resolutionScale = userScale;
+    // Apply one combined floor: multiplying separate .9 controls would still
+    // render at 81%, which is visibly soft on distant aircraft and terrain.
+    const scale = Math.max(floor, dyn * userScale);
     this.renderer.setPixelRatio(clamp(Math.min(dpr, cap) * scale, .7, 2));
     this.renderer.setSize(window.innerWidth, window.innerHeight, false);
     const sh = this.settings.shadows;
@@ -526,14 +529,14 @@ export class Game {
     if (this.adaptClock > 1.5 && this.settings.adaptive && this.inMatch && !this.paused) {
       this.adaptClock = 0;
       let changed = false;
-      if (this.fps < 30 && this.dynScale > .6) { this.dynScale = Math.max(.6, this.dynScale - .1); changed = true; }
-      else if (this.fps < 45 && this.dynScale > .6) { this.dynScale = Math.max(.6, this.dynScale - .05); changed = true; }
+      const floor = this.dynFloor();
+      if (this.fps < 30 && this.dynScale > floor) { this.dynScale = Math.max(floor, this.dynScale - .1); changed = true; }
+      else if (this.fps < 45 && this.dynScale > floor) { this.dynScale = Math.max(floor, this.dynScale - .05); changed = true; }
       else if (this.fps > 57 && this.dynScale < 1) { this.dynScale = Math.min(1, this.dynScale + .035); changed = true; }
       if (changed) this.applyRendererSettings();
-      // If even the minimum render scale cannot hold ~30 FPS, step the
-      // graphics preset down once instead of leaving a permanently blurry
-      // high preset running at single-digit frame rates.
-      if (this.fps < 30 && this.dynScale <= .61) this.lowFpsCount++;
+      // If minimum safe resolution cannot hold ~30 FPS, step down the preset
+      // rather than sacrificing image clarity with a deeply undersampled frame.
+      if (this.fps < 30 && this.dynScale <= floor + .001) this.lowFpsCount++;
       else this.lowFpsCount = 0;
       // Keep stepping down while the GPU still cannot hold 30 FPS at the
       // lowest render scale.  Previously this stopped at medium, which left
