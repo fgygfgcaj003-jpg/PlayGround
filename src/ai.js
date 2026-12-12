@@ -247,12 +247,13 @@ export class BotDirector {
     return false;
   }
 
-  // Hold the initial formation for a few seconds so squads can sort out
-  // who boards the landing craft / trucks and who walks.
+  // Short deployment setup: give vehicles and infantry time to establish
+  // their real starting state without forcing squads into a single rally point
+  // or assigning passengers before an actual loading/idle opportunity exists.
   beginDeployment() {
     this.deployT = 2.5;
-    this.boardT = .4;
-    this.transportT = .2;
+    this.boardT = 1.25;
+    this.transportT = .5;
     this.pickSquadTargets();
     const g = this.game;
     for (const s of g.soldiers) {
@@ -263,31 +264,14 @@ export class BotDirector {
           scanT: rand(0, .5), target: null, targetVehicle: false, move: null,
           stuckT: 0, stuckCount: 0, lastX: s.pos.x, lastZ: s.pos.z,
           strafe: Math.random() < .5 ? 1 : -1, hold: rand(0, .3), speed: rand(6.2, 6.7),
-          rally: { x: s.pos.x + rand(-6, 6), z: s.pos.z + rand(-6, 6) },
           mode: 'objective', blockedT: 0, detourSide: Math.random() < .5 ? 1 : -1,
           waypointAge: 0, lastProgress: 0
         };
-      }
-    }
-    // Assign soldiers nearest each friendly landing craft to board it, and
-    // point them at the ramp. Other squads form up normally. Each craft gets
-    // its own group so both vessels actually carry troops.
-    for (const team of ['blue', 'red']) {
-      const crafts = g.vehicles.filter(v => v.isLanding && v.team === team && !v.destroyed && v.ai !== false);
-      if (!crafts.length) continue;
-      const assigned = new Set();
-      for (const craft of crafts) {
-        const candidates = g.soldiers
-          .filter(s => !s.isPlayer && !s.dead && s.team === team && !assigned.has(s) &&
-            !this.onCarrier(s) &&
-            dist2(s.pos.x, s.pos.z, craft.pos.x, craft.pos.z) < 260)
-          .sort((a, b) => dist2(a.pos.x, a.pos.z, craft.pos.x, craft.pos.z) - dist2(b.pos.x, b.pos.z, craft.pos.x, craft.pos.z))
-          .slice(0, Math.min(12, craft.seats));
-        for (const s of candidates) {
-          s.boardCraft = craft;
-          assigned.add(s);
-          if (s.aiState) s.aiState.rally = { x: craft.pos.x, z: craft.pos.z };
-        }
+      } else {
+        s.aiState.move = null;
+        s.aiState.stuckT = 0;
+        s.aiState.lastX = s.pos.x;
+        s.aiState.lastZ = s.pos.z;
       }
     }
   }
@@ -450,11 +434,8 @@ export class BotDirector {
         if (d > 3.6) { moveX = bp.x - s.pos.x; moveZ = bp.z - s.pos.z; }
         s.aiming = false;
       } else if (this.deployT > 0) {
-        // Assemble in one place; this is when bots visibly pile into the
-        // landing craft, trucks and APCs.
-        const rally = ai.rally || s.pos;
-        const d = dist2(s.pos.x, s.pos.z, rally.x, rally.z);
-        if (d > 4.5) { moveX = rally.x - s.pos.x; moveZ = rally.z - s.pos.z; }
+        // Deployment is a true staging pause, not a forced rally.  Bots keep
+        // their legal spawn position and begin objective movement when staging ends.
         s.aiming = false;
       } else if (target) {
         const tp = target.pos || target.pos === 0 ? target.pos : null;
@@ -553,7 +534,9 @@ export class BotDirector {
         }
       }
 
-      // Movement. Bots may swim across water instead of freezing at the shore.
+      // Movement. Capture the position before the step and derive all animation
+      // state from the real resulting displacement, not from an intended vector.
+      const moveBeforeX = s.pos.x, moveBeforeZ = s.pos.z;
       let moving = false;
       const ml = Math.hypot(moveX, moveZ);
       if (ml > .6 && ai.hold <= 0) {
@@ -684,10 +667,14 @@ export class BotDirector {
       // restricted to the ship footprint.
       this.recoverCarrierBot(s);
 
-      s.animate(dt);
+      const actualDx = s.pos.x - moveBeforeX;
+      const actualDz = s.pos.z - moveBeforeZ;
+      const actualDistance = Math.hypot(actualDx, actualDz);
+      moving = moving && actualDistance > .0008;
       s.speedVis = moving ? (s.swimming ? 3 : 5) : 0;
-      s.running = moving && !s.swimming && (target ? ai.dist > 55 : ml > 50);
+      s.running = moving && !s.swimming && (actualDistance / Math.max(dt, .001) > 7.5);
       s.crouch = false;
+      s.animate(dt);
 
       // shooting
       s.fireT = (s.fireT || 0) - dt;
@@ -719,10 +706,12 @@ export class BotDirector {
       // bot's last two-second position, probe the forward/side cells, and vary
       // the detour side instead of repeatedly pressing the same collider.
       ai.stuckT = (ai.stuckT || 0) + dt;
-      if (ai.stuckT >= 1.25) {
+      if (ai.stuckT >= 2.0) {
         const travelled = dist2(ai.lastX ?? s.pos.x, ai.lastZ ?? s.pos.z, s.pos.x, s.pos.z);
-        const intended = ml > 2 && ai.hold <= 0;
-        if (travelled < .42 && intended && !target) {
+        const recoveryCooldown = (g.time - (ai.recoveryAt || -10)) > 4;
+        const intended = ml > 2 && ai.hold <= 0 && actualDistance < .75;
+        if (travelled < .42 && intended && !target && recoveryCooldown) {
+          ai.recoveryAt = g.time;
           ai.stuckCount = (ai.stuckCount || 0) + 1;
           ai.blockedT = (ai.blockedT || 0) + ai.stuckT;
           ai.detourSide = ai.detourSide === 1 ? -1 : 1;
@@ -804,7 +793,6 @@ export class BotDirector {
           // Walk to the ramp / door first; visible boarding run instead of
           // teleporting straight into the hull.
           s.boardCraft = bestV;
-          if (s.aiState) s.aiState.rally = { x: bp.x, z: bp.z };
         } else {
           if (!s.boardAt) s.boardAt = g.time + rand(.35, .85);
           if (g.time >= s.boardAt && bestV.addPassenger(s)) {
