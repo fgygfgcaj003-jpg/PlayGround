@@ -18,6 +18,9 @@ export function buildCarrier(world, centerX, centerZ) {
   const W = (lx, lz) => ({ x: cx - lx, z: cz - lz });
 
   const b = new PartBuilder();
+  // Deck paint is viewed at extremely grazing angles; anisotropic filtering
+  // keeps the markings and hull number from turning into pixel noise at range.
+  const maxAniso = Math.min(8, world.renderer?.capabilities?.getMaxAnisotropy?.() || 4);
   const HULL = 0x4a535a, HULL2 = 0x3c444b, DECK = 0x30363a, DECK2 = 0x272c30,
     WHITE = 0xd9d8c8, ISLAND = 0x545e63, DARK = 0x22272a, WELL = 0x2c3439,
     STRIPE = 0xd9b23c;
@@ -308,7 +311,7 @@ export function buildCarrier(world, centerX, centerZ) {
   sctx.fillText('DECK ACCESS ▲', 256, 62);
   sctx.font = 'bold 28px Arial'; sctx.fillStyle = '#9fd8c4';
   sctx.fillText('FLIGHT DECK / HANGAR', 256, 100);
-  const signTex = new THREE.CanvasTexture(signC); signTex.colorSpace = THREE.SRGBColorSpace;
+  const signTex = new THREE.CanvasTexture(signC); signTex.colorSpace = THREE.SRGBColorSpace; signTex.anisotropy = maxAniso;
   const sign = new THREE.Mesh(new THREE.PlaneGeometry(9, 2.25), new THREE.MeshBasicMaterial({ map: signTex, transparent: true }));
   sign.position.set(33, 5.0, 211.5); sign.rotation.y = Math.PI; group.add(sign);
   const hull = b.mesh(vertexMat()); group.add(hull);
@@ -331,7 +334,7 @@ export function buildCarrier(world, centerX, centerZ) {
       wx.beginPath(); wx.moveTo(x, y); wx.lineTo(x - 26, y + 34); wx.lineTo(x + 26, y + 34); wx.closePath(); wx.fill();
     }
   }
-  const wtex = new THREE.CanvasTexture(wc); wtex.colorSpace = THREE.SRGBColorSpace;
+  const wtex = new THREE.CanvasTexture(wc); wtex.colorSpace = THREE.SRGBColorSpace; wtex.anisotropy = maxAniso;
   const wmark = new THREE.Mesh(new THREE.PlaneGeometry(52, 52), new THREE.MeshBasicMaterial({ map: wtex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 }));
   wmark.rotation.x = -Math.PI / 2; wmark.position.set(0, DRY_Y + .07, 64); group.add(wmark);
 
@@ -348,9 +351,52 @@ export function buildCarrier(world, centerX, centerZ) {
   ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(225,223,205,.75)';
   ctx.strokeRect(84, 700, 88, 240);
   ctx.beginPath(); ctx.moveTo(44, 430); ctx.lineTo(212, 430); ctx.stroke();
-  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = maxAniso;
   const mark = new THREE.Mesh(new THREE.PlaneGeometry(74, 372), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }));
   mark.rotation.x = -Math.PI / 2; mark.position.set(0, 28.4, 0); group.add(mark);
+
+  // Active axial runway overlay: solid edge bars, dashed centreline and
+  // touchdown-zone blocks.  The air wing uses local x = -10, so the paint is
+  // laid down exactly under the takeoff lane and reads clearly from the stern.
+  const rc = document.createElement('canvas'); rc.width = 128; rc.height = 1024;
+  const rx = rc.getContext('2d');
+  rx.clearRect(0, 0, 128, 1024);
+  rx.strokeStyle = 'rgba(232,230,212,.92)'; rx.lineWidth = 4;
+  rx.beginPath(); rx.moveTo(8, 8); rx.lineTo(8, 1016); rx.stroke();
+  rx.beginPath(); rx.moveTo(120, 8); rx.lineTo(120, 1016); rx.stroke();
+  rx.setLineDash([30, 26]); rx.lineWidth = 5;
+  rx.beginPath(); rx.moveTo(64, 10); rx.lineTo(64, 1014); rx.stroke();
+  rx.setLineDash([]);
+  rx.fillStyle = 'rgba(232,230,212,.9)';
+  for (let i = 0; i < 9; i++) {
+    const y = 760 + i * 26;
+    for (const x of [30, 88]) rx.fillRect(x, y, 10, 18);
+  }
+  const rtex = new THREE.CanvasTexture(rc); rtex.colorSpace = THREE.SRGBColorSpace; rtex.anisotropy = maxAniso;
+  const rmark = new THREE.Mesh(new THREE.PlaneGeometry(26, 376), new THREE.MeshBasicMaterial({
+    map: rtex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4
+  }));
+  rmark.rotation.x = -Math.PI / 2; rmark.position.set(-10, 28.43, 0); group.add(rmark);
+  // Yellow taxi links from the ready aircraft to the runway.
+  for (const z of [60, 108]) {
+    const tl = new THREE.Mesh(new THREE.PlaneGeometry(22, .65), new THREE.MeshBasicMaterial({ color: 0xd9b23c, transparent: true, opacity: .8, depthWrite: false }));
+    tl.rotation.x = -Math.PI / 2; tl.position.set(-23, 28.43, z); group.add(tl);
+  }
+  {
+    const tl = new THREE.Mesh(new THREE.PlaneGeometry(13, .65), new THREE.MeshBasicMaterial({ color: 0xd9b23c, transparent: true, opacity: .8, depthWrite: false }));
+    tl.rotation.x = -Math.PI / 2; tl.position.set(8.5, 28.43, 148); group.add(tl);
+  }
+  // Huge flight-deck hull number near the stern, the visual anchor of the ship.
+  const nc = document.createElement('canvas'); nc.width = 256; nc.height = 256;
+  const nx = nc.getContext('2d');
+  nx.clearRect(0, 0, 256, 256);
+  nx.font = 'bold 210px Arial'; nx.textAlign = 'center'; nx.textBaseline = 'middle';
+  nx.fillStyle = 'rgba(226,224,206,.88)'; nx.fillText('27', 128, 138);
+  const ntex = new THREE.CanvasTexture(nc); ntex.colorSpace = THREE.SRGBColorSpace; ntex.anisotropy = maxAniso;
+  const num = new THREE.Mesh(new THREE.PlaneGeometry(30, 30), new THREE.MeshBasicMaterial({
+    map: ntex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4
+  }));
+  num.rotation.x = -Math.PI / 2; num.position.set(-2, 28.43, 120); group.add(num);
 
   // ------------------------------------------------------------- RUNWAY LIGHTS
   const lightGeo = new THREE.SphereGeometry(.2, 5, 4);
@@ -394,11 +440,22 @@ export function buildCarrier(world, centerX, centerZ) {
   const lc = document.createElement('canvas'); lc.width = 256; lc.height = 64;
   const lctx = lc.getContext('2d'); lctx.fillStyle = 'rgba(30,36,40,1)'; lctx.fillRect(0, 0, 256, 64);
   lctx.font = 'bold 46px Arial'; lctx.fillStyle = '#d8d8c8'; lctx.textAlign = 'center'; lctx.textBaseline = 'middle'; lctx.fillText('LHD-27', 128, 34);
-  const lt = new THREE.CanvasTexture(lc); lt.colorSpace = THREE.SRGBColorSpace;
+  const lt = new THREE.CanvasTexture(lc); lt.colorSpace = THREE.SRGBColorSpace; lt.anisotropy = maxAniso;
   for (const s of [-1, 1]) {
     const pl = new THREE.Mesh(new THREE.PlaneGeometry(8, 2), new THREE.MeshBasicMaterial({ map: lt }));
     pl.position.set(28 + s * 9.52, 36.0, -18); pl.rotation.y = s * Math.PI / 2; group.add(pl);
   }
+  // Aft-facing island number, visible from the flight-deck spawn.
+  const ic = document.createElement('canvas'); ic.width = 512; ic.height = 128;
+  const ix = ic.getContext('2d');
+  ix.clearRect(0, 0, 512, 128);
+  ix.font = 'bold 104px Arial'; ix.textAlign = 'center'; ix.textBaseline = 'middle';
+  ix.fillStyle = 'rgba(228,226,210,.94)'; ix.fillText('27', 256, 70);
+  const itex = new THREE.CanvasTexture(ic); itex.colorSpace = THREE.SRGBColorSpace; itex.anisotropy = maxAniso;
+  const inum = new THREE.Mesh(new THREE.PlaneGeometry(10, 2.5), new THREE.MeshBasicMaterial({
+    map: itex, transparent: true, depthWrite: false
+  }));
+  inum.position.set(28, 35.4, 9.06); group.add(inum);
 
   world.scene.add(group);
 
@@ -411,10 +468,12 @@ export function buildCarrier(world, centerX, centerZ) {
   world.addSurface(ramp1.x, ramp1.z, WELL_HALF, 8, 1.35);
   world.addSurface(ramp2.x, ramp2.z, WELL_HALF, 6, .85);
   // Full flight deck (forward + aft) is walkable; the height-aware lookup keeps
-  // it from bleeding into the well deck underneath.
+  // it from bleeding into the well deck underneath.  The two rectangles
+  // overlap by 8 m at local z 40 so there is no seam a vehicle can fall
+  // through (the previous butt-join excluded the exact boundary line).
   const fwdDeck = W(0, -80), aftDeck = W(0, 120);
-  world.addSurface(fwdDeck.x, fwdDeck.z, BEAM / 2 + 4, 120, FLIGHT_Y);
-  world.addSurface(aftDeck.x, aftDeck.z, BEAM / 2 + 4, 80, FLIGHT_Y);
+  world.addSurface(fwdDeck.x, fwdDeck.z, BEAM / 2 + 4, 124, FLIGHT_Y);
+  world.addSurface(aftDeck.x, aftDeck.z, BEAM / 2 + 4, 84, FLIGHT_Y);
   world.addSurface(cx + 16, cz + 62, 17, 75, FLIGHT_Y, .13);
   // Stern stair steps (visual geometry is built above).
   for (let i = 0; i < STAIR_STEPS; i++) {
@@ -524,26 +583,40 @@ export function buildCarrier(world, centerX, centerZ) {
   const blueBoats = teamBoats('blue'), redBoats = teamBoats('red');
 
   // --------------------------------------------------------- AIR WING PARKING
-  // Real, enterable vehicles parked on the flight deck.  They are flagged
-  // `ai: false` so they stay chocked and ready for the player instead of
-  // immediately flying off (and crashing) at match start.
+  // One long axial runway (local x = -10) runs bow-to-stern so the AI wing can
+  // take off with a full 370 m roll and climb out over the stern, straight
+  // toward the islands in view of the player's flight-deck spawn.  The player's
+  // airframes are chocked outboard along the port edge, noses facing aft, so
+  // they are easy to see, walk up to and board without standing on the runway.
   const park = (lx, lz, yaw = 0, extra = {}) => ({ ...W(lx, lz), y: FLIGHT_Y, yaw, ai: false, ...extra });
   const deckJets = [
-    park(-29, -172), park(-29, -136), park(-29, -100), park(-29, -64),
-    park(10, -176, .12, { variant: 'bomber' }),
-    park(12, -138, .1, { variant: 'attack' }),
+    // AI launch flight, echeloned down the centreline runway.
+    park(-10, -170, 0, { ai: true }),
+    park(-10, -106, 0, { ai: true }),
+    park(-10, -42, 0, { ai: true, variant: 'bomber' }),
+    // Player jets: one on ready alert right in front of the spawn, two in the
+    // port row beside the runway.
+    park(14, 148, 0),
+    park(-36, 108, 0, { variant: 'attack' }),
+    park(-36, 60, 0),
   ];
   const deckHelis = [
-    park(-31, -20, 1.1), park(-31, 24, .95),
-    park(6, -34, 1.45), park(-31, 68, 1.2),
+    // AI helicopters lift off vertically at the opening on the starboard side.
+    park(34, 96, .4, { ai: true }),
+    park(30, 40, .4, { ai: true }),
+    // Player helicopters: one a short walk from spawn, one amidships.
+    park(34, 142, 1.0),
+    park(-36, 20, 1.0),
   ];
-  // Deck tractors / rolling stock parked aft of the island.
+  // Deck tractors / rolling stock parked at the stern corners, clear of the
+  // runway, the spawn and the aircraft boarding paths.
   const deckVehicles = [
-    park(-26, 150, 0), park(-12, 158, 0), park(4, 150, 0), park(18, 160, 0),
+    park(-42, 188, 0), park(-42, 178, 0), park(42, 188, 0), park(40, 196, 0),
   ];
   // Blue deck crew musters on both the flight deck and the vehicle deck.
+  // Flight-deck musters stay outboard of the centreline runway.
   const flightInf = [
-    [-20, -24], [-8, -24], [4, -24], [-20, 44], [-8, 44], [4, 44], [-20, 72], [-8, 72],
+    [-40, 20], [-40, 70], [-40, 118], [38, 20], [38, 70], [38, 118], [38, 160], [-40, 160],
   ].map(([lx, lz]) => ({ ...W(lx, lz), y: FLIGHT_Y }));
   const blueCarrierInf = [...blueInf, ...flightInf];
 
@@ -575,10 +648,10 @@ export function buildCarrier(world, centerX, centerZ) {
       infantry: [...blueCarrierInf, ...redInf],
       infantryBlue: blueCarrierInf,
       infantryRed: redInf,
-      // Dedicated player start on the centreline, right at the well-dock lip,
-      // so the opening view is over the ramp toward the landing craft rather
-      // than into the back of a squad mate.
-      player: { ...W(0, 88), y: DRY_Y },
+      // Dedicated player start on the flight deck, beside the taxiway: the
+      // opening view looks down the runway and air wing instead of into the
+      // back of a squad mate on the lowest deck.
+      player: { ...W(20, 178), y: FLIGHT_Y },
       tanks: [...blueVeh.slice(0, 2), ...redVeh.slice(0, 2)],
       apcs: [...blueVeh.slice(2), ...redVeh.slice(2)],
       trucks: deckVehicles.slice(0, 2),

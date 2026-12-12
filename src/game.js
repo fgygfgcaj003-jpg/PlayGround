@@ -87,12 +87,11 @@ export class Game {
     this.ignoreUnlockUntil = 0;
 
     const coarsePointer = window.matchMedia?.('(pointer: coarse)').matches;
-    const lowPower = !!coarsePointer || (navigator.hardwareConcurrency || 8) <= 4;
     try {
       this.renderer = new THREE.WebGLRenderer({
-        // MSAA is a large fill-rate cost on mobile/integrated GPUs; disable it
-        // there and keep it for desktop where the edges matter.
-        canvas, antialias: !lowPower, powerPreference: 'high-performance', alpha: false, stencil: false
+        // Keep MSAA on desktop so distant geometry does not shimmer into
+        // jagged pixels; only touch devices drop it to save fill rate.
+        canvas, antialias: !coarsePointer, powerPreference: 'high-performance', alpha: false, stencil: false
       });
     } catch (err) {
       $('fatal').classList.remove('hidden');
@@ -103,7 +102,7 @@ export class Game {
     this.renderer.setSize(window.innerWidth, window.innerHeight, false);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.toneMappingExposure = 1.2;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
@@ -175,17 +174,22 @@ export class Game {
     this.hud?.notify('SETTINGS RESET TO HARDWARE DEFAULT');
   }
 
+  // Lowest dynamic render scale.  Desktop keeps at least 85% so the image
+  // stays sharp at range; dropping to 60% made distant terrain look pixelated.
+  // Mobile may go a little lower but never turns into a blurry mess.
+  dynFloor() { return this.device?.mobile ? .74 : .85; }
+
   applyRendererSettings(save = false) {
     if (!this.renderer) return;
     const q = this.settings.quality;
     const dpr = window.devicePixelRatio || 1;
     // Keep the backing store inside a sane budget: a 4K/Retina canvas at 2.5x
     // was the single biggest frame-time cost on mid-range GPUs.
-    const cap = q === 'low' ? .9 : q === 'medium' ? 1.1 : q === 'ultra' ? 1.5 : 1.35;
-    // Dynamic scaler may drop to 60% of native before quality steps down.
-    const dyn = this.settings.adaptive ? Math.max(.6, this.dynScale) : 1;
-    const scale = dyn * Math.max(.6, this.settings.resolutionScale || 1);
-    this.renderer.setPixelRatio(clamp(Math.min(dpr, cap) * scale, .55, 2));
+    const cap = q === 'low' ? 1.05 : q === 'medium' ? 1.3 : q === 'ultra' ? 2.0 : 1.6;
+    const floor = this.dynFloor();
+    const dyn = this.settings.adaptive ? Math.max(floor, this.dynScale) : 1;
+    const scale = dyn * Math.max(.75, this.settings.resolutionScale || 1);
+    this.renderer.setPixelRatio(clamp(Math.min(dpr, cap) * scale, .7, 2));
     this.renderer.setSize(window.innerWidth, window.innerHeight, false);
     const sh = this.settings.shadows;
     this.renderer.shadowMap.enabled = sh !== 'off';
@@ -568,9 +572,10 @@ export class Game {
 
     this.lastConfig = cfg;
     this.inMatch = true; this.resultsShown = false; this.paused = false;
-    // Both sides spend the opening phase staging on the carrier. The first
-    // hostile contact is deliberately delayed to roughly five minutes.
-    this.combatHoldUntil = (cfg.mode === 'play' || cfg.mode === 'instant') ? 300 : 0;
+    // Short staging window: enough time to load the landing craft and watch
+    // the air wing launch, but contact happens quickly.  (The old five-minute
+    // hold made it look like aircraft and boats never moved at all.)
+    this.combatHoldUntil = (cfg.mode === 'play' || cfg.mode === 'instant') ? 22 : 0;
     this.mapOpen = false; this.spectating = false; this.replay = null;
     this.matchTime = 0; this.crouch = false;
     this.playerTeamPref = cfg.team;
@@ -645,7 +650,11 @@ export class Game {
   spawnPlayer(team, spawnId, mode) {
     const base = resolveSpawnBase(this.capturePoints, this.captureState, team, mode, spawnId);
     if (!base) return;
-    const sp = this.pickSpawn(base, 'infantry', team) ||
+    // The carrier publishes a dedicated first-person start on the flight deck;
+    // every other base uses its normal infantry musters.
+    const dedicated = base.id === 'F' ? this.world.spawns?.F?.player : null;
+    const sp = (dedicated && dedicated.team !== 'red' ? dedicated : null) ||
+      this.pickSpawn(base, 'infantry', team) ||
       (isCarrierBase(base) ? null : { x: base.x, z: base.z });
     if (!sp) return;
     this.playerCtrl.spawn(team, sp.x + rand(-1, 1), sp.z + rand(-1, 1), 'rifleman', sp.y);

@@ -43,6 +43,12 @@ export class Vehicle {
     this.lastDamage = 0; this.smokeT = 0; this.fireT = 0; this.aiScan = 0;
     this.aiTarget = null; this.aiEnemy = null;
     this.gearDown = true; this.rotorAngle = 0; this.rotorSpeed = 0;
+    // Jet takeoff bookkeeping: rotate speed, runway heading and the climb-out
+    // timer that keeps AI aircraft climbing straight ahead after liftoff.
+    this.runwayYaw = this.yaw;
+    this.rotateSpeed = def.rotateSpeed || 50;
+    this.airborneT = 0;
+    this.spool = 0;
     this.flares = (type === 'jet' || type === 'heli') ? 7 : 0;
     this.flareCd = 0;
     this.wheelSpin = 0; this.trackOffset = 0;
@@ -119,6 +125,9 @@ export class Vehicle {
     else if (t === 'heli') this.updateHeli(dt, ctrl);
     else if (t === 'boat') this.updateBoat(dt, ctrl);
     else this.updateGround(dt, ctrl);
+
+    // Anti-collision beacon common to every airframe.
+    if (this.def.beacon) this.def.beacon.visible = Math.sin(this.game.time * 4.2 + this.warp) > 0;
 
     // turret aim
     if (this.def.turret) {
@@ -350,15 +359,34 @@ export class Vehicle {
       yawIn = ctrl.yaw || 0;
       if (this.onGround) {
         throttle = ctrl.forward || 0;
-        rollIn = 0; yawIn = ctrl.strafe || 0;
-        if (this.speed > 42 && ctrl.forward > .5) { this.onGround = false; this.pitch = .16; this.vertVel = 4.5; }
+        rollIn = 0;
+        // Nose-wheel steering only at taxi speed; above that the jet tracks
+        // its runway heading so a takeoff roll never veers off the deck.
+        yawIn = this.speed < 12 ? (ctrl.strafe || 0) * .5 : 0;
+        if (this.speed > this.rotateSpeed && ctrl.forward > .5) {
+          this.onGround = false; this.pitch = .17; this.vertVel = 4.8; this.airborneT = 0;
+        }
       }
       if (ctrl.gearToggle) { this.gearDown = !this.gearDown; ctrl.gearToggle = false; if (this.def.gear) this.def.gear.visible = this.gearDown; }
     } else if (this.ai) {
-      if (this.onGround) { throttle = 1; if (this.speed > 50) { this.onGround = false; this.pitch = .14; this.vertVel = 3; } }
-      else if (!maneuverActive) {
-        const r = this.aiFly(dt);
-        pitchIn = r.pitch; rollIn = r.roll; throttle = r.throttle; yawIn = r.yaw;
+      // Turbine spool-up before the brakes release (about 1.6 s).
+      this.spool = Math.min(1, (this.spool || 0) + dt * .62);
+      if (this.onGround) {
+        throttle = this.spool > .85 ? 1 : 0;
+        yawIn = 0; // hold the runway centreline
+        if (this.speed > this.rotateSpeed) {
+          this.onGround = false; this.pitch = .16; this.vertVel = 4.4; this.airborneT = 0;
+        }
+      } else if (!maneuverActive) {
+        // Climb-out: hold a shallow, steady climb straight ahead for the first
+        // few seconds before the attack AI is allowed to bank toward a target.
+        if (this.airborneT < 6.5) {
+          pitchIn = clamp(.19 - this.airborneT * .014, .07, .19);
+          rollIn = 0; throttle = 1; yawIn = 0;
+        } else {
+          const r = this.aiFly(dt);
+          pitchIn = r.pitch; rollIn = r.roll; throttle = r.throttle; yawIn = r.yaw;
+        }
       }
     }
     if (this.onGround) {
@@ -378,6 +406,14 @@ export class Vehicle {
       this.vertVel = 0;
     } else {
       // aerodynamics (arcade lift/drag)
+      this.airborneT = (this.airborneT || 0) + dt;
+      // Positive rate + altitude cleans the gear up automatically; the player
+      // can still toggle it manually before that point.
+      if (this.gearDown && this.airborneT > 2.2 &&
+        this.pos.y - this.groundY(this.pos.x, this.pos.z) > 22) {
+        this.gearDown = false;
+        if (this.def.gear) this.def.gear.visible = false;
+      }
       this.speed += (throttle > 0 ? this.def.accel : throttle < 0 ? -this.def.accel * .8 : 0) * dt;
       this.speed *= (1 - dt * .08);
       const speedFloor = maneuverActive ? 10 : 12;
@@ -437,6 +473,13 @@ export class Vehicle {
       if (this.pos.y > 600) this.pos.y = 600;
     }
     if (this.def.gear) this.def.gear.visible = this.gearDown;
+    // Visible afterburner plume in flight (also makes airborne jets easy to
+    // spot from the carrier).
+    if (this.def.afterburnerMat) {
+      const burn = !this.onGround && (this.ai || (this.controlled && throttle > .55)) ? 1 : 0;
+      this.def.afterburnerMat.opacity = lerp(this.def.afterburnerMat.opacity, burn ? .72 : 0, Math.min(1, dt * 6));
+      if (this.def.afterburner) this.def.afterburner.visible = this.def.afterburnerMat.opacity > .02;
+    }
     // exhaust / nav
     if (this.def.navL) this.def.navL.material.color.setHex(Math.sin(this.game.time * 3) > 0 ? 0xff3322 : 0x551110);
 
@@ -526,6 +569,7 @@ export class Vehicle {
       if (lift > .05 && liftAuthority > .25) {
         this.vertVel = 1.1 * liftAuthority;
         this.onGround = false;
+        this.takeoffT = 0;
       } else {
         // Wind up on the spot; a little yaw authority lets the pilot line up.
         this.yaw += yawIn * dt * .4;
@@ -534,6 +578,10 @@ export class Vehicle {
       }
     }
     if (!this.onGround) {
+      // Staged departure timer: rotor RPM -> vertical lift -> transition ->
+      // sustained climb.  AIs use this to hold a real climb-out, and it is
+      // also useful for HUD/telemetry.
+      this.takeoffT = (this.takeoffT || 0) + dt;
       // Rotor thrust vs. gravity, plus translational lift as airspeed builds.
       const thrust = lift * 11.5 * liftAuthority;
       const gravity = 2.5;
@@ -543,7 +591,12 @@ export class Vehicle {
       if (agl < 7) this.vertVel += .8 * dt;
       this.vertVel = clamp(this.vertVel, -9, 7);
       this.vertVel *= (1 - dt * 1.3);
-      if (this.controlled && !ctrl.up && !ctrl.down) this.vertVel = lerp(this.vertVel, 0, dt * 2.2);
+      if (this.controlled && !ctrl.up && !ctrl.down) {
+        // Collective trim: releasing the lever holds a stable hover instead of
+        // letting gravity bleed the helicopter down into the ground.
+        this.vertVel += gravity * dt;
+        this.vertVel = lerp(this.vertVel, 0, dt * 2.6);
+      }
       // Air targets make the crew pitch the nose up so the door gun can
       // reach aircraft passing overhead.
       this.pitch = lerp(this.pitch, clamp(pitchIn, -.55, .7) * liftAuthority, dt * 2.6);
@@ -805,8 +858,15 @@ export class Vehicle {
     const groundTarget = this.aiEnemy && !this.aiEnemy.dead ? this.aiEnemy : null;
     const targetPos = air ? air.pos : (groundTarget ? groundTarget.pos : this.aiTarget);
     if (!targetPos) {
-      return heli ? { lift: .3, pitch: 0, roll: 0, yaw: 0, forward: 0 }
-        : { pitch: 0, roll: 0, throttle: .5, yaw: 0 };
+      // No target yet (opening staging): climb to a visible patrol altitude
+      // and orbit gently instead of skimming the deck or flying away.  This is
+      // what makes the helicopter takeoff read as rotor spin-up -> vertical
+      // lift -> climb -> hover.
+      if (heli) {
+        const agl = this.pos.y - this.groundY(this.pos.x, this.pos.z);
+        return { lift: clamp((46 - agl) * .06, -.45, 1), pitch: 0, roll: .12, yaw: 0, forward: 0 };
+      }
+      return { pitch: .02, roll: .16, throttle: .55, yaw: 0 };
     }
     const dx = targetPos.x - this.pos.x, dz = targetPos.z - this.pos.z;
     const dist = Math.hypot(dx, dz);
@@ -829,11 +889,22 @@ export class Vehicle {
       }
       // Landing craft style transport duty: settle and unload at the target.
       if ((this.cargo.length || this.passengers.length) && dist < 32) targetAlt = this.groundY(this.pos.x, this.pos.z) + 4.5;
+      // Takeoff profile: hold the deck, then climb vertically and keep a firm
+      // climb while the target is still far away, instead of immediately
+      // levelling off (or diving) at 25 m the moment a flag is assigned.
+      const takeoffT = this.takeoffT || 0;
+      if (takeoffT < 26 && dist > 110) {
+        targetAlt = Math.max(targetAlt, 34 + Math.min(28, takeoffT * 2.3));
+      }
       const altErr = targetAlt - this.pos.y;
       let lift = clamp(altErr * .07, -.8, 1);
       const headingErr = clamp(diff * 1.15, -1, 1);
       const turnPenalty = 1 - Math.min(.55, Math.abs(diff) * .45);
-      const fwd = (air ? 1 : (dist > 34 ? 1 : 0)) * turnPenalty;
+      // Vertical liftoff first, then transition to forward flight once clear
+      // of the deck and holding a safe altitude above it.
+      const deckClear = this.pos.y - this.groundY(this.pos.x, this.pos.z);
+      let fwd = (air ? 1 : (dist > 34 ? 1 : 0)) * turnPenalty;
+      if (takeoffT < 2.8 || (takeoffT < 7 && deckClear < 22)) fwd = 0;
       if (dist < 30 && !air) lift = clamp((this.groundY(this.pos.x, this.pos.z) + 1.5 - this.pos.y) * .12, -1, .35);
       return {
         lift, pitch: fwd * .42 + attackPitch, roll: air ? clamp(diff * .8, -.55, .55) : 0,

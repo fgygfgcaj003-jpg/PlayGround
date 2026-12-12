@@ -281,11 +281,22 @@ export function buildJet(team, variant = 'fighter') {
   const wr = new PartBuilder();
   wr.add(wingGeo, p.base, [0, 0, .8]);
   wr.box(4.0, .02, .12, p.accent, [2.4, .09, -0.45], [0, -.18, 0]);
+  // Flap/aileron separation, wingtip rail and a loaded wingtip missile.
+  wr.box(2.7, .05, .14, p.dark, [2.15, .02, 1.42], [0, -.12, 0]);
+  wr.box(.1, .17, .82, p.metal, [4.32, -.02, .12]);
+  wr.cyl(.075, .075, 1.75, 6, 0xd8d8cf, [4.32, -.18, .1], [Math.PI / 2, 0, 0]);
+  wr.cone(.075, .34, 6, 0xb4453a, [4.32, -.18, -.94], [-Math.PI / 2, 0, 0]);
+  wr.box(.3, .03, .3, 0x9a9d92, [4.32, -.18, .78]);
   const wingR = wr.mesh(vertexMat()); wingR.name = 'wingR'; wingR.userData.detach = 'wingR';
   const wl = new PartBuilder();
   const wingLGeo = wingGeo.clone(); wingLGeo.scale(-1, 1, 1);
   wl.add(wingLGeo, p.base, [0, 0, .8]);
   wl.box(4.0, .02, .12, p.accent, [-2.4, .09, -0.45], [0, .18, 0]);
+  wl.box(2.7, .05, .14, p.dark, [-2.15, .02, 1.42], [0, .12, 0]);
+  wl.box(.1, .17, .82, p.metal, [-4.32, -.02, .12]);
+  wl.cyl(.075, .075, 1.75, 6, 0xd8d8cf, [-4.32, -.18, .1], [Math.PI / 2, 0, 0]);
+  wl.cone(.075, .34, 6, 0xb4453a, [-4.32, -.18, -.94], [-Math.PI / 2, 0, 0]);
+  wl.box(.3, .03, .3, 0x9a9d92, [-4.32, -.18, .78]);
   const wingL = wl.mesh(vertexMat()); wingL.name = 'wingL'; wingL.userData.detach = 'wingL';
   group.add(wingR, wingL);
   // LERX
@@ -298,6 +309,9 @@ export function buildJet(team, variant = 'fighter') {
     tailB.add(taperBox(.1, .55, 1.35, .6, .5, 0), p.base2, [s * 1.5, .1, 2.9], [0, 0, s * .1]);
   }
   tailB.box(1.3, .1, 1.6, p.base2, [0, .68, 2.2]);
+  // rudder hinge lines and tail antenna
+  for (const s of [-1, 1]) tailB.box(.035, .95, .05, p.dark, [s * .62, .95, 2.72], [-.25, 0, s * .35]);
+  tailB.cyl(.02, .02, .55, 4, 0x2a2e2c, [0, 1.25, 2.55]);
   const tail = tailB.mesh(vertexMat()); tail.name = 'tail'; tail.userData.detach = 'tail';
   group.add(tail);
   // intakes
@@ -310,6 +324,18 @@ export function buildJet(team, variant = 'fighter') {
     b.cyl(.42, .48, 1.1, 10, p.metal, [s * .48, -.05, 4.4], [Math.PI / 2, 0, 0]);
     b.cyl(.34, .34, .2, 10, 0x121514, [s * .48, -.05, 4.98], [Math.PI / 2, 0, 0]);
   }
+  // Afterburner plumes: two additive cones toggled from the flight model.
+  const abMat = new THREE.MeshBasicMaterial({
+    color: 0xffb15c, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending
+  });
+  const afterburner = new THREE.Group();
+  for (const s of [-1, 1]) {
+    const flame = new THREE.Mesh(new THREE.ConeGeometry(.3, 3.0, 8, 1, true), abMat);
+    flame.rotation.x = Math.PI / 2;
+    flame.position.set(s * .48, -.05, 6.1);
+    afterburner.add(flame);
+  }
+  group.add(afterburner);
   // four-engine bomber nacelles
   if (bomber) for (const s of [-1, 1]) {
     b.cyl(.5, .56, 2.4, 10, p.metal, [s * 2.1, -.12, 2.2], [Math.PI / 2, 0, 0]);
@@ -336,11 +362,46 @@ export function buildJet(team, variant = 'fighter') {
   }
   // fuel tanks
   if (heavy) for (const s of [-1, 1]) b.cyl(.24, .24, 2.2, 8, p.base2, [s * 1.5, -.4, .2], [Math.PI / 2, 0, 0]);
+  // ---------------------------------------------------------- AIRFRAME DETAIL
+  // Dorsal spine, cross-fuselage panel lines and access hatches.
+  b.box(.26, .07, 4.0, p.base2, [0, .705, .35]);
+  b.box(.04, .018, 2.6, p.dark, [0, .755, .65]);
+  for (let i = 0; i < 4; i++) {
+    b.box(.74, .015, .05, p.dark, [0, .72, -.35 - i * 1.28]);
+    for (const s of [-1, 1]) b.box(.015, .42, .05, p.dark, [s * .765, .04, -.2 - i * 1.35]);
+  }
+  // Nose pitot and refuelling probe.
+  b.cyl(.022, .022, 1.15, 5, 0x2a2e2c, [0, -.02, -7.9], [Math.PI / 2, 0, 0]);
+  if (!bomber) b.cyl(.045, .045, 1.5, 6, p.metal, [.58, .42, -3.3], [Math.PI / 2, 0, -.32]);
+  // Canopy frame + HUD coaming.
+  b.box(1.05, .06, .07, p.dark, [0, .5, -1.0]);
+  for (const s of [-1, 1]) b.box(.05, .34, .06, p.dark, [s * .55, .7, -1.55], [0, 0, s * .4]);
+  b.box(.7, .08, .35, p.base2, [0, .42, -1.05]);
+  // Intake trunking, vents and wing-root strakes.
+  for (const s of [-1, 1]) {
+    b.box(.06, .5, 1.4, p.dark, [s * 1.18, -.08, -1.0]);
+    b.box(.5, .04, .5, p.dark, [s * .95, .22, -.2]);
+  }
+  b.box(1.1, .04, 2.0, p.base2, [.8, .17, -1.5], [0, .08, 0]);
+  b.box(1.1, .04, 2.0, p.base2, [-.8, .17, -1.5], [0, -.08, 0]);
+  // Cannon blast panel and muzzle.
+  b.box(.3, .18, .55, p.dark, [.45, -.22, -4.3]);
+  b.cyl(.06, .06, .8, 6, 0x1b1f1e, [.45, -.22, -4.9], [Math.PI / 2, 0, 0]);
+  // Ventral strakes / tailhook housing.
+  if (!bomber) for (const s of [-1, 1]) b.add(taperBox(.08, .55, .7, .4, .5, 0), p.base2, [s * .5, -.45, 3.2], [0, 0, s * .25]);
+  // Squadron band across the spine.
+  b.box(.36, .03, .5, p.accent, [0, .725, 1.7]);
   // nav lights
   const navL = new THREE.Mesh(new THREE.SphereGeometry(.09, 6, 4), new THREE.MeshBasicMaterial({ color: 0xff3322 }));
   navL.position.set(-4.85, .12, .2); wingL.add(navL);
   const navR = new THREE.Mesh(new THREE.SphereGeometry(.09, 6, 4), new THREE.MeshBasicMaterial({ color: 0x33ff66 }));
   navR.position.set(4.85, .12, .2); wingR.add(navR);
+  // Anti-collision beacon and a hot nose landing light make the airframe
+  // readable against the dark deck and in the distance.
+  const beacon = new THREE.Mesh(new THREE.SphereGeometry(.13, 7, 5), new THREE.MeshBasicMaterial({ color: 0xff3a26 }));
+  beacon.position.set(0, .82, 2.1); group.add(beacon);
+  const landingLight = new THREE.Mesh(new THREE.SphereGeometry(.1, 7, 5), new THREE.MeshBasicMaterial({ color: 0xfff4d2 }));
+  landingLight.position.set(0, -.18, -7.35); group.add(landingLight);
   // gear
   const gear = new THREE.Group();
   const gb = new PartBuilder();
@@ -358,10 +419,11 @@ export function buildJet(team, variant = 'fighter') {
   if (bomber) group.scale.setScalar(1.35);
   group.userData.dims = { w: bomber ? 19.4 : heavy ? 11.4 : 10, h: bomber ? 3.5 : 2.6, l: bomber ? 20 : 15 };
   return {
-    group, gear, canopy, navL, navR, parts: { wingL, wingR, tail },
+    group, gear, canopy, navL, navR, afterburner, afterburnerMat: abMat, beacon, parts: { wingL, wingR, tail },
     name: bomber ? 'B-52 STRATOFORTRESS' : heavy ? 'A-9 WARDEN' : 'F/A-27 VECTOR', type: 'jet',
     role: bomber ? 'BOMBER' : heavy ? 'ATTACK' : 'FIGHTER',
-    hp: bomber ? 620 : 320, speed: bomber ? 82 : 95, maxSpeed: bomber ? 74 : heavy ? 82 : 115, stall: bomber ? 30 : 34, accel: bomber ? 10 : 16, seats: 1, markerY: bomber ? 4.2 : 3.0,
+    hp: bomber ? 620 : 320, speed: bomber ? 82 : 95, maxSpeed: bomber ? 74 : heavy ? 82 : 115, stall: bomber ? 30 : 34, accel: bomber ? 10 : 16,
+    rotateSpeed: bomber ? 46 : heavy ? 49 : 52, seats: 1, markerY: bomber ? 4.2 : 3.0,
     camOffset: bomber ? [0, 9, 24] : [0, 5, 15], cockpit: [0, .75, -2.15], exit: [0, 1.3, 0],
     detachables: [
       { name: 'wingL', obj: wingL, threshold: .56 },

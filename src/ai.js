@@ -132,8 +132,12 @@ export class BotDirector {
 
   // If a bot somehow ends up below the carrier decks, put it back on the
   // vehicle deck at a legal spawn instead of leaving it under the hull.
-  recoverCarrierBot(s) {
-    if (s.inVehicle || s.boardCraft || s.pos.y > 1.0) return false;
+  recoverCarrierBot(s, force = false) {
+    if (s.inVehicle || s.boardCraft) return false;
+    // Normal recovery only catches bots below the decks.  `force` also catches
+    // a bot left standing in mid-air over the ship (no deck surface beneath it)
+    // so it is returned to a real deck instead of hanging or sinking slowly.
+    if (!force && s.pos.y > 1.0) return false;
     if (!this.inCarrierHull(s.pos.x, s.pos.z)) return false;
     const g = this.game, c = g.world.carrier;
     const base = g.capturePoints.find(isCarrierBase);
@@ -560,13 +564,22 @@ export class BotDirector {
         // Bots move at infantry pace: a walking bot matches the player and a
         // bot running to a distant objective approaches the player's sprint.
         let speed = target ? (ai.dist > 55 ? ai.speed * 1.55 : ai.speed * .82) : ai.speed * (ml > 40 ? 1.55 : 1);
-        if (swimming) speed *= .74;
+        // Amphibious pace close to the player's 4.8 m/s swim.  The old 50%
+        // penalty made crossings take several minutes.
+        if (swimming) speed = 5.1;
         let nx = clamp(s.pos.x + dx * speed * dt, -limit, limit);
         let nz = clamp(s.pos.z + dz * speed * dt, -limit, limit);
         // Deck-edge guard: a bot standing on the carrier must not step off a
         // walkable deck into the flooded well or over the side of the ship.
         if (s.pos.y > 1.0 && !s.boardCraft && this.inCarrierHull(s.pos.x, s.pos.z)) {
-          if (g.world.groundAt(nx, nz, s.pos.y) < .55) { nx = s.pos.x; nz = s.pos.z; ai.move = null; }
+          // The next step must land on a surface at roughly the same height.
+          // Testing only "is there ground below?" let a flight-deck bot walk
+          // over the open well dock (1.8 m deck far below) and sink through
+          // the ship in slow motion.
+          const support = g.world.surfaceAt(nx, nz, s.pos.y);
+          if (support === null || Math.abs(support - s.pos.y) > 1.8) {
+            nx = s.pos.x; nz = s.pos.z; ai.move = null;
+          }
         }
         s.pos.x = nx; s.pos.z = nz;
         if (!swimming) g.world.resolveCollision(s.pos, .5, s.pos.y);
@@ -644,6 +657,19 @@ export class BotDirector {
       if (!s.swimming) {
         const gy = g.world.groundAt(s.pos.x, s.pos.z, s.pos.y);
         if (s.pos.y < gy - .2) s.pos.y = gy;
+        // Carrier height integrity: a bot whose feet are far above the deck
+        // below it gets put back on a legal deck instead of hovering.  This is
+        // the fix for bots that appeared to stand in mid-air and then slowly
+        // sink through the hull.
+        if (this.inCarrierHull(s.pos.x, s.pos.z) && s.pos.y > 2) {
+          const under = g.world.surfaceAt(s.pos.x, s.pos.z, s.pos.y + .2);
+          if (under === null || s.pos.y - under > 10) this.recoverCarrierBot(s, true);
+          else if (s.pos.y > under + 1.2) s.pos.y = under;
+        } else if (s.pos.y > gy + 2.4) {
+          // Off the ship: snap any unsupported bot down to the ground rather
+          // than letting it descend at a visible walking pace.
+          s.pos.y = gy;
+        }
       }
       // Carrier safety net: never leave a bot floating or swimming under the
       // hull.  Port / beach bot traffic is unaffected because the check is

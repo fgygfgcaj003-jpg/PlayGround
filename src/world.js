@@ -285,7 +285,7 @@ export class World {
     this.sun.shadow.camera.near = 1; this.sun.shadow.camera.far = q === 'ultra' ? 420 : 300;
     this.sun.shadow.bias = -0.00045; this.sun.shadow.normalBias = .05;
     s.add(this.sun); s.add(this.sun.target);
-    this.ambient = new THREE.AmbientLight(0x5c7386, .22); s.add(this.ambient);
+    this.ambient = new THREE.AmbientLight(0x5c7386, .3); s.add(this.ambient);
     s.fog = new THREE.FogExp2(0xa8c0c8, .00036);
     this.fogColor = new THREE.Color(0xa8c0c8);
   }
@@ -337,7 +337,10 @@ export class World {
 
   buildTerrain() {
     const q = this.quality;
-    const seg = q === 'low' ? 180 : q === 'medium' ? 260 : q === 'ultra' ? 440 : 340;
+    // Keep the terrain silhouette smooth even on the low preset; the terrain
+    // is a single draw call, so extra vertices are much cheaper than the
+    // blocky, "pixelated" hills a 180-segment mesh produced at range.
+    const seg = q === 'low' ? 260 : q === 'medium' ? 320 : q === 'ultra' ? 460 : 380;
     const geo = new THREE.PlaneGeometry(WORLD, WORLD, seg, seg);
     geo.rotateX(-Math.PI / 2);
     const pos = geo.attributes.position;
