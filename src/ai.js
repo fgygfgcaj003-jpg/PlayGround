@@ -719,15 +719,23 @@ export class BotDirector {
           ai.detourSide = ai.detourSide === 1 ? -1 : 1;
           ai.hold = 0;
 
-          // Replace the objective waypoint with a two-stage sideways detour.
-          const tx = ai.move ? ai.move.x - s.pos.x : 0;
-          const tz = ai.move ? ai.move.z - s.pos.z : 0;
+          // Replace the waypoint with a two-stage sideways detour.  For a
+          // committed boarding run, the detour must end back on the real
+          // boardingPoint rather than reverting to an unrelated objective.
+          const boardingCraft = s.boardCraft && !s.boardCraft.destroyed ? s.boardCraft : null;
+          const boardingPoint = boardingCraft?.boardingPoint ? boardingCraft.boardingPoint() : null;
+          const tx = boardingPoint ? boardingPoint.x - s.pos.x : (ai.move ? ai.move.x - s.pos.x : 0);
+          const tz = boardingPoint ? boardingPoint.z - s.pos.z : (ai.move ? ai.move.z - s.pos.z : 0);
           const tl = Math.hypot(tx, tz) || 1;
           const sx = -tz / tl * ai.detourSide;
           const sz = tx / tl * ai.detourSide;
           const px = s.pos.x + sx * 14 + tx / tl * 7;
           const pz = s.pos.z + sz * 14 + tz / tl * 7;
           ai.move = { x: px, z: pz };
+
+          if (boardingPoint) {
+            ai.move = { x: boardingPoint.x, z: boardingPoint.z };
+          }
 
           // After several failures, test a fresh objective-adjacent waypoint.
           if (ai.stuckCount >= 3) {
@@ -766,8 +774,25 @@ export class BotDirector {
       // flooded well to chase a transport.
       if (this.onCarrier(s)) continue;
       // Already committed to a loading landing craft: don't peel off to a truck.
-      if (s.boardCraft && !s.boardCraft.destroyed && s.boardCraft.transportPhase === 'load' &&
-        s.boardCraft.team === s.team) continue;
+      if (s.boardCraft && !s.boardCraft.destroyed && s.boardCraft.team === s.team &&
+        (!s.boardCraft.isLanding || s.boardCraft.transportPhase === 'load')) {
+        // Preserve the committed landing point.  Re-scanning nearby vehicles
+        // here used to clear or replace the target and leave the bot stationary
+        // while its intended transport remained within visual range.
+        const bp = s.boardCraft.boardingPoint ? s.boardCraft.boardingPoint() : s.boardCraft.pos;
+        const bd = dist2(bp.x, bp.z, s.pos.x, s.pos.z);
+        if (bd <= 3.6) {
+          if (!s.boardAt) s.boardAt = g.time + rand(.35, .85);
+          if (g.time >= s.boardAt && s.boardCraft.passengerSpace() > 0 && s.boardCraft.addPassenger(s)) {
+            s.boardAt = 0;
+            s.aiState = null;
+            s.swimming = false;
+            s.group.visible = false;
+            g.fx?.dust?.(new THREE.Vector3(s.pos.x, s.pos.y + .1, s.pos.z), .35, 0xb9b3a2);
+          }
+        }
+        continue;
+      }
       // Nearby idle transports are valid targets regardless of whether the
       // bot's current objective is close or far.
       let bestV = null, bd = 999;
