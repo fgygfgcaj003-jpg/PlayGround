@@ -238,7 +238,7 @@ export class BotDirector {
     const g = this.game;
     for (const v of g.vehicles) {
       if (v.destroyed || v.team !== s.team || v.controlled || v.inTransport) continue;
-      if (!(v.isLanding || v.type === 'truck' || v.type === 'apc' || v.type === 'heli')) continue;
+      if (!(v.isLanding || v.type === 'truck' || v.type === 'apc' || v.type === 'boat' || v.type === 'heli')) continue;
       if (v.isLanding && v.transportPhase !== 'load') continue;
       if (v.passengerSpace() <= 0) continue;
       const d = dist2(v.pos.x, v.pos.z, s.pos.x, s.pos.z);
@@ -263,7 +263,9 @@ export class BotDirector {
           scanT: rand(0, .5), target: null, targetVehicle: false, move: null,
           stuckT: 0, stuckCount: 0, lastX: s.pos.x, lastZ: s.pos.z,
           strafe: Math.random() < .5 ? 1 : -1, hold: rand(0, .3), speed: rand(6.2, 6.7),
-          rally: { x: s.pos.x + rand(-6, 6), z: s.pos.z + rand(-6, 6) }
+          rally: { x: s.pos.x + rand(-6, 6), z: s.pos.z + rand(-6, 6) },
+          mode: 'objective', blockedT: 0, detourSide: Math.random() < .5 ? 1 : -1,
+          waypointAge: 0, lastProgress: 0
         };
       }
     }
@@ -405,12 +407,18 @@ export class BotDirector {
         s.aiState = {
           scanT: rand(0, .5), target: null, targetVehicle: false, move: null,
           stuckT: 0, stuckCount: 0, lastX: s.pos.x, lastZ: s.pos.z,
-          strafe: Math.random() < .5 ? 1 : -1, hold: rand(0, .35), speed: rand(6.2, 6.7)
+          strafe: Math.random() < .5 ? 1 : -1, hold: rand(0, .35), speed: rand(6.2, 6.7),
+          mode: 'objective', blockedT: 0, detourSide: Math.random() < .5 ? 1 : -1,
+          waypointAge: 0, lastProgress: 0
         };
       }
       const ai = s.aiState;
       ai.scanT -= dt;
       ai.hold -= dt;
+      ai.blockedT = Math.max(0, ai.blockedT || 0);
+      ai.detourSide = ai.detourSide || (Math.random() < .5 ? 1 : -1);
+      ai.waypointAge = (ai.waypointAge || 0) + dt;
+      ai.lastProgress = ai.lastProgress || 0;
 
       if (ai.scanT <= 0) {
         ai.scanT = rand(.3, .55);
@@ -707,29 +715,52 @@ export class BotDirector {
         }
       }
 
-      // Stuck recovery: probe sideways, then re-route, then reposition safely.
-      ai.stuckT += dt;
-      if (ai.stuckT > 2.2) {
-        const travelled = dist2(ai.lastX, ai.lastZ, s.pos.x, s.pos.z);
-        if (travelled < .55 && !target) {
+      // Unified progress/stuck recovery.  Track the actual distance from the
+      // bot's last two-second position, probe the forward/side cells, and vary
+      // the detour side instead of repeatedly pressing the same collider.
+      ai.stuckT = (ai.stuckT || 0) + dt;
+      if (ai.stuckT >= 1.25) {
+        const travelled = dist2(ai.lastX ?? s.pos.x, ai.lastZ ?? s.pos.z, s.pos.x, s.pos.z);
+        const intended = ml > 2 && ai.hold <= 0;
+        if (travelled < .42 && intended && !target) {
           ai.stuckCount = (ai.stuckCount || 0) + 1;
-          ai.move = null;
-          ai.strafe *= -1;
+          ai.blockedT = (ai.blockedT || 0) + ai.stuckT;
+          ai.detourSide = ai.detourSide === 1 ? -1 : 1;
           ai.hold = 0;
+
+          // Replace the objective waypoint with a two-stage sideways detour.
+          const tx = ai.move ? ai.move.x - s.pos.x : 0;
+          const tz = ai.move ? ai.move.z - s.pos.z : 0;
+          const tl = Math.hypot(tx, tz) || 1;
+          const sx = -tz / tl * ai.detourSide;
+          const sz = tx / tl * ai.detourSide;
+          const px = s.pos.x + sx * 14 + tx / tl * 7;
+          const pz = s.pos.z + sz * 14 + tz / tl * 7;
+          ai.move = { x: px, z: pz };
+
+          // After several failures, test a fresh objective-adjacent waypoint.
           if (ai.stuckCount >= 3) {
             const obj = ai.targetObj || this.objectiveFor(s);
-            const ang = Math.random() * 6.283;
-            let sx = obj.x + Math.cos(ang) * obj.r * .5;
-            let sz = obj.z + Math.sin(ang) * obj.r * .5;
-            if (g.world.groundAt(sx, sz) < -.5) { sx = obj.x; sz = obj.z; }
-            s.pos.set(sx, g.world.groundAt(sx, sz), sz);
+            if (obj) {
+              const ang = Math.random() * 6.283;
+              const rr = Math.max(8, Math.min(35, obj.r || 20));
+              let sx2 = obj.x + Math.cos(ang) * rr;
+              let sz2 = obj.z + Math.sin(ang) * rr;
+              if (g.world.groundAt(sx2, sz2, s.pos.y) < SEA_LEVEL - 1.2 && !this.transportAvailable(s)) {
+                sx2 = obj.x; sz2 = obj.z;
+              }
+              ai.move = { x: sx2, z: sz2 };
+            }
             ai.stuckCount = 0;
-            ai.lastX = sx; ai.lastZ = sz;
           }
-        } else if (travelled >= .55) {
+        } else {
           ai.stuckCount = 0;
+          ai.blockedT = Math.max(0, (ai.blockedT || 0) - dt * 2);
+          ai.lastProgress = travelled;
         }
-        ai.lastX = s.pos.x; ai.lastZ = s.pos.z; ai.stuckT = 0;
+        ai.lastX = s.pos.x;
+        ai.lastZ = s.pos.z;
+        ai.stuckT = 0;
       }
     }
   }
@@ -749,11 +780,12 @@ export class BotDirector {
       const obj = this.objectiveFor(s);
       const far = obj && dist2(s.pos.x, s.pos.z, obj.x, obj.z) > 165;
       const wet = g.world.groundAt(s.pos.x, s.pos.z, s.pos.y) < 1.2;
-      if (!far && !wet) continue;
+      const nearbyWalkGoal = obj && dist2(s.pos.x, s.pos.z, obj.x, obj.z) > 55;
+      if (!far && !wet && !nearbyWalkGoal) continue;
       let bestV = null, bd = 999;
       for (const v of g.vehicles) {
         if (v.destroyed || v.controlled || v.inTransport || v.team !== s.team) continue;
-        if (!(v.isLanding || v.type === 'truck' || v.type === 'apc' || v.type === 'heli')) continue;
+        if (!(v.isLanding || v.type === 'truck' || v.type === 'apc' || v.type === 'boat' || v.type === 'heli')) continue;
         if (v.isLanding && v.ai === false) continue; // reserved for the player
         if (v.isLanding && v.transportPhase !== 'load') continue;
         if (v.passengerSpace() <= 0) continue;
