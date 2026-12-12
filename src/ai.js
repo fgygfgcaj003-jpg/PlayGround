@@ -420,8 +420,10 @@ export class BotDirector {
       let craft = s.boardCraft && !s.boardCraft.destroyed && !s.boardCraft.inTransport ? s.boardCraft : null;
       // Only chase a craft that is still loading at the beach. Once it puts to
       // sea, would-be passengers switch to walking/swimming to the objective.
-      if (craft && (craft.transportPhase !== 'load' ||
-        dist2(s.pos.x, s.pos.z, craft.pos.x, craft.pos.z) > 110)) {
+      if (craft && (craft.destroyed || craft.controlled || craft.inTransport ||
+        (craft.isLanding && craft.transportPhase !== 'load') ||
+        craft.passengerSpace?.() <= 0 ||
+        dist2(s.pos.x, s.pos.z, craft.pos.x, craft.pos.z) > 320)) {
         s.boardCraft = null;
         craft = null;
       }
@@ -766,14 +768,12 @@ export class BotDirector {
       // Already committed to a loading landing craft: don't peel off to a truck.
       if (s.boardCraft && !s.boardCraft.destroyed && s.boardCraft.transportPhase === 'load' &&
         s.boardCraft.team === s.team) continue;
-      const obj = this.objectiveFor(s);
-      const far = obj && dist2(s.pos.x, s.pos.z, obj.x, obj.z) > 165;
-      const wet = g.world.groundAt(s.pos.x, s.pos.z, s.pos.y) < 1.2;
-      const nearbyWalkGoal = obj && dist2(s.pos.x, s.pos.z, obj.x, obj.z) > 55;
-      if (!far && !wet && !nearbyWalkGoal) continue;
+      // Nearby idle transports are valid targets regardless of whether the
+      // bot's current objective is close or far.
       let bestV = null, bd = 999;
       for (const v of g.vehicles) {
         if (v.destroyed || v.controlled || v.inTransport || v.team !== s.team) continue;
+        if (v.state && v.state !== 'idle') continue;
         if (!(v.isLanding || v.type === 'truck' || v.type === 'apc' || v.type === 'boat' || v.type === 'heli')) continue;
         if (v.isLanding && v.ai === false) continue; // reserved for the player
         if (v.isLanding && v.transportPhase !== 'load') continue;
