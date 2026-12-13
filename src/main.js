@@ -569,6 +569,9 @@ class Game {
         sim.selectedBuilding = b.id;
         this.engine.selectBuilding(b);
         this.ui.updateSelection(sim);
+        if (b.type === 'avtopark' && b.status === 'active' && b.hasRoad) {
+          this.ui.openFleetCatalogue();
+        }
         this.audio.play('select');
         return;
       }

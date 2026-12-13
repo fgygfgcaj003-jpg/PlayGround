@@ -9,7 +9,7 @@ import {
   makeTree, disposeGroup, smokeSystems, nightMaterials,
 } from './models.js';
 import { GRID_W, GRID_H, TILE } from './sim.js';
-import { BUILDINGS, footprint } from './catalog.js';
+import { BUILDINGS, VEHICLES, footprint } from './catalog.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -51,6 +51,8 @@ export class CityEngine {
     this.buildTool = null;
     this.hoverCell = null;
     this.agents = [];
+    this.fleetAgents = [];
+    this.workVehicles = [];
     this.trafficTimer = 0;
     this.timeOfDay = 16.1;
     this.autoOrbit = true;
@@ -963,10 +965,10 @@ export class CityEngine {
     const pop = this.sim.population | 0;
     const fleet = this.sim.fleet || {};
     const industry = this.sim.buildings.filter(b => b.status === 'active' && (b.type === 'factory' || b.type === 'mine' || b.type === 'warehouse' || b.type === 'farm')).length;
-    const wantCars = Math.min(16, 1 + Math.floor(pop / 50) + (fleet.taxi || 0));
+    const wantCars = Math.min(16, 1 + Math.floor(pop / 50));
     const wantPeds = Math.min(30, 4 + Math.floor(pop / 12));
-    const wantTrucks = Math.min(8, (industry ? 1 : 0) + (fleet.truck || 0) + (fleet.crane || 0));
-    const wantBus = Math.min(4, fleet.bus || 0);
+    const wantTrucks = Math.min(8, industry ? 1 : 0);
+    const wantBus = 0;
     const counts = {};
     for (const a of this.agents) counts[a.kind] = (counts[a.kind] || 0) + 1;
     const ensure = (kind, want, make) => {
@@ -992,6 +994,126 @@ export class CityEngine {
     ensure('bus', wantBus, () => makeBus(0x9d9169));
     ensure('ped', wantPeds, () => makePerson(Math.floor(Math.random() * 20)));
     this.syncWorksVehicles(force);
+    this.syncFleetVehicles();
+  }
+
+  syncFleetVehicles() {
+    if (!this.sim) return;
+    const depot = this.sim.buildings.find(b => b.type === 'avtopark' && b.status === 'active' && b.hasRoad);
+    const desired = new Map();
+    if (depot) {
+      for (const [id, count] of Object.entries(this.sim.fleet || {})) {
+        const def = VEHICLES[id];
+        if (def?.domain === 'road' && count > 0) desired.set(id, Math.floor(count));
+      }
+    }
+
+    const have = new Map();
+    for (const a of this.fleetAgents) have.set(a.fleetId, (have.get(a.fleetId) || 0) + 1);
+    for (let i = this.fleetAgents.length - 1; i >= 0; i--) {
+      const a = this.fleetAgents[i];
+      const count = have.get(a.fleetId) || 0;
+      if (count <= (desired.get(a.fleetId) || 0)) continue;
+      have.set(a.fleetId, count - 1);
+      this.removeAgent(a);
+      this.fleetAgents.splice(i, 1);
+    }
+
+    if (!depot) return;
+    for (const id of Object.keys(VEHICLES)) {
+      const count = desired.get(id) || 0;
+      let missing = count - (have.get(id) || 0);
+      while (missing > 0) {
+        const agent = this.spawnFleetVehicle(id, depot, (have.get(id) || 0) + (count - missing));
+        if (!agent) break;
+        this.fleetAgents.push(agent);
+        this.agents.push(agent);
+        have.set(id, (have.get(id) || 0) + 1);
+        missing--;
+      }
+    }
+    let slot = 0;
+    for (const id of Object.keys(VEHICLES)) {
+      for (const agent of this.fleetAgents.filter(a => a.fleetId === id)) {
+        agent.slot = slot++;
+        if (agent.state === 'parked') this.positionFleetVehicle(agent);
+      }
+    }
+  }
+
+  removeAgent(agent) {
+    const index = this.agents.indexOf(agent);
+    if (index >= 0) this.agents.splice(index, 1);
+    this.agentGroup.remove(agent.mesh);
+    disposeGroup(agent.mesh);
+  }
+
+  makeFleetVehicle(id) {
+    const def = VEHICLES[id];
+    const hash = [...id].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7);
+    const colors = [0x9b3028, 0x4e6270, 0x65705f, 0xb69b58, 0xddd4bd, 0x3e4543];
+    const color = colors[hash % colors.length];
+    if (['liaz', 'ikarus', 'paz', 'trolley'].includes(def?.model)) return makeBus(color);
+    if (['taxi', 'lada', 'volga', 'moskvich', 'uaz'].includes(def?.model)) return makeCar(color, id === 'taxi');
+    return makeTruck(color);
+  }
+
+  spawnFleetVehicle(id, depot, slot = 0) {
+    const roads = [...this.sim.roads].map(key => key.split(',').map(Number));
+    if (!roads.length) return null;
+    const minX = Math.min(...roads.map(([x]) => x));
+    const entrances = roads.filter(([x]) => x === minX).sort((a, b) => a[1] - b[1]);
+    const targets = depot.adjRoads || [];
+    let route = null;
+    for (const [x, z] of entrances) {
+      route = this.findRoadRouteBetween([[x, z]], targets);
+      if (route) break;
+    }
+    if (!route?.length) return null;
+
+    const mesh = this.makeFleetVehicle(id);
+    const isBus = ['liaz', 'ikarus', 'paz', 'trolley'].includes(VEHICLES[id]?.model);
+    const scale = isBus ? .58 : .7;
+    mesh.scale.setScalar(scale);
+    mesh.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+    this.agentGroup.add(mesh);
+    const [x, z] = route[0];
+    const a = {
+      kind: 'fleet', fleetId: id, depotId: depot.id, slot, mesh,
+      tile: { x, z }, next: { x: route[1]?.[0] ?? x, z: route[1]?.[1] ?? z },
+      prev: { x, z }, progress: 0, speed: isBus ? 4.2 : 5.0,
+      offset: 0, route, routeIndex: 1, state: route.length > 1 ? 'approach' : 'parked',
+    };
+    if (a.state === 'parked') this.positionFleetVehicle(a);
+    else this.positionOnRoad(a);
+    return a;
+  }
+
+  positionFleetVehicle(agent) {
+    const depot = this.sim?.getBuilding(agent.depotId);
+    if (!depot) return;
+    const [cx, , cz] = this.buildingWorldPos(depot);
+    const cols = 3;
+    const col = agent.slot % cols;
+    const row = Math.floor(agent.slot / cols);
+    const x = cx + (col - 1) * 4.7;
+    const z = cz + (row - 1) * 4.7;
+    agent.mesh.position.set(x, .08, z);
+    // Машины в автобазе стоят носом к выезду, вдоль продольной оси модели.
+    agent.mesh.rotation.y = Math.PI / 2;
+  }
+
+  positionOnRoad(agent) {
+    const cx0 = (agent.tile.x + .5 - GRID_W / 2) * TILE;
+    const cz0 = (agent.tile.z + .5 - GRID_H / 2) * TILE;
+    const cx1 = (agent.next.x + .5 - GRID_W / 2) * TILE;
+    const cz1 = (agent.next.z + .5 - GRID_H / 2) * TILE;
+    const dx = cx1 - cx0, dz = cz1 - cz0;
+    const len = Math.hypot(dx, dz) || 1;
+    const t = clamp(agent.progress, 0, 1);
+    agent.mesh.position.set(cx0 + dx * t, .08, cz0 + dz * t);
+    // Procedural vehicle models point along local +X, not +Z.
+    agent.mesh.rotation.y = Math.atan2(-dz, dx);
   }
 
   // Машины стройбазы едут по дорогам к действующим площадкам и обратно.
@@ -1035,10 +1157,9 @@ export class CityEngine {
     }
   }
 
-  findRoadRoute(base, site) {
-    const starts = base.adjRoads || [];
-    const targets = new Set((site.adjRoads || []).map(([x, z]) => `${x},${z}`));
-    if (!starts.length || !targets.size) return null;
+  findRoadRouteBetween(starts, targets) {
+    const targetKeys = new Set((targets || []).map(([x, z]) => `${x},${z}`));
+    if (!starts?.length || !targetKeys.size) return null;
     const prev = new Map();
     const q = [];
     for (const [x, z] of starts) {
@@ -1049,7 +1170,7 @@ export class CityEngine {
     for (let head = 0; head < q.length && !found; head++) {
       const [x, z] = q[head];
       const k = `${x},${z}`;
-      if (targets.has(k)) { found = [x, z]; break; }
+      if (targetKeys.has(k)) { found = [x, z]; break; }
       for (const [nx, nz] of [[x + 1, z], [x - 1, z], [x, z + 1], [x, z - 1]]) {
         const nk = `${nx},${nz}`;
         if (!this.sim.isRoad(nx, nz) || prev.has(nk)) continue;
@@ -1062,11 +1183,15 @@ export class CityEngine {
     let cur = `${found[0]},${found[1]}`;
     while (cur) {
       const [x, z] = cur.split(',').map(Number);
-      path.push({ x, z });
+      path.push([x, z]);
       cur = prev.get(cur);
     }
-    path.reverse();
-    return path.length >= 2 ? path : null;
+    return path.reverse();
+  }
+
+  findRoadRoute(base, site) {
+    const route = this.findRoadRouteBetween(base.adjRoads || [], site.adjRoads || []);
+    return route?.length >= 2 ? route.map(([x, z]) => ({ x, z })) : null;
   }
 
   spawnAgent(kind, maker) {
@@ -1099,6 +1224,10 @@ export class CityEngine {
     const dtA = dt * this.animSpeed;
     for (let i = this.agents.length - 1; i >= 0; i--) {
       const a = this.agents[i];
+      if (a.kind === 'fleet' && a.state === 'parked') {
+        this.positionFleetVehicle(a);
+        continue;
+      }
       if (!this.sim.isRoad(a.tile.x, a.tile.z) || !this.sim.isRoad(a.next.x, a.next.z)) {
         this.agentGroup.remove(a.mesh); disposeGroup(a.mesh);
         this.agents.splice(i, 1);
@@ -1110,7 +1239,18 @@ export class CityEngine {
         a.progress -= 1;
         a.prev = a.tile;
         a.tile = a.next;
-        if (a.kind === 'works' && a.route && a.route.length >= 2) {
+        if (a.kind === 'fleet' && a.state === 'approach' && a.route?.length > 1) {
+          const idx = a.routeIndex + 1;
+          if (idx >= a.route.length) {
+            a.state = 'parked';
+            a.next = { ...a.tile };
+            a.progress = 0;
+            this.positionFleetVehicle(a);
+            continue;
+          }
+          a.routeIndex = idx;
+          a.next = { x: a.route[idx][0], z: a.route[idx][1] };
+        } else if (a.kind === 'works' && a.route && a.route.length >= 2) {
           let idx = a.routeIndex + a.routeDir;
           if (idx >= a.route.length) { a.routeDir = -1; idx = a.route.length - 2; }
           if (idx < 0) { a.routeDir = 1; idx = 1; }
@@ -1133,6 +1273,10 @@ export class CityEngine {
             a.next = chosen;
           }
         }
+      }
+      if (a.kind === 'fleet' && a.state === 'approach') {
+        this.positionOnRoad(a);
+        continue;
       }
       const cx0 = (a.tile.x + .5 - GRID_W / 2) * TILE;
       const cz0 = (a.tile.z + .5 - GRID_H / 2) * TILE;

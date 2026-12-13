@@ -254,6 +254,13 @@ export class UI {
     }
   }
 
+  openFleetCatalogue() {
+    this.category = 'fleet';
+    this.renderTabs();
+    this.renderBuildList();
+    this.setBuildPanel(true);
+  }
+
   setBuildPanel(open) {
     this.dom.panel.classList.toggle('open', open);
     if (open) {
