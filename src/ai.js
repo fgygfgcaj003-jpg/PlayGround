@@ -430,8 +430,13 @@ export class BotDirector {
       if (craft) {
         // Walk (or swim) to the landing craft ramp until picked up. The
         // commit run stops only at the boarding radius, leaving tryBoarding()
-        // to perform the exact pickup check.
-        const bp = craft.boardingPoint ? craft.boardingPoint() : craft.pos;
+        // to perform the exact pickup check.  The point is snapshotted once:
+        // vehicle scans and recovery must never replace or retarget this commit.
+        if (!s.boardPoint) {
+          const bp = craft.boardingPoint ? craft.boardingPoint() : craft.pos;
+          s.boardPoint = { x: bp.x, z: bp.z };
+        }
+        const bp = s.boardPoint;
         const d = dist2(s.pos.x, s.pos.z, bp.x, bp.z);
         if (d > 3.6) { moveX = bp.x - s.pos.x; moveZ = bp.z - s.pos.z; }
         s.aiming = false;
@@ -719,26 +724,34 @@ export class BotDirector {
           ai.detourSide = ai.detourSide === 1 ? -1 : 1;
           ai.hold = 0;
 
-          // Replace the waypoint with a two-stage sideways detour.  For a
-          // committed boarding run, the detour must end back on the real
-          // boardingPoint rather than reverting to an unrelated objective.
+          // Replace the waypoint with a sideways detour only for normal
+          // objective movement.  A committed boarding run must never leave its
+          // snapshotted ramp/door point: recovery always ends at boardPoint.
           const boardingCraft = s.boardCraft && !s.boardCraft.destroyed ? s.boardCraft : null;
-          const boardingPoint = boardingCraft?.boardingPoint ? boardingCraft.boardingPoint() : null;
-          const tx = boardingPoint ? boardingPoint.x - s.pos.x : (ai.move ? ai.move.x - s.pos.x : 0);
-          const tz = boardingPoint ? boardingPoint.z - s.pos.z : (ai.move ? ai.move.z - s.pos.z : 0);
-          const tl = Math.hypot(tx, tz) || 1;
-          const sx = -tz / tl * ai.detourSide;
-          const sz = tx / tl * ai.detourSide;
-          const px = s.pos.x + sx * 14 + tx / tl * 7;
-          const pz = s.pos.z + sz * 14 + tz / tl * 7;
-          ai.move = { x: px, z: pz };
-
+          const boardingPoint = boardingCraft ? s.boardPoint : null;
           if (boardingPoint) {
-            ai.move = { x: boardingPoint.x, z: boardingPoint.z };
+            const tx = boardingPoint.x - s.pos.x;
+            const tz = boardingPoint.z - s.pos.z;
+            const tl = Math.hypot(tx, tz) || 1;
+            const sx = -tz / tl * ai.detourSide;
+            const sz = tx / tl * ai.detourSide;
+            const px = s.pos.x + sx * 14 + tx / tl * 7;
+            const pz = s.pos.z + sz * 14 + tz / tl * 7;
+            ai.move = { x: px, z: pz };
+          } else {
+            const tx = ai.move ? ai.move.x - s.pos.x : 0;
+            const tz = ai.move ? ai.move.z - s.pos.z : 0;
+            const tl = Math.hypot(tx, tz) || 1;
+            const sx = -tz / tl * ai.detourSide;
+            const sz = tx / tl * ai.detourSide;
+            const px = s.pos.x + sx * 14 + tx / tl * 7;
+            const pz = s.pos.z + sz * 14 + tz / tl * 7;
+            ai.move = { x: px, z: pz };
           }
 
           // After several failures, test a fresh objective-adjacent waypoint.
-          if (ai.stuckCount >= 3) {
+          // For committed boarding this branch is intentionally suppressed.
+          if (ai.stuckCount >= 3 && !boardingPoint) {
             const obj = ai.targetObj || this.objectiveFor(s);
             if (obj) {
               const ang = Math.random() * 6.283;
@@ -779,12 +792,19 @@ export class BotDirector {
         // Preserve the committed landing point.  Re-scanning nearby vehicles
         // here used to clear or replace the target and leave the bot stationary
         // while its intended transport remained within visual range.
-        const bp = s.boardCraft.boardingPoint ? s.boardCraft.boardingPoint() : s.boardCraft.pos;
+        // Keep using the one snapped boarding point until addPassenger succeeds.
+        // Never scan or replace the commit while it is already in boarding state.
+        if (!s.boardPoint) {
+          const live = s.boardCraft.boardingPoint ? s.boardCraft.boardingPoint() : s.boardCraft.pos;
+          s.boardPoint = { x: live.x, z: live.z };
+        }
+        const bp = s.boardPoint;
         const bd = dist2(bp.x, bp.z, s.pos.x, s.pos.z);
         if (bd <= 3.6) {
           if (!s.boardAt) s.boardAt = g.time + rand(.35, .85);
           if (g.time >= s.boardAt && s.boardCraft.passengerSpace() > 0 && s.boardCraft.addPassenger(s)) {
             s.boardAt = 0;
+            s.boardPoint = null;
             s.aiState = null;
             s.swimming = false;
             s.group.visible = false;
@@ -816,12 +836,14 @@ export class BotDirector {
         const d = dist2(bp.x, bp.z, s.pos.x, s.pos.z);
         if (d > 3.6) {
           // Walk to the ramp / door first; visible boarding run instead of
-          // teleporting straight into the hull.
+          // teleporting straight into the hull.  Snapshot the physical point.
           s.boardCraft = bestV;
+          s.boardPoint = { x: bp.x, z: bp.z };
         } else {
           if (!s.boardAt) s.boardAt = g.time + rand(.35, .85);
           if (g.time >= s.boardAt && bestV.addPassenger(s)) {
             s.boardAt = 0;
+            s.boardPoint = null;
             s.aiState = null;
             s.swimming = false;
             s.group.visible = false;
@@ -847,6 +869,7 @@ export class BotDirector {
       s.swimming = false;
       s.boardCraft = null;
       s.boardAt = 0;
+      s.boardPoint = null;
       s.aiState = null;
     });
     v.aiTarget = null;
