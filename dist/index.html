@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b1114" />
+  <meta name="description" content="Заречье 1999 — реалистичный 3D градостроительный симулятор о российском городе на рубеже эпох." />
+  <title>ЗАРЕЧЬЕ · 1999</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230d1418'/%3E%3Crect x='10' y='16' width='44' height='10' fill='%23f4f0e4'/%3E%3Crect x='10' y='26' width='44' height='10' fill='%232f5f92'/%3E%3Crect x='10' y='36' width='44' height='10' fill='%23b23a2b'/%3E%3Crect x='10' y='16' width='44' height='30' fill='none' stroke='%23c9a24a' stroke-width='2'/%3E%3C/svg%3E" />
+  <script type="module" crossorigin src="./assets/index-Cp5zDWPn.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-DRpI4slM.css">
+</head>
+<body>
+  <div id="app">
+    <canvas id="scene" aria-label="Трёхмерная карта города Заречье"></canvas>
+    <div id="vignette"></div>
+    <div id="weather-fx"></div>
+
+    <!-- ================= HUD TOP ================= -->
+    <header id="hud-top">
+      <div id="identity">
+        <div class="crest">
+          <svg viewBox="0 0 48 48" aria-hidden="true">
+            <defs><clipPath id="crestClip"><path d="M24 3 41 9v13c0 12-8 20-17 23C15 42 7 34 7 22V9Z"/></clipPath></defs>
+            <path d="M24 3 41 9v13c0 12-8 20-17 23C15 42 7 34 7 22V9Z" fill="#0d1519"/>
+            <g clip-path="url(#crestClip)">
+              <rect x="7" y="9" width="34" height="12" fill="#f4f0e4"/>
+              <rect x="7" y="21" width="34" height="11" fill="#2f5f92"/>
+              <rect x="7" y="32" width="34" height="13" fill="#b23a2b"/>
+            </g>
+            <path d="M24 3 41 9v13c0 12-8 20-17 23C15 42 7 34 7 22V9Z" fill="none" stroke="#c9a24a" stroke-width="1.5"/>
+          </svg>
+        </div>
+        <div class="identity-text">
+          <div class="eyebrow">АДМИНИСТРАЦИЯ МУНИЦИПАЛЬНОГО РАЙОНА</div>
+          <h1>ЗАРЕЧЬЕ<span>·1999</span></h1>
+          <div class="identity-sub">РОССИЙСКАЯ ФЕДЕРАЦИЯ · ПЕРЕХОДНЫЙ ПЕРИОД</div>
+        </div>
+      </div>
+
+      <div id="date-block" title="Игровая дата">
+        <div class="date-top"><span id="date-weekday">ПОНЕДЕЛЬНИК</span><span id="date-season">ВЕСНА</span></div>
+        <div class="date-main"><span id="date-day">01</span><span id="date-month">МАРТА</span><span id="date-year">1999</span></div>
+        <div class="date-weather"><span id="weather-icon">☁</span><span id="weather-text">+2° · ПАСМУРНО</span></div>
+      </div>
+
+      <div id="top-controls">
+        <div id="speed-group" role="group" aria-label="Скорость игры">
+          <button class="speed-btn" data-speed="0" title="Пауза (Space)" aria-label="Пауза">
+            <svg viewBox="0 0 24 24"><path d="M7 5h3v14H7zm7 0h3v14h-3z"/></svg>
+          </button>
+          <button class="speed-btn active" data-speed="1" title="Обычная скорость">1×</button>
+          <button class="speed-btn" data-speed="2" title="Ускоренно">2×</button>
+          <button class="speed-btn" data-speed="4" title="Быстро">4×</button>
+        </div>
+        <button class="icon-btn" id="mobile-speed" title="Скорость" aria-label="Скорость">1×</button>
+        <button class="icon-btn" id="sound-btn" title="Звук" aria-label="Звук">
+          <svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4zm12.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4z"/></svg>
+        </button>
+        <button class="icon-btn" id="status-btn" title="Состояние города" aria-label="Состояние города">
+          <svg viewBox="0 0 24 24"><path d="M4 19h16v2H4zM6 10h3v7H6zm4.5-4h3v11h-3zM15 8h3v9h-3z"/></svg>
+        </button>
+        <button class="icon-btn" id="world-btn" title="Карта мира · Россия и НАТО" aria-label="Карта мира">
+          <svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm6.9 6h-3.2a15.7 15.7 0 0 0-1.4-3.4A8 8 0 0 1 18.9 8zM12 4.1c.8 1.1 1.4 2.4 1.8 3.9h-3.6c.4-1.5 1-2.8 1.8-3.9zM4.5 14a8 8 0 0 1 0-4h3.4a16 16 0 0 0 0 4zm.6 2h3.2c.3 1.2.8 2.4 1.4 3.4A8 8 0 0 1 5.1 16zm3.2-8H5.1a8 8 0 0 1 4.6-3.4A15.7 15.7 0 0 0 8.3 8zM12 19.9c-.8-1.1-1.4-2.4-1.8-3.9h3.6c-.4 1.5-1 2.8-1.8 3.9zm2.1-5.9H9.9a14.4 14.4 0 0 1 0-4h4.2a14.4 14.4 0 0 1 0 4zm.2 5.4c.6-1 1.1-2.2 1.4-3.4h3.2a8 8 0 0 1-4.6 3.4zm1.8-5.4a16 16 0 0 0 0-4h3.4a8 8 0 0 1 0 4z"/></svg>
+        </button>
+        <button class="icon-btn" id="menu-btn" title="Меню" aria-label="Меню">
+          <svg viewBox="0 0 24 24"><path d="M4 6h16v2H4zm0 5h16v2H4zm0 5h16v2H4z"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- ================= STATS ================= -->
+    <div id="stats-strip">
+      <div class="stat" id="stat-money" title="Городская казна">
+        <span class="stat-label">КАЗНА</span>
+        <span class="stat-value" id="v-money">₽ 6 500 000</span>
+        <span class="stat-delta" id="v-money-delta">—</span>
+      </div>
+      <div class="stat" id="stat-pop" title="Численность населения">
+        <span class="stat-label">ЖИТЕЛИ</span>
+        <span class="stat-value" id="v-pop">0</span>
+        <span class="stat-delta" id="v-pop-delta">—</span>
+      </div>
+      <div class="stat wide" title="Счастье и качество жизни">
+        <span class="stat-label">СЧАСТЬЕ</span>
+        <div class="stat-line"><span class="stat-value" id="v-happy">62%</span><span class="bar"><i id="bar-happy"></i></span></div>
+      </div>
+      <div class="stat" title="Занятость трудоспособного населения">
+        <span class="stat-label">РАБОТА</span>
+        <span class="stat-value" id="v-jobs">—</span>
+        <span class="stat-delta" id="v-workforce">—</span>
+      </div>
+      <div class="stat" title="Электроэнергия: потребление / выработка">
+        <span class="stat-label">ЭНЕРГИЯ</span>
+        <span class="stat-value" id="v-power">—</span>
+        <span class="stat-delta" id="v-power-note">МВт</span>
+      </div>
+      <div class="stat" title="Теплоснабжение (актуально в холодное время)">
+        <span class="stat-label">ТЕПЛО</span>
+        <span class="stat-value" id="v-heat">—</span>
+        <span class="stat-delta" id="v-heat-note">Гкал/ч</span>
+      </div>
+      <div class="stat" title="Запасы продовольствия и товаров">
+        <span class="stat-label">СНАБЖЕНИЕ</span>
+        <span class="stat-value small" id="v-supply">—</span>
+        <span class="stat-delta" id="v-coal">УГОЛЬ —</span>
+      </div>
+    </div>
+
+    <!-- ================= OBJECTIVES ================= -->
+    <aside id="objectives">
+      <button id="objectives-head" aria-expanded="true">
+        <span class="obj-cap">ПЛАН РАЗВИТИЯ</span>
+        <span id="obj-score">0 / 4</span>
+        <span class="chev">▾</span>
+      </button>
+      <div id="objectives-body"></div>
+    </aside>
+
+    <!-- ================= BUILD PANEL ================= -->
+    <aside id="build-panel">
+      <div id="build-head">
+        <div>
+          <div class="eyebrow">УПРАВЛЕНИЕ СТРОЙКОЙ</div>
+          <h2>ГЕНЕРАЛЬНЫЙ ПЛАН</h2>
+        </div>
+        <button id="build-close" class="icon-btn" aria-label="Закрыть">✕</button>
+      </div>
+      <div id="build-tabs" role="tablist"></div>
+      <div id="build-list"></div>
+      <div id="build-foot">
+        <div class="hint-line"><kbd>ЛКМ</kbd> строить · <kbd>R</kbd> поворот · <kbd>ESC</kbd> отмена</div>
+        <div class="hint-line touch-only">Перетаскивание — камера · касание — постройка</div>
+      </div>
+    </aside>
+    <button id="build-fab" aria-label="Открыть строительство">
+      <svg viewBox="0 0 24 24"><path d="M11 3h2v8h8v2h-8v8h-2v-8H3v-2h8z"/></svg>
+      <span>СТРОИТЬ</span>
+    </button>
+
+    <!-- ================= MINIMAP ================= -->
+    <div id="minimap-wrap">
+      <div class="mini-head"><span>КАРТА РАЙОНА</span><span id="mini-zoom">56×42</span></div>
+      <canvas id="minimap" width="240" height="180"></canvas>
+      <div class="mini-legend"><i class="lg-res"></i>жильё <i class="lg-prod"></i>производство <i class="lg-road"></i>дороги</div>
+    </div>
+
+    <!-- ================= LOWER UI ================= -->
+    <div id="ticker">
+      <span class="ticker-mark">СВОДКА</span>
+      <span id="ticker-text">Хозяйство принято. Город живёт своей жизнью — следите за теплом и углём.</span>
+    </div>
+
+    <div id="selection-card" class="hidden"></div>
+    <div id="build-ghostbar" class="hidden"></div>
+    <div id="toasts"></div>
+    <div id="tooltip" class="hidden"></div>
+    <div id="onboarding" class="hidden">
+      <div class="onb-mark">ПРИКАЗ №1</div>
+      <h3>ХОЗЯЙСТВО ПРИНЯТО</h3>
+      <p>Март 1999 года. Заречье пережило дефолт, но зима была долгой. В казне <b>6,5 млн ₽</b>. Города ещё нет: только грунтовый подъезд с запада и пустое поле. Стройте с нуля.</p>
+      <ul>
+        <li>Начните со <b>стройбазы</b> у подъездной дороги — без неё бригады не выйдут на площадку.</li>
+        <li>Проведите <b>дороги</b> и запустите <b>воду</b> с <b>котельной</b> или <b>ТЭЦ</b>.</li>
+        <li>Только потом открываются <b>жильё, сервис и промзона</b>. АЭС — на последнем этапе.</li>
+        <li>Транспорт, автобусы и рабочих можно <b>закупать</b> во вкладке «ТРАНСПОРТ».</li>
+      </ul>
+      <button id="onb-close" class="btn primary">ПРИНЯТЬ ДЕЛА</button>
+    </div>
+
+    <!-- ================= MODAL ================= -->
+    <div id="modal-root" class="hidden"></div>
+
+    <div id="loading">
+      <div class="load-crest">
+        <svg viewBox="0 0 48 48"><path d="M24 3 41 9v13c0 12-8 20-17 23C15 42 7 34 7 22V9Z" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M14 17h20v4H14zm0 7h20v4H14zm0 7h20v4H14z" fill="currentColor"/></svg>
+      </div>
+      <div class="load-title">ЗАРЕЧЬЕ</div>
+      <div class="load-sub">МУНИЦИПАЛЬНЫЙ РАЙОН · 1999</div>
+      <div class="load-bar"><i></i></div>
+      <div class="load-note" id="load-note">Формируем хозяйство…</div>
+    </div>
+
+    <div id="rotate-fab" class="hidden" title="Повернуть постройку">
+      <svg viewBox="0 0 24 24"><path d="M12 5V2L8 6l4 4V7a5 5 0 1 1-5 5H5a7 7 0 1 0 7-7z"/></svg>
+    </div>
+  </div>
+</body>
+</html>
