@@ -70,7 +70,27 @@ const planes=[];function makePlane(x,z,heli=false){const g=new THREE.Group();if(
 const plane=makePlane(380,-520);plane.userData.speed=18;plane.position.y=0;for(let i=0;i<3;i++)makePlane(-520+(i*20),-700+i*90,true);
 
 // player
-const player=new THREE.Group();const pbody=new THREE.Mesh(new THREE.CapsuleGeometry(.7,1.5,5,10),mat(0x557c8e));pbody.position.y=1.8;player.add(pbody);const phead=new THREE.Mesh(new THREE.SphereGeometry(.55,12,8),mat(0x9f7656));phead.position.y=3.35;player.add(phead);player.position.set(0,0,0);scene.add(player);
+// Detailed procedural human character: head, hair, eyes, jacket, undershirt,
+// trousers and animated limbs. It is not an abstract capsule marker.
+function makeHuman(color=0x31485b, skin=0xb98968, trousers=0x20262b){
+ const g=new THREE.Group();
+ const skinMat=mat(skin,.82), clothMat=mat(color,.9), pantsMat=mat(trousers,.88), shoeMat=mat(0x17191b,.68);
+ const torso=new THREE.Mesh(new THREE.CapsuleGeometry(.58,1.05,6,12),clothMat);torso.position.y=2.05;torso.scale.set(1.05,.9,1);torso.castShadow=true;g.add(torso);
+ const shirt=new THREE.Mesh(new THREE.BoxGeometry(.22,1.15,.06),mat(0xd6d0c3,.9));shirt.position.set(0,2.05,.59);shirt.castShadow=true;g.add(shirt);
+ const neck=new THREE.Mesh(new THREE.CylinderGeometry(.17,.19,.28,12),skinMat);neck.position.y=3.05;neck.castShadow=true;g.add(neck);
+ const head=new THREE.Mesh(new THREE.SphereGeometry(.48,20,14),skinMat);head.position.set(0,3.52,.02);head.scale.set(.86,1.08,.82);head.castShadow=true;g.add(head);
+ const hair=new THREE.Mesh(new THREE.SphereGeometry(.50,16,10,0,Math.PI*2,0,Math.PI*.48),mat(0x241915,.95));hair.position.set(0,3.67,-.02);hair.scale.set(.9,1,.84);hair.castShadow=true;g.add(hair);
+ for(const sx of [-1,1]){const eye=new THREE.Mesh(new THREE.SphereGeometry(.045,8,6),mat(0x15191b,.3));eye.position.set(sx*.16,3.55,.43);g.add(eye);}
+ const nose=new THREE.Mesh(new THREE.ConeGeometry(.065,.16,8),skinMat);nose.position.set(0,3.43,.47);nose.rotation.x=Math.PI/2;g.add(nose);
+ function limb(geo,limbMat,x,y,z){const m=new THREE.Mesh(geo,limbMat);m.position.set(x,y,z);m.castShadow=true;g.add(m);return m}
+ const leftArm=limb(new THREE.CapsuleGeometry(.16,1.25,5,8),clothMat,-.73,2.05,0);const rightArm=limb(new THREE.CapsuleGeometry(.16,1.25,5,8),clothMat,.73,2.05,0);
+ const leftFore=limb(new THREE.CapsuleGeometry(.145,1.05,5,8),skinMat,-.78,1.25,.05);const rightFore=limb(new THREE.CapsuleGeometry(.145,1.05,5,8),skinMat,.78,1.25,.05);
+ const leftLeg=limb(new THREE.CapsuleGeometry(.22,1.25,6,10),pantsMat,-.31,.72,0);const rightLeg=limb(new THREE.CapsuleGeometry(.22,1.25,6,10),pantsMat,.31,.72,0);
+ const leftShoe=limb(new THREE.BoxGeometry(.48,.28,.82),shoeMat,-.31,.18,.12);const rightShoe=limb(new THREE.BoxGeometry(.48,.28,.82),shoeMat,.31,.18,.12);
+ g.userData={leftArm,rightArm,leftFore,rightFore,leftLeg,rightLeg,leftShoe,rightShoe,walk:0};
+ return g
+}
+const player=makeHuman();player.position.set(0,0,0);scene.add(player);
 let controlled=null;let yaw=0,pitch=.38,health=100,wanted=0,wantedHold=0,money=245;const keys={};
 addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='KeyE')interact();if(e.code==='Digit9')openPhone();if(e.code==='KeyG')shoot();});addEventListener('keyup',e=>keys[e.code]=false);
 renderer.domElement.addEventListener('click',()=>renderer.domElement.requestPointerLock());document.addEventListener('mousemove',e=>{if(document.pointerLockElement===renderer.domElement){yaw-=e.movementX*.0025;pitch=Math.max(.12,Math.min(.85,pitch-e.movementY*.0018))}});
@@ -93,13 +113,21 @@ function update(dt){
   for(const p of planes){if(p.userData.blade)p.userData.blade.rotation.y+=dt*12;if(!p.userData.blade){p.position.x+=p.userData.speed*dt;if(p.position.x>650)p.position.x=-650}}
   // movement
   let move=new THREE.Vector3();const forward=new THREE.Vector3(-Math.sin(yaw),0,-Math.cos(yaw));const right=new THREE.Vector3(Math.cos(yaw),0,-Math.sin(yaw));if(keys.KeyW)move.add(forward);if(keys.KeyS)move.sub(forward);if(keys.KeyD)move.add(right);if(keys.KeyA)move.sub(right);if(move.lengthSq())move.normalize();
-  if(controlled){const speed=(keys.ShiftLeft||keys.ShiftRight)?55:28;controlled.rotation.y=yaw;controlled.position.addScaledVector(new THREE.Vector3(-Math.sin(yaw),0,-Math.cos(yaw)),(keys.KeyW?speed:(keys.KeyS?-speed*.55:0))*dt);if(keys.KeyA)controlled.rotation.y+=dt*1.2;if(keys.KeyD)controlled.rotation.y-=dt*1.2;if(controlled.position.length()>850)controlled.position.set(0,0,0)}else{const sp=keys.ShiftLeft||keys.ShiftRight?14:7;player.position.addScaledVector(move,sp*dt);player.rotation.y=yaw;player.position.x=Math.max(-760,Math.min(760,player.position.x));player.position.z=Math.max(-760,Math.min(760,player.position.z))}
+  if(controlled){const speed=(keys.ShiftLeft||keys.ShiftRight)?55:28;controlled.rotation.y=yaw;controlled.position.addScaledVector(new THREE.Vector3(-Math.sin(yaw),0,-Math.cos(yaw)),(keys.KeyW?speed:(keys.KeyS?-speed*.55:0))*dt);if(keys.KeyA)controlled.rotation.y+=dt*1.2;if(keys.KeyD)controlled.rotation.y-=dt*1.2;if(controlled.position.length()>850)controlled.position.set(0,0,0)}else{const sp=keys.ShiftLeft||keys.ShiftRight?14:7;player.position.addScaledVector(move,sp*dt);player.rotation.y=yaw;player.position.x=Math.max(-760,Math.min(760,player.position.x));player.position.z=Math.max(-760,Math.min(760,player.position.z));
+   const u=player.userData,moving=move.lengthSq()>0;u.walk+=dt*(moving?(sp>.8?10:6):2);
+   const phase=Math.sin(u.walk);const swing=moving?phase:.15*Math.sin(u.walk*.25);
+   u.leftLeg.rotation.x=swing*.48;u.rightLeg.rotation.x=-swing*.48;u.leftShoe.rotation.x=swing*.18;u.rightShoe.rotation.x=-swing*.18;
+   u.leftArm.rotation.x=-swing*.38;u.rightArm.rotation.x=swing*.38;u.leftFore.rotation.x=moving?-Math.max(0,swing)*.4:-.12;u.rightFore.rotation.x=moving?Math.max(0,-swing)*.4:-.12;
+  }
   // wanted decay
   wantedHold-=dt;if(wantedHold<0&&wanted>0){wanted-=dt*.04;if(wanted<.05)wanted=0}
   const stars=Math.ceil(wanted);document.getElementById('startext').innerHTML=''.padEnd(stars,'★')+'<span class="off">'+''.padEnd(6-stars,'★')+'</span>';
   document.getElementById('wantedflash').style.opacity=stars>3?.18:0;
   // camera
-  const target=controlled?controlled.position.clone():player.position.clone();target.y+=controlled?3:2.2;const dist=controlled?14:8;camera.position.lerp(new THREE.Vector3(target.x+Math.sin(yaw)*dist*Math.cos(pitch),target.y+dist*Math.sin(pitch),target.z+Math.cos(yaw)*dist*Math.cos(pitch)),1-Math.pow(.001,dt));camera.lookAt(target);
+  const target=controlled?controlled.position.clone():player.position.clone();target.y+=controlled?3:2.65;const dist=controlled?15:6.8;
+  const shoulder=controlled?0:1.05;
+  const horizontalYaw=new THREE.Vector3(Math.cos(yaw)*shoulder,0,-Math.sin(yaw)*shoulder);
+  camera.position.lerp(new THREE.Vector3(target.x+Math.sin(yaw)*dist*Math.cos(pitch)+horizontalYaw.x,target.y+dist*Math.sin(pitch)+.65,target.z+Math.cos(yaw)*dist*Math.cos(pitch)+horizontalYaw.z),1-Math.pow(.001,dt));camera.lookAt(target);
   // district label
   const d=Math.abs(target.x)<300&&target.z>100?'ALGONQUIN':target.z>300?'BOHAN':target.x>300?'HOVE BEACH':'BROKER';document.getElementById('district').textContent=d;
   drawMap(target);renderer.render(scene,camera)
