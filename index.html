@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Liberty Isles — 3D Sandbox</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#02070b;font-family:Inter,Arial,sans-serif;color:#fff;cursor:crosshair}canvas{display:block}
+#hud{position:absolute;inset:0;pointer-events:none}#topbar{position:absolute;top:18px;left:50%;transform:translateX(-50%);text-align:center;text-shadow:0 2px 8px #000}.brand{font-size:13px;letter-spacing:5px;color:#aebdca}.district{font-size:29px;font-weight:900;letter-spacing:2px}
+#stars{position:absolute;right:24px;top:18px;font-size:28px;text-shadow:0 2px 8px #000}#stars b{color:#ffb300}.off{color:rgba(255,255,255,.28)}
+#minimap{position:absolute;left:20px;bottom:20px;width:190px;height:190px;border-radius:50%;overflow:hidden;border:3px solid rgba(255,255,255,.7);background:#1c4d45;box-shadow:0 8px 30px #000;pointer-events:auto}.mapcanvas{width:100%;height:100%}.mapvignette{position:absolute;inset:-2px;border-radius:50%;box-shadow:inset 0 0 30px rgba(0,0,0,.8)}
+#status{position:absolute;right:22px;bottom:20px;text-align:right;text-shadow:0 2px 8px #000}.money{color:#7fef94;font-size:22px;font-weight:800}.health{width:180px;height:8px;background:#421e22;margin:9px 0 0 auto}.health i{display:block;height:100%;width:100%;background:#bdf3ff}
+#panel{position:absolute;left:50%;bottom:28px;transform:translateX(-50%);padding:9px 16px;border:1px solid rgba(255,255,255,.12);background:rgba(4,10,14,.7);border-radius:8px;color:#dce8ef;font-size:12px;letter-spacing:.3px}
+#crosshair{position:absolute;left:50%;top:50%;width:5px;height:5px;margin:-2px;border:1px solid rgba(255,255,255,.75);border-radius:50%}#help{position:absolute;right:22px;top:70px;width:210px;padding:10px 12px;background:rgba(3,8,11,.62);border-left:2px solid #57c7e8;font-size:11px;line-height:1.55;opacity:.9}
+#phone{position:absolute;left:50%;top:50%;transform:translate(-50%, -50%) scale(.92);width:min(360px,calc(100vw - 30px));padding:18px;background:rgba(5,12,17,.94);border:1px solid #466171;border-radius:14px;text-align:center;display:none;pointer-events:auto}#phone input{width:100%;padding:12px;margin:10px 0;border:0;border-radius:6px;font-size:18px;text-align:center;background:#dfeaf0}#phone button{padding:10px 18px;border:0;border-radius:6px;background:#c9e4ef;font-weight:bold}
+#wantedflash{position:absolute;inset:0;box-shadow:inset 0 0 160px rgba(255,0,20,.32);opacity:0;transition:opacity .3s}#toast{position:absolute;left:50%;top:130px;transform:translateX(-50%) translateY(-10px);padding:10px 16px;border-radius:30px;background:rgba(0,0,0,.72);opacity:0;transition:.25s;font-weight:bold}
+@media(max-width:700px){#minimap{width:130px;height:130px}#help{display:none}#status{bottom:12px;right:12px}.health{width:120px}#panel{bottom:12px;left:12px;transform:none}.brand{font-size:9px}.district{font-size:19px}}
+</style>
+</head><body>
+<div id="hud"><div id="topbar"><div class="brand">LIBERTY ISLES</div><div class="district" id="district">ALGONQUIN</div></div><div id="stars" title="Уровень розыска"><b id="startext">☆☆☆☆☆☆</b></div><div id="minimap"><canvas id="map" class="mapcanvas"></canvas><div class="mapvignette"></div></div><div id="status"><div class="money">$<span id="money">000,245</span></div><div class="health"><i id="healthbar"></i></div></div><div id="panel">WASD — идти/ехать &nbsp; Shift — бег &nbsp; E — войти/выйти &nbsp; 911 — телефон &nbsp; F — приоритет розыска</div><div id="crosshair"></div><div id="help"><b>УПРАВЛЕНИЕ</b><br>W A S D / стрелки — движение<br>Мышь — обзор<br>Пробел — тормоз / прыжок<br>E — взаимодействие с техникой<br>G — стрелять сигнальной петардой<br>911 — вызвать полицию</div><div id="phone"><h2>БЫСТРЫЙ ВЫЗОВ</h2><input id="phoneinput" inputmode="numeric" value="911" maxlength="11"><br><button id="call">Позвонить</button></div><div id="wantedflash"></div><div id="toast"></div></div>
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.161.0/build/three.module.js';
+
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x9ac2c8);scene.fog=new THREE.FogExp2(0x9dbdc1,.00038);
+const camera=new THREE.PerspectiveCamera(62,innerWidth/innerHeight,.1,3000);
+const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio,1.6));renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;document.body.prepend(renderer.domElement);
+renderer.domElement.style.position='absolute';renderer.domElement.style.inset='0';
+
+const hemi=new THREE.HemisphereLight(0xcfe8ff,0x4b6048,2.1);scene.add(hemi);
+const sun=new THREE.DirectionalLight(0xfff1cf,3.2);sun.position.set(-300,500,-200);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);sun.shadow.camera.left=sun.shadow.camera.bottom=-600;sun.shadow.camera.right=sun.shadow.camera.top=600;scene.add(sun);
+
+const mat=(c,rough=.75)=>new THREE.MeshStandardMaterial({color:c,roughness:rough,metalness:.08});
+const boxGeo=new THREE.BoxGeometry(1,1,1);
+function box(x,y,z,sx,sy,sz,m,rot=0){const o=new THREE.Mesh(boxGeo,m);o.position.set(x,y,z);o.scale.set(sx,sy,sz);o.rotation.y=rot;o.castShadow=o.receiveShadow=true;scene.add(o);return o}
+function cyl(x,y,z,r,h,m){const o=new THREE.Mesh(new THREE.CylinderGeometry(r,r,h,16),m);o.position.set(x,y,z);o.castShadow=o.receiveShadow=true;scene.add(o);return o}
+
+// ocean and islands
+const ocean=new THREE.Mesh(new THREE.PlaneGeometry(2600,2600),new THREE.MeshStandardMaterial({color:0x28718a,roughness:.18,metalness:.25}));ocean.rotation.x=-Math.PI/2;ocean.position.y=-.5;ocean.receiveShadow=true;scene.add(ocean);
+const islands=[[-340,-220,420,470],[270,-260,520,390],[420,300,460,430],[-300,330,430,420],[0,40,260,220]];
+for(const [x,z,sx,sz] of islands){const g=new THREE.Mesh(new THREE.CylinderGeometry(sx/2,sx/2+30,7,22),mat(0x3e8b68));g.position.set(x,-.1,z);g.scale.z=sz/sx;g.receiveShadow=true;scene.add(g)}
+
+// roads and blocks
+const roadMat=mat(0x25292a);const lineMat=mat(0xe8dc9a);
+for(let i=-620;i<=620;i+=95){box(i,0.08,0,14,.08,1400,roadMat);box(i,0.13,0,.22,.03,1400,lineMat)}
+for(let i=-620;i<=620;i+=120){box(0,0.08,i,1400,.08,14,roadMat);box(0,0.13,i,1400,.03,.22,lineMat)}
+
+const buildingMats=[mat(0x52606a),mat(0x7b6d64),mat(0x3c4d5b),mat(0x8d8271),mat(0x5c6663)];
+for(let bx=-570;bx<590;bx+=95){for(let bz=-570;bz<590;bz+=120){if(Math.abs(bx)%190<20||Math.abs(bz)%240<20)continue;if(Math.random()<.16)continue;const w=36+Math.random()*24,d=40+Math.random()*24,h=25+Math.random()*120;const b=box(bx+(Math.random()-0.5)*22, h/2+.2,bz+(Math.random()-0.5)*24,w,h,d,buildingMats[Math.floor(Math.random()*buildingMats.length)]);b.userData.base=h;}}
+
+// city lights and traffic lights
+for(let i=-570;i<=570;i+=95){for(let j=-600;j<=600;j+=240){cyl(i,j?j:0,0,0,0,0,mat(0x000000))}}
+
+// rail line and bridge over islands
+const railMat=mat(0x777b7d,.3), tieMat=mat(0x4e3928);
+for(let z=-650;z<=650;z+=8){box(-125,.25,z,70,.06,.55,tieMat)}for(let z=-650;z<=650;z+=3){box(-144,.45,z,1.1,.16,2.2,railMat);box(-106,.45,z,1.1,.16,2.2,railMat)}
+
+// traffic + vehicles
+const vehicles=[];const vehicleColors=[0x9f1721,0xe5c54b,0x2b668c,0xf1eee2,0x20262b,0x71816a];
+function makeVehicle(x,z,color,police=false,bus=false){const root=new THREE.Group();const body=new THREE.Mesh(new THREE.BoxGeometry(bus?10:6,bus?4:2.2,bus?18:10),mat(color,.42));body.position.y=bus?3.2:1.8;body.castShadow=true;root.add(body);const cab=new THREE.Mesh(new THREE.BoxGeometry(bus?9:5.2,bus?3:1.8,bus?7:4),mat(police?0xe6e8e9:0x18242a,.2));cab.position.set(0,bus?6.2:3,bus?-1:0);root.add(cab);for(const sx of [-1,1])for(const sz of [-1,1]){const wheel=new THREE.Mesh(new THREE.CylinderGeometry(.9,.9,.7,12),mat(0x111111));wheel.rotation.z=Math.PI/2;wheel.position.set(sx*(bus?5:3.2),.9,sz*(bus?6:3));root.add(wheel)}if(police){box(0,0,0,0,0,0,mat(0x111111));const blue=new THREE.Mesh(new THREE.BoxGeometry(4,.35,.35),mat(0xff2020));blue.position.set(0,4.8,0);root.add(blue);const red=blue.clone();red.material=mat(0x2a55ff);red.position.x=-1.8;root.add(red)}root.position.set(x,0,z);root.userData={speed:bus?7:10+(Math.random()*8),axis:'z',direction:Math.random()<.5?-1:1,police,bus};scene.add(root);vehicles.push(root);return root}
+for(let i=0;i<36;i++){let z=-620+Math.random()*1240;let x=Math.round((-620+Math.random()*1240)/95)*95;vehicles.push(makeVehicle(x,z,vehicleColors[i%vehicleColors.length],i<3,i%13===0))}
+
+// NPC walkers
+const npcs=[];function makeNPC(x,z){const g=new THREE.Group();const body=new THREE.Mesh(new THREE.CapsuleGeometry(.55,1.4,4,8),mat([0x4f75a1,0x79604a,0x7d3d3d,0x4a7a55][Math.floor(Math.random()*4)]));body.position.y=1.9;g.add(body);const head=new THREE.Mesh(new THREE.SphereGeometry(.48,12,8),mat(0x9d7352));head.position.y=3.35;g.add(head);g.position.set(x,0,z);g.userData={phase:Math.random()*6.28,speed:2+Math.random()*2,dir:new THREE.Vector3(Math.random-.5,0,Math.random-.5).normalize()};scene.add(g);npcs.push(g)}
+for(let i=0;i<55;i++)makeNPC((Math.random()-.5)*1100,(Math.random()-.5)*1100);
+
+// train
+const train=new THREE.Group();const loco=new THREE.Mesh(new THREE.BoxGeometry(12,7,28),mat(0xb64b32,.35));loco.position.y=4.8;train.add(loco);for(let i=0;i<4;i++){const wagon=new THREE.Mesh(new THREE.BoxGeometry(11,5,22),mat(i%2?0x7a8d91:0x9c6b3d,.5));wagon.position.set(0,3,-34-i*24);train.add(wagon)}train.position.set(-125,0,-620);train.userData={z:-620,speed:14,direction:1};scene.add(train);
+
+// aircraft on runway
+const planes=[];function makePlane(x,z,heli=false){const g=new THREE.Group();if(heli){const b=new THREE.Mesh(new THREE.CapsuleGeometry(3,7,5,10),mat(0x31453b));b.rotation.z=Math.PI/2;b.position.y=5;g.add(b);const tail=new THREE.Mesh(new THREE.BoxGeometry(1,1,10),mat(0x31453b));tail.position.set(0,6,-8);g.add(tail);const blade=new THREE.Mesh(new THREE.BoxGeometry(.2,.2,18),mat(0x222222));blade.position.y=8;g.add(blade);g.userData.blade=blade}else{const b=new THREE.Mesh(new THREE.CapsuleGeometry(3,12,5,12),mat(0xe6e5dc));b.rotation.z=Math.PI/2;b.position.y=7;g.add(b);for(const sx of [-1,1]){const wing=new THREE.Mesh(new THREE.BoxGeometry(18,.45,3),mat(0xd0d3d0));wing.position.set(sx*9,7,0);g.add(wing)}const tail=new THREE.Mesh(new THREE.BoxGeometry(.5,4,5),mat(0x1f3d54));tail.position.set(0,9,-8);g.add(tail)}g.position.set(x,0,z);scene.add(g);planes.push(g);return g}
+const plane=makePlane(380,-520);plane.userData.speed=18;plane.position.y=0;for(let i=0;i<3;i++)makePlane(-520+(i*20),-700+i*90,true);
+
+// player
+const player=new THREE.Group();const pbody=new THREE.Mesh(new THREE.CapsuleGeometry(.7,1.5,5,10),mat(0x557c8e));pbody.position.y=1.8;player.add(pbody);const phead=new THREE.Mesh(new THREE.SphereGeometry(.55,12,8),mat(0x9f7656));phead.position.y=3.35;player.add(phead);player.position.set(0,0,0);scene.add(player);
+let controlled=null;let yaw=0,pitch=.38,health=100,wanted=0,wantedHold=0,money=245;const keys={};
+addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='KeyE')interact();if(e.code==='Digit9')openPhone();if(e.code==='KeyG')shoot();});addEventListener('keyup',e=>keys[e.code]=false);
+renderer.domElement.addEventListener('click',()=>renderer.domElement.requestPointerLock());document.addEventListener('mousemove',e=>{if(document.pointerLockElement===renderer.domElement){yaw-=e.movementX*.0025;pitch=Math.max(.12,Math.min(.85,pitch-e.movementY*.0018))}});
+
+function toast(s){const t=document.getElementById('toast');t.textContent=s;t.style.opacity=1;t.style.transform='translateX(-50%)';clearTimeout(t.t);t.t=setTimeout(()=>t.style.opacity=0,1800)}
+function openPhone(){const p=document.getElementById('phone');p.style.display=p.style.display==='block'?'none':'block';if(document.pointerLockElement)document.exitPointerLock()}
+document.getElementById('call').onclick=()=>{const v=document.getElementById('phoneinput').value;if(v.includes('911')){wanted=Math.max(wanted,2);toast('Полиция выслана по адресу');}document.getElementById('phone').style.display='none'};
+function interact(){if(controlled){controlled=null;player.visible=true;player.position.copy(camera.position);player.position.y=0;toast('Вы вышли');return}let near=null,dist=9;for(const v of vehicles){const d=v.position.distanceTo(player.position);if(d<dist){dist=d;near=v}}if(near){controlled=near;player.visible=false;toast(near.userData.police?'Полицейская машина занята':'Транспорт захвачен');wanted=Math.max(wanted,1)}}
+function shoot(){wanted=Math.max(wanted,1);wantedHold=18;toast('Розыск активирован')}
+
+const clock=new THREE.Clock();let mapRotate=0;
+function update(dt){
+  // vehicles
+  for(const v of vehicles){if(v===controlled)continue;const u=v.userData;if(u.axis==='z'){v.position.z+=u.speed*u.direction*dt;if(v.position.z>650){v.position.z=-650;if(Math.random()<.25)v.position.z=-600}else if(v.position.z<-650)v.position.z=650;if(Math.random()<.002)u.direction*=-1;v.rotation.y=u.direction>0?0:Math.PI}else v.position.x+=u.speed*u.direction*dt}
+  // train end/reverse
+  train.position.z+=train.userData.speed*train.userData.direction*dt;if(train.position.z>640){train.userData.direction=-1}else if(train.position.z<-640)train.userData.direction=1;
+  // NPC
+  for(const n of npcs){n.position.addScaledVector(n.userData.dir,n.userData.speed*dt);n.rotation.y=Math.atan2(n.userData.dir.x,n.userData.dir.z);if(Math.abs(n.position.x)>800||Math.abs(n.position.z)>800)n.userData.dir.multiplyScalar(-1);if(Math.random()<.002)n.userData.dir.set(Math.random-.5,0,Math.random-.5).normalize()}
+  // plane runway movement
+  for(const p of planes){if(p.userData.blade)p.userData.blade.rotation.y+=dt*12;if(!p.userData.blade){p.position.x+=p.userData.speed*dt;if(p.position.x>650)p.position.x=-650}}
+  // movement
+  let move=new THREE.Vector3();const forward=new THREE.Vector3(-Math.sin(yaw),0,-Math.cos(yaw));const right=new THREE.Vector3(Math.cos(yaw),0,-Math.sin(yaw));if(keys.KeyW)move.add(forward);if(keys.KeyS)move.sub(forward);if(keys.KeyD)move.add(right);if(keys.KeyA)move.sub(right);if(move.lengthSq())move.normalize();
+  if(controlled){const speed=(keys.ShiftLeft||keys.ShiftRight)?55:28;controlled.rotation.y=yaw;controlled.position.addScaledVector(new THREE.Vector3(-Math.sin(yaw),0,-Math.cos(yaw)),(keys.KeyW?speed:(keys.KeyS?-speed*.55:0))*dt);if(keys.KeyA)controlled.rotation.y+=dt*1.2;if(keys.KeyD)controlled.rotation.y-=dt*1.2;if(controlled.position.length()>850)controlled.position.set(0,0,0)}else{const sp=keys.ShiftLeft||keys.ShiftRight?14:7;player.position.addScaledVector(move,sp*dt);player.rotation.y=yaw;player.position.x=Math.max(-760,Math.min(760,player.position.x));player.position.z=Math.max(-760,Math.min(760,player.position.z))}
+  // wanted decay
+  wantedHold-=dt;if(wantedHold<0&&wanted>0){wanted-=dt*.04;if(wanted<.05)wanted=0}
+  const stars=Math.ceil(wanted);document.getElementById('startext').innerHTML=''.padEnd(stars,'★')+'<span class="off">'+''.padEnd(6-stars,'★')+'</span>';
+  document.getElementById('wantedflash').style.opacity=stars>3?.18:0;
+  // camera
+  const target=controlled?controlled.position.clone():player.position.clone();target.y+=controlled?3:2.2;const dist=controlled?14:8;camera.position.lerp(new THREE.Vector3(target.x+Math.sin(yaw)*dist*Math.cos(pitch),target.y+dist*Math.sin(pitch),target.z+Math.cos(yaw)*dist*Math.cos(pitch)),1-Math.pow(.001,dt));camera.lookAt(target);
+  // district label
+  const d=Math.abs(target.x)<300&&target.z>100?'ALGONQUIN':target.z>300?'BOHAN':target.x>300?'HOVE BEACH':'BROKER';document.getElementById('district').textContent=d;
+  drawMap(target);renderer.render(scene,camera)
+}
+
+function drawMap(target){const c=document.getElementById('map'),ctx=c.getContext('2d');const r=c.clientWidth;c.width=r;c.height=r;ctx.fillStyle='#2d5d55';ctx.fillRect(0,0,r,r);ctx.save();ctx.translate(r/2,r/2);const scale=r/1700;ctx.rotate(-yaw);ctx.scale(scale,scale);ctx.translate(-target.x,-target.z);ctx.fillStyle='#3a8c6e';for(const [x,z,sx,sz] of islands){ctx.beginPath();ctx.ellipse(x,z,sx/2,sz/2,0,0,Math.PI*2);ctx.fill()}ctx.strokeStyle='#25292a';ctx.lineWidth=14;for(let i=-620;i<=620;i+=95){ctx.beginPath();ctx.moveTo(i,-700);ctx.lineTo(i,700);ctx.stroke()}for(let i=-620;i<=620;i+=120){ctx.beginPath();ctx.moveTo(-700,i);ctx.lineTo(700,i);ctx.stroke()}ctx.strokeStyle='#8b7a62';ctx.lineWidth=5;ctx.beginPath();ctx.moveTo(-125,-650);ctx.lineTo(-125,650);ctx.stroke();ctx.restore();ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(r/2,r/2-8);ctx.lineTo(r/2-6,r/2+7);ctx.lineTo(r/2+6,r/2+7);ctx.closePath();ctx.fillStyle='#fff';ctx.fill();}
+
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+setInterval(()=>{if(wanted>0)wantedHold=3;},500);
+function animate(){const dt=Math.min(clock.getDelta(),.033);update(dt);requestAnimationFrame(animate)}animate();
+toast('Добро пожаловать в Liberty Isles');
+</script>
+</body></html>
