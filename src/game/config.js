@@ -136,33 +136,9 @@ export const MODES = {
   },
 };
 
-export const START_ROADS = (() => {
-  const roads = [];
-  for (let x = 14; x <= 24; x++) { roads.push({ gx: x, gz: 19, lanes: 2 }); roads.push({ gx: x, gz: 29, lanes: 2 }); }
-  for (let z = 20; z <= 28; z++) { roads.push({ gx: 14, gz: z, lanes: 2 }); roads.push({ gx: 24, gz: z, lanes: 2 }); }
-  for (let z = 20; z <= 28; z++) { roads.push({ gx: 19, gz: z, lanes: 2 }); }
-  for (let x = 15; x <= 23; x++) { roads.push({ gx: x, gz: 24, lanes: 2 }); }
-  // East bank arterial + bridge over the river at row 24.
-  for (let x = 25; x <= 29; x++) roads.push({ gx: x, gz: 24, lanes: 2 });
-  for (let x = 30; x <= 32; x++) roads.push({ gx: x, gz: 24, lanes: 2, bridge: true });
-  for (let x = 33; x <= 40; x++) roads.push({ gx: x, gz: 24, lanes: 2 });
-  // Avoid duplicates from the loop intersections.
-  const seen = new Set();
-  return roads.filter(r => { const k = key(r.gx, r.gz); if (seen.has(k)) return false; seen.add(k); return true; });
-})();
-
-export const START_BUILDINGS = [
-  { type: 'shop', gx: 15, gz: 20 },
-  { type: 'cottage', gx: 17, gz: 23 },
-  { type: 'cottage', gx: 18, gz: 23 },
-  { type: 'cottage', gx: 20, gz: 20 },
-  { type: 'cottage', gx: 22, gz: 23 },
-  { type: 'cottage', gx: 18, gz: 25 },
-  { type: 'cottage', gx: 15, gz: 28 },
-  { type: 'townhouse', gx: 23, gz: 22 },
-  { type: 'farm', gx: 37, gz: 22 },
-  { type: 'factory', gx: 34, gz: 25 },
-];
+// Игрок строит город с нуля: стартовая карта — чистая долина с рекой.
+export const START_ROADS = [];
+export const START_BUILDINGS = [];
 
 export const speedLimitFor = (sign) => (sign === 'speed40' ? 6.2 : 7.8);
 

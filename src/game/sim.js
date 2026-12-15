@@ -76,7 +76,7 @@ export class CityGame {
   initNew() {
     this.status = 'active';
     this.time = 0;
-    this.budget = 240000;
+    this.budget = 300000;
     this.nextId = 1;
     this.createdAt = Date.now();
     this.savedAt = Date.now();
@@ -123,7 +123,7 @@ export class CityGame {
     for (const b of this.buildingOrder) if (BUILDINGS[b.type].cat === 'homes') this.spawnCarsForHome(b, true);
     this.syncBusSystem(true);
     this.recalcPopulation();
-    this.budget = 240000;
+    this.budget = 300000;
     this.stats.incomeTotal = 0;
     this.incomeWindow = [];
     this.time = 0;
@@ -186,7 +186,7 @@ export class CityGame {
     return {
       v: SAVE_VERSION, slotId: this.slotId, name: this.name, mode: this.mode, status: this.status,
       seed: this.seed, createdAt: this.createdAt, savedAt: Date.now(), time: this.time,
-      budget: this.budget, nextId: this.nextId, stats: { ...this.stats }, jamSec: this.jamSec,
+      budget: this.budget, nextId: this.nextId, pop: this.pop || 0, stats: { ...this.stats }, jamSec: this.jamSec,
       interchanges: this.interchanges.map(i => ({ ...i })),
       tiles: this.tiles.map(row => row.map(t => {
         const c = { k: t.k };
@@ -260,6 +260,10 @@ export class CityGame {
   // ------------------------------------------------------------------ tiles & buildings
   tileAt(gx, gz) { return inGrid(gx, gz) ? this.tiles[gz][gx] : null; }
 
+  isRiverWater(gx, gz) {
+    return Math.abs(gx - riverX(gz)) <= RIVER_HALF_TILES;
+  }
+
   nodeIdAt(gx, gz) {
     const t = this.tileAt(gx, gz);
     if (!t) return null;
@@ -270,7 +274,9 @@ export class CityGame {
 
   isUnlocked(type) {
     const cfg = BUILDINGS[type] || TOOLS[type];
-    return !cfg || !cfg.unlockPop || (this.pop || 0) >= cfg.unlockPop;
+    if (!cfg || !cfg.unlockPop) return true;
+    const reached = Math.max(this.pop || 0, this.stats?.peakPop || 0);
+    return reached >= cfg.unlockPop;
   }
 
   _cellsForFootprint(gx, gz, w, d) {
@@ -406,7 +412,11 @@ export class CityGame {
   placeRoad(gx, gz, bridge = false) {
     const t = this.tileAt(gx, gz);
     if (!t) return { ok: false, reason: 'За границей города' };
-    if (t.k !== 'grass' || t.bId) return { ok: false, reason: t.k === 'water' && !bridge ? 'Через воду нужен мост' : 'Здесь нельзя проложить дорогу' };
+    if (t.bId) return { ok: false, reason: 'Здесь стоит здание' };
+    const buildable = bridge ? (t.k === 'water' || t.k === 'grass') : t.k === 'grass';
+    if (!buildable) {
+      return { ok: false, reason: t.k === 'water' ? 'Через воду нужен мост' : 'Здесь нельзя проложить дорогу' };
+    }
     const cost = bridge ? TOOLS.bridge.cost : TOOLS.road.cost;
     if (this.budget < cost) return { ok: false, reason: 'Недостаточно средств' };
     this.budget -= cost;
@@ -510,7 +520,10 @@ export class CityGame {
     }
     if (this._trafficBlocksRemoval(nodeIds)) return { ok: false, reason: 'По дороге едет транспорт — подождите секунду' };
     const refund = t.bridge ? 1100 : 300 + (t.lanes - 2) * 500;
-    t.k = 'grass'; delete t.bridge; delete t.lanes; delete t.sign;
+    const wasBridge = !!t.bridge;
+    delete t.bridge; delete t.lanes; delete t.sign;
+    if (wasBridge && this.isRiverWater(gx, gz)) { t.k = 'water'; t.sign = null; }
+    else t.k = 'grass';
     if (!silent) { this._refund(refund); this.rebuildGraph(); this.syncBusSystem(false); this.emit('roadChanged'); }
     return { ok: true, refund };
   }
