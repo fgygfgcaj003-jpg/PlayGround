@@ -54,7 +54,7 @@
 
     <div id="controls">
       <span><kbd>WASD</kbd> движение</span><span><kbd>Shift</kbd> бег / газ</span><span><kbd>E</kbd> сесть / выйти</span>
-      <span><kbd>Пробел</kbd> тормоз / прыжок</span><span><kbd>P</kbd> телефон 911</span><span><kbd>G</kbd> выстрел</span><span><kbd>H</kbd> помощь</span>
+      <span><kbd>Пробел</kbd> тормоз / прыжок</span><span><kbd>P</kbd> телефон</span><span><kbd>M</kbd> карта</span><span><kbd>G</kbd> выстрел</span><span><kbd>H</kbd> помощь</span>
     </div>
 
     <div id="vignette"></div>
@@ -64,12 +64,66 @@
 
   <div id="phone" class="hidden glass" role="dialog" aria-label="Телефон">
     <div class="phone-top"><span>LIBERTY MOBILE</span><span id="phoneTime">14:20</span></div>
-    <div class="phone-title">ЭКСТРЕННЫЕ СЛУЖБЫ</div>
-    <div class="phone-number"><span>+1 (555)</span><input id="phoneInput" value="911" inputmode="numeric" maxlength="6" aria-label="Номер"></div>
-    <div class="phone-hint">Наберите <b>911</b>, чтобы вызвать полицию. Можно также нажать «Вызов».</div>
-    <div class="phone-actions">
-      <button id="callBtn" class="btn primary">Вызов</button>
+    <div class="phone-tabs">
+      <button class="phone-tab active" data-phone-tab="call">СВЯЗЬ</button>
+      <button class="phone-tab" data-phone-tab="look">ТЕЛЕФОН</button>
+      <button class="phone-tab" data-phone-tab="shop">МАГАЗИН</button>
+    </div>
+    <div class="phone-page" data-phone-page="call">
+      <div class="phone-title">ЭКСТРЕННЫЕ СЛУЖБЫ</div>
+      <div class="phone-number"><span>+1 (555)</span><input id="phoneInput" value="911" inputmode="numeric" maxlength="6" aria-label="Номер"></div>
+      <div class="phone-hint">Наберите <b>911</b>, чтобы вызвать полицию. Можно также нажать «Вызов».</div>
+      <div class="phone-actions">
+        <button id="callBtn" class="btn primary">Вызов</button>
+      </div>
+    </div>
+    <div class="phone-page hidden" data-phone-page="look">
+      <div class="phone-title">ВНЕШНИЙ ВИД ТЕЛЕФОНА</div>
+      <div class="phone-section-label">Цвет корпуса</div>
+      <div id="phoneColors" class="swatches">
+        <button data-phone-color="cyan" class="swatch active" style="--sw:#57d4ff" aria-label="Голубой"></button>
+        <button data-phone-color="red" class="swatch" style="--sw:#ff5567" aria-label="Красный"></button>
+        <button data-phone-color="gold" class="swatch" style="--sw:#ffc857" aria-label="Золотой"></button>
+        <button data-phone-color="green" class="swatch" style="--sw:#7df2a4" aria-label="Зелёный"></button>
+        <button data-phone-color="violet" class="swatch" style="--sw:#b28dff" aria-label="Фиолетовый"></button>
+      </div>
+      <div class="phone-section-label">Форма корпуса</div>
+      <div id="phoneShapes" class="seg">
+        <button data-phone-shape="rounded" class="active">Скруглённый</button>
+        <button data-phone-shape="sharp">Рубленый</button>
+        <button data-phone-shape="compact">Компактный</button>
+      </div>
+      <div class="phone-hint">Настройки сохраняются на этом устройстве.</div>
+    </div>
+    <div class="phone-page hidden" data-phone-page="shop">
+      <div class="phone-title">ВЫЗОВ ПОДРАЗДЕЛЕНИЙ</div>
+      <div class="phone-hint">Русская техника и пехота воюют только с полицией и её транспортом. Их гибель и перестрелки повышают розыск.</div>
+      <div id="allyShop" class="shop-list"></div>
+    </div>
+    <div class="phone-footer">
+      <button id="mapFromPhone" class="btn ghost">Карта</button>
       <button id="closePhone" class="btn ghost">Закрыть</button>
+    </div>
+  </div>
+
+  <div id="mapModal" class="hidden">
+    <div class="map-panel glass">
+      <div class="map-head">
+        <div><b>КАРТА LIBERTY SHORES</b><span id="mapSub">осмотр города · M — закрыть</span></div>
+        <div class="map-actions">
+          <button id="mapZoomOut" aria-label="Уменьшить">−</button>
+          <button id="mapZoomIn" aria-label="Увеличить">+</button>
+          <button id="mapCenter" aria-label="Центрировать">◎</button>
+          <button id="mapClose" aria-label="Закрыть">×</button>
+        </div>
+      </div>
+      <div class="map-canvas-wrap"><canvas id="bigmap" width="900" height="900"></canvas></div>
+      <div class="map-legend">
+        <span><i class="lg player"></i>Вы</span><span><i class="lg police"></i>Полиция</span>
+        <span><i class="lg ally"></i>Союзники</span><span><i class="lg search"></i>Зона поиска</span>
+        <span><i class="lg barrier"></i>Баррикада</span><span><i class="lg train"></i>Поезд</span>
+      </div>
+      <div class="map-foot">Колесо / кнопки — масштаб · перетаскивание — сдвиг · <b id="mapSearchInfo">розыск не ведётся</b></div>
     </div>
   </div>
 
@@ -96,9 +150,9 @@
       <div><b>Пешком</b><span>WASD — движение, мышь — камера, Shift — бег, Пробел — прыжок.</span></div>
       <div><b>Транспорт</b><span>Подойдите и нажмите E. W/S — газ и тормоз, A/D — руль, Пробел — ручник. В автобус можно сесть пассажиром.</span></div>
       <div><b>Поезд</b><span>Найдите локомотив на рельсах и нажмите E. W/S — тяга и реверс. Разгонитесь и ударьтесь о тупик, чтобы сойти с рельсов.</span></div>
-      <div><b>Вертолёт и самолёт</b><span>Пробел — вверх, Ctrl — вниз (на самолёте — высота), W/S — тяга, A/D — поворот.</span></div>
-      <div><b>Телефон и розыск</b><span>P — телефон: наберите 911. Уровень розыска растёт от преступлений и кнопок 1–6. G — выстрел.</span></div>
-      <div><b>Совет</b><span>Свидетели звонят в 911: патруль узнаёт вашу одежду и машину. Уходите с радара, чтобы звёзды погасли.</span></div>
+      <div><b>Вертолёт и самолёт</b><span>Пробел — вверх, Ctrl — вниз (на самолёте — высота), W/S — тяга, A/D — поворот. Лопасти ломаются от ударов о здания, машины и землю — вертолёт падает.</span></div>
+      <div><b>Телефон и карта</b><span>P — телефон: 911, внешний вид и магазин русских подразделений (пехота, «Тигр», БМД-2, Т-90М, Ка-52, Су-24М). M — большая карта с зоной поиска. G — выстрел.</span></div>
+      <div><b>Совет</b><span>Свидетели звонят в 911 с задержкой: патруль узнаёт вашу одежду и машину, а зона поиска растёт, пока вы скрываетесь. Уходите с радара, чтобы звёзды погасли.</span></div>
     </div>
   </div>
 
@@ -112,6 +166,7 @@
       <button data-touch="jump">↑</button>
       <button data-touch="brake">Ⅱ</button>
       <button data-touch="phone">911</button>
+      <button data-touch="map">M</button>
       <button data-touch="shoot">G</button>
     </div>
   </div>
