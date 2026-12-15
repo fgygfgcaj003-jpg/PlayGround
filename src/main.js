@@ -101,7 +101,7 @@ try {
 // ------------------------------------------------------------------ state
 let started = false;
 const keys = new Set();
-let touch = { x: 0, y: 0, jump: false, brake: false, shoot: false, active: false };
+let touch = { f: false, b: false, l: false, r: false, jump: false, brake: false, shoot: false, active: false };
 let dragging = false, lastMX = 0, lastMY = 0;
 let modalOpen = null; // 'phone' | 'help' | null
 let activeInput = null;
@@ -110,10 +110,10 @@ function buildInput() {
   if (!started) return {};
   if (modalOpen) return {};
   const k = (c) => keys.has(c);
-  const fwd = k('KeyW') || k('ArrowUp') || touch.y < -0.25;
-  const back = k('KeyS') || k('ArrowDown') || touch.y > 0.25;
-  const left = k('KeyA') || k('ArrowLeft') || touch.x < -0.3;
-  const right = k('KeyD') || k('ArrowRight') || touch.x > 0.3;
+  const fwd = k('KeyW') || k('ArrowUp') || touch.f;
+  const back = k('KeyS') || k('ArrowDown') || touch.b;
+  const left = k('KeyA') || k('ArrowLeft') || touch.l;
+  const right = k('KeyD') || k('ArrowRight') || touch.r;
   return {
     f: fwd, b: back, l: left, r: right,
     run: k('ShiftLeft') || k('ShiftRight'),
@@ -135,7 +135,7 @@ function startGame() {
     pushFeed('<b>Добро пожаловать в Liberty Shores.</b> Вы у Центрального парка. Рядом такси — нажмите E, чтобы сесть.');
     pushFeed('<b>Патруль:</b> город на связи. P — телефон 911, G — выстрел, H — помощь.');
     const coarse = window.matchMedia?.('(pointer: coarse)').matches || window.innerWidth <= 720;
-    showToast(coarse ? 'Джойстик — движение · E — сесть в транспорт · 911 — вызов' : 'WASD — движение · E — сесть в транспорт · P — 911');
+    showToast(coarse ? 'Стрелки — движение · E — сесть в транспорт · 911 — вызов' : 'WASD / стрелки — движение · E — сесть в транспорт · P — 911');
   }
   try { canvas.focus(); } catch {}
 }
@@ -197,9 +197,12 @@ function renderShop() {
   if (!list) return;
   if (!game) { list.innerHTML = '<div class="phone-hint">Магазин недоступен.</div>'; return; }
   const allies = game.allies.filter(a => a && !a.dead && !a.removed).length;
+  const cap = game.allyCap || 12;
   list.innerHTML = game.allyShop.map(item => {
-    const affordable = game.player.cash >= item.price && allies < 8;
-    return `<div class="shop-item"><div class="si-txt"><b>${item.name}</b><span>${item.desc} · $${item.price}</span></div><button data-ally="${item.id}" ${affordable ? '' : 'disabled'}>Вызвать</button></div>`;
+    const can = item.price <= 0 || game.player.cash >= item.price;
+    const affordable = can && allies < cap;
+    const priceText = item.price > 0 ? `$${item.price}` : 'бесплатно';
+    return `<div class="shop-item"><div class="si-txt"><b>${item.name}</b><span>${item.desc} · ${priceText}</span></div><button data-ally="${item.id}" ${affordable ? '' : 'disabled'}>Вызвать</button></div>`;
   }).join('');
   list.querySelectorAll('[data-ally]').forEach(btn => btn.addEventListener('click', () => {
     if (game.callAlly(btn.dataset.ally)) { renderShop(); updateHUD(0); }
@@ -260,7 +263,11 @@ window.addEventListener('keydown', (e) => {
   } else if (code === 'Digit0') { if (game) { game.setWanted(0); game.toast('Розыск снят'); } }
 });
 window.addEventListener('keyup', (e) => keys.delete(e.code));
-window.addEventListener('blur', () => { keys.clear(); touch = { x: 0, y: 0, jump: false, brake: false, shoot: false, active: false }; });
+window.addEventListener('blur', () => {
+  keys.clear();
+  touch = { f: false, b: false, l: false, r: false, jump: false, brake: false, shoot: false, active: false };
+  document.querySelectorAll('#dpad button.down').forEach(b => b.classList.remove('down'));
+});
 
 // ------------------------------------------------------------------ mouse look (pointer lock + drag fallback)
 canvas.addEventListener('mousedown', (e) => {
@@ -287,20 +294,27 @@ window.addEventListener('mousemove', (e) => {
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
 // ------------------------------------------------------------------ touch controls
-const stick = $('stick'), knob = $('stickKnob');
-let stickId = null;
-function updateStick(e) {
-  const r = stick.getBoundingClientRect();
-  const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
-  let dx = (e.clientX - cx) / (r.width * 0.36), dy = (e.clientY - cy) / (r.height * 0.36);
-  const len = Math.hypot(dx, dy); if (len > 1) { dx /= len; dy /= len; }
-  touch.x = dx; touch.y = dy;
-  knob.style.transform = `translate(${dx * 34}px, ${dy * 34}px)`;
-}
-stick.addEventListener('pointerdown', (e) => { stickId = e.pointerId; stick.setPointerCapture(e.pointerId); updateStick(e); e.preventDefault(); });
-stick.addEventListener('pointermove', (e) => { if (e.pointerId === stickId) updateStick(e); });
-const endStick = (e) => { if (e.pointerId === stickId) { stickId = null; touch.x = 0; touch.y = 0; knob.style.transform = ''; } };
-stick.addEventListener('pointerup', endStick); stick.addEventListener('pointercancel', endStick);
+// Arrow pad: each button is an independent hold key (multi-touch friendly).
+document.querySelectorAll('#dpad button').forEach(btn => {
+  const dir = btn.dataset.move;
+  const ids = new Set();
+  const down = (e) => {
+    e.preventDefault();
+    ids.add(e.pointerId);
+    try { btn.setPointerCapture(e.pointerId); } catch {}
+    touch[dir] = true;
+    btn.classList.add('down');
+  };
+  const up = (e) => {
+    ids.delete(e.pointerId);
+    if (ids.size === 0) { touch[dir] = false; btn.classList.remove('down'); }
+  };
+  btn.addEventListener('pointerdown', down);
+  btn.addEventListener('pointerup', up);
+  btn.addEventListener('pointercancel', up);
+  btn.addEventListener('lostpointercapture', up);
+  btn.addEventListener('contextmenu', (e) => e.preventDefault());
+});
 document.querySelectorAll('#touchBtns button').forEach(btn => {
   const act = btn.dataset.touch;
   const down = (e) => {
@@ -631,6 +645,15 @@ function updateHUD(dt) {
     const el = $('prompt');
     if (pr) { $('promptText').textContent = pr.text; el.classList.remove('hidden'); }
     else el.classList.add('hidden');
+  }
+  // arrest countdown (10 s next to an officer)
+  const at = p.arrestT || 0;
+  if (at > 0.02 && !p.dead) {
+    $('arrest').classList.remove('hidden');
+    $('arrestBar').style.width = Math.min(100, at / 10 * 100) + '%';
+    $('arrestLeft').textContent = Math.max(0, 10 - at).toFixed(1) + ' с';
+  } else {
+    $('arrest').classList.add('hidden');
   }
   // throttled DOM text
   hudT -= dt;
