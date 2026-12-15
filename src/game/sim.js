@@ -876,6 +876,17 @@ export class CityGame {
     return (Number(laneCode) + 0.5) * laneW;
   }
 
+  // Rate-limited heading change so sharp junction / driveway geometry never
+  // produces a visible one-frame yaw snap.
+  _turnToward(cur, target, maxStep) {
+    if (cur == null || !Number.isFinite(cur)) return target;
+    let d = target - cur;
+    while (d > Math.PI) d -= Math.PI * 2;
+    while (d < -Math.PI) d += Math.PI * 2;
+    if (Math.abs(d) <= maxStep) return target;
+    return cur + Math.sign(d) * maxStep;
+  }
+
   edgeSample(edge, s, laneCode = '0') {
     if (edge.type === 'ring') {
       const ang = edge.ringStartAngle - (Math.max(0, Math.min(edge.length, s)) / edge.length) * (Math.PI / 2);
@@ -1204,15 +1215,35 @@ export class CityGame {
 
     const planned = v._plannedEdges || null;
     v._plannedEdges = null;
-    const route = planned || this.findPath(fromNodeId, goal.nodeId);
+    let route = planned || this.findPath(fromNodeId, goal.nodeId);
     if (route === null) return false;
     let firstEdge = null, laneCode = null, p2 = null;
+    let enterS = 0;
     if (route.length) {
       firstEdge = this.edges.get(route[0]);
       if (!firstEdge || firstEdge.from !== fromNodeId) return false;
+      // If the car is parked past the start of the first edge, merge at the
+      // nearest point along that edge — or advance to the next edge if the
+      // parking bay sits beyond the edge end (avoids looping curves).
+      let ux = firstEdge.dx / firstEdge.length, uz = firstEdge.dz / firstEdge.length;
+      let proj = (v.x - fromNode.x) * ux + (v.z - fromNode.z) * uz;
+      let ri = 0;
+      while (proj > firstEdge.length + 0.25 && ri + 1 < route.length) {
+        const ne = this.edges.get(route[ri + 1]);
+        if (!ne || ne.from !== firstEdge.to || ne.type !== 'road') break;
+        proj -= firstEdge.length;
+        ri++;
+        firstEdge = ne;
+        ux = firstEdge.dx / firstEdge.length; uz = firstEdge.dz / firstEdge.length;
+      }
+      if (ri > 0) route = route.slice(ri);
+      const p0node = this.nodes.get(firstEdge.from);
+      proj = (v.x - p0node.x) * ux + (v.z - p0node.z) * uz;
+      enterS = Math.max(0, Math.min(firstEdge.length * 0.8, proj));
+      if (enterS < 0.5) enterS = 0;
       laneCode = this.chooseLane(firstEdge, v);
       if (laneCode === null) return false;
-      const p = this.edgeSample(firstEdge, 0, laneCode);
+      const p = this.edgeSample(firstEdge, enterS, laneCode);
       p2 = { x: p.x, y: p.y, z: p.z };
     } else {
       if (goal.nodeId !== fromNodeId) return false;
@@ -1235,25 +1266,49 @@ export class CityGame {
     this.nodeLocks.set(fromNodeId, v.id);
     const p0 = { x: v.x, y: v.y ?? 0.14, z: v.z };
     const fromSlot = (v.parkedAt === 'home' || v.parkedAt === 'dest') && v.parkOut;
-    let p1;
+    const reverseStart = !!(v.kind === 'car' && fromSlot);
+    const firstDir = firstEdge ? this.edgeTravelDir(firstEdge, enterS, laneCode) : null;
     const dx = p2.x - p0.x, dz = p2.z - p0.z;
     const dist = Math.hypot(dx, dz);
-    if (fromSlot) {
-      p1 = { x: p0.x + v.parkOut.x * 3.4, y: 0.2, z: p0.z + v.parkOut.z * 3.4 };
-    } else if (dist > 0.05) {
-      p1 = { x: p0.x + dx * 0.35, y: 0.2, z: p0.z + dz * 0.35 };
+    let tr;
+    if (firstDir && dist > 0.4) {
+      // Cubic departure: starts along the driveway/facing direction and ends
+      // tangent to the first road edge — no yaw snap when merging into traffic.
+      let sx = dx / dist, sz = dz / dist;
+      if (fromSlot) { sx = v.parkOut.x; sz = v.parkOut.z; }
+      else if (v.yaw != null) { sx = Math.cos(v.yaw); sz = Math.sin(v.yaw); }
+      if (sx * dx + sz * dz < -0.05) { sx = dx / dist; sz = dz / dist; }
+      const sl = Math.hypot(sx, sz) || 1;
+      sx /= sl; sz /= sl;
+      const span = dist;
+      const k0 = Math.max(0.6, Math.min(reverseStart ? 2.9 : 2.2, span * 0.48));
+      const along = dx * firstDir.x + dz * firstDir.z;
+      const k1 = Math.max(0.12, Math.min(2.6, Math.max(0, along) * 0.55));
+      const p1 = { x: p0.x + sx * k0, y: p0.y, z: p0.z + sz * k0 };
+      const p2c = { x: p2.x - firstDir.x * k1, y: p2.y, z: p2.z - firstDir.z * k1 };
+      const p3 = { x: p2.x, y: p2.y, z: p2.z };
+      const curveLen = Math.hypot(p1.x - p0.x, p1.z - p0.z) + Math.hypot(p2c.x - p1.x, p2c.z - p1.z) + Math.hypot(p3.x - p2c.x, p3.z - p2c.z);
+      const dur = Math.max(reverseStart ? 1.25 : 0.7, Math.min(2.8, curveLen / (v.kind === 'bus' ? 3.8 : 4.1) + (reverseStart ? 0.6 : 0.25)));
+      tr = {
+        p0, p1, p2: p2c, p3, t: 0, dur, speed: curveLen / Math.max(0.2, dur),
+        nextEdgeId: firstEdge.id, nextLaneCode: laneCode, enterS, reverseStart,
+        fromNodeId, toNodeId: goal.nodeId, isDeparture: true, lockedNodeId: fromNodeId, forcedCurb: false,
+      };
     } else {
-      p1 = { x: p0.x, y: 0.2, z: p0.z };
+      // Fallback (no first edge / parking right at the node): straight-ish curve.
+      const p1 = { x: p0.x + dx * 0.35, y: 0.2, z: p0.z + dz * 0.35 };
+      const p2q = { x: p2.x, y: p2.y, z: p2.z };
+      const dd = Math.hypot(p1.x - p0.x, p1.z - p0.z) + Math.hypot(p2q.x - p1.x, p2q.z - p1.z);
+      const dur = Math.max(reverseStart ? 1.1 : 0.6, Math.min(2.5, dist / (v.kind === 'bus' ? 4.0 : 4.4) + (reverseStart ? 0.55 : 0.25)) + (route.length === 0 ? 0.25 : 0));
+      tr = {
+        p0, p1, p2: p2q, t: 0, dur, speed: dd / Math.max(0.2, dur),
+        nextEdgeId: firstEdge ? firstEdge.id : null, nextLaneCode: laneCode, reverseStart,
+        fromNodeId, toNodeId: goal.nodeId, isDeparture: true, lockedNodeId: fromNodeId, forcedCurb: false,
+      };
     }
-    const reverseStart = !!(v.kind === 'car' && fromSlot);
-    const dur = Math.max(reverseStart ? 0.95 : 0.6, Math.min(2.5, dist / (v.kind === 'bus' ? 4.0 : 4.4) + (reverseStart ? 0.5 : 0.25)) + (route.length === 0 ? 0.25 : 0));
 
     v.state = 'transition';
-    v.transition = {
-      p0, p1, p2, t: 0, dur, speed: dist / Math.max(0.2, dur), nextEdgeId: firstEdge ? firstEdge.id : null, nextLaneCode: laneCode,
-      reverseStart, fromNodeId, toNodeId: goal.nodeId, isDeparture: true, lockedNodeId: fromNodeId,
-      forcedCurb: false,
-    };
+    v.transition = tr;
     v.edgeId = null; v.laneKey = null; v.laneCode = null; v.s = 0; v.speed = 0; v.cleared = false;
     v.nodeId = fromNodeId; v.nextEdgeId = null; v.nextLaneCode = null;
     v.nextEdges = firstEdge ? route.slice(1) : [];
@@ -1514,7 +1569,11 @@ export class CityGame {
         v.s = Math.min(stopS, v.s + v.speed * dt);
         if (!v.cleared && v.s >= stopS - 1e-4) { v.s = stopS; v.speed = 0; }
         const p = this.edgeSample(edge, v.s, v.laneCode);
-        v.x = p.x; v.y = p.y; v.z = p.z; v.yaw = p.yaw; v.pitch = p.pitch;
+        v.x = p.x; v.y = p.y; v.z = p.z;
+        v.yaw = this._turnToward(v.yaw, p.yaw, dt * 7.5);
+        // Ease nose pitch when entering/leaving bridge ramps.
+        const targetPitch = p.pitch || 0;
+        v.pitch = (v.pitch || 0) + (targetPitch - (v.pitch || 0)) * Math.min(1, dt * 7);
         if (v.cleared && v.s >= stopS - 1e-4) {
           const arrNow = this.lanes.get(v.laneKey);
           if (arrNow && arrNow[0] === v) this._startJunctionTransition(v, edge, stopS);
@@ -1578,12 +1637,21 @@ export class CityGame {
     const nextEdgeId = v.nextEdgeId;
     const nextLaneCode = v.nextLaneCode;
     const dir0 = this.edgeTravelDir(edge, stopS, v.laneCode);
-    let p3, back, forcedCurb = false;
+    let p3, back, enterS = 0, forcedCurb = false;
     if (nextEdgeId) {
       const ne = this.edges.get(nextEdgeId);
       if (!ne) { this._recoverMissingEdge(v, edge.to, p0); return; }
+      let dir1 = this.edgeTravelDir(ne, 0, nextLaneCode);
       p3 = this.edgeSample(ne, 0, nextLaneCode);
-      const dir1 = this.edgeTravelDir(ne, 0, nextLaneCode);
+      // Right turns start the outgoing lane slightly behind the stop line
+      // because of lane offset; move the merge point forward so the curve
+      // never doubles back on itself.
+      const d1 = (p3.x - p0.x) * dir1.x + (p3.z - p0.z) * dir1.z;
+      if (d1 < 0.75) {
+        enterS = Math.min(ne.length * 0.45, 0.75 - d1);
+        p3 = this.edgeSample(ne, enterS, nextLaneCode);
+        dir1 = this.edgeTravelDir(ne, enterS, nextLaneCode);
+      }
       back = { x: -dir1.x, z: -dir1.z };
     } else {
       const sp = this.goalWorldPos(v.goal);
@@ -1594,23 +1662,32 @@ export class CityGame {
         forcedCurb = true;
       } else {
         p3 = { x: sp.x, y: sp.y, z: sp.z };
-        const ctrl = sp.out || { x: 0, z: 0 };
-        const cl = Math.hypot(ctrl.x, ctrl.z) || 1;
-        back = { x: ctrl.x / cl, z: ctrl.z / cl };
+        // Arrive pointing along the parking/bay heading so the final tangent
+        // matches the parked yaw exactly (no snap on arrival).
+        const ay = sp.yaw || 0;
+        back = { x: -Math.cos(ay), z: -Math.sin(ay) };
       }
     }
-    // Cubic Bezier with controls along the travel tangents: a straight-through
-    // transition stays straight (no S-wobble), while a turn becomes a smooth arc
-    // instead of a right angle at the tile centre.
-    const span = Math.hypot(p3.x - p0.x, p3.z - p0.z);
-    const k = Math.max(0.7, Math.min(3.2, span * 0.42));
-    const p1 = { x: p0.x + dir0.x * k, y: p0.y, z: p0.z + dir0.z * k };
-    const p2 = { x: p3.x + back.x * k, y: p3.y, z: p3.z + back.z * k };
+    // Cubic Bezier with controls along the travel tangents. Handle lengths are
+    // capped by the projections of the chord onto each tangent, so the curve
+    // stays monotone (smooth arc, no loops or sudden heading flips).
+    const dx = p3.x - p0.x, dz = p3.z - p0.z;
+    const span = Math.hypot(dx, dz);
+    const d0 = dx * dir0.x + dz * dir0.z;
+    const d1 = -(dx * back.x + dz * back.z);
+    const k = Math.min(2.9, Math.max(0.45, span * 0.43));
+    // On junctions, keep handles within the chord projections so the curve
+    // never loops. For driveway arrivals a small lateral overshoot is normal
+    // (the lane sits beside the parking bay), so the start handle is free.
+    const k0 = Math.max(0.12, nextEdgeId ? Math.min(k, Math.max(0, d0) * 0.88) : k);
+    const k1 = Math.max(0.12, Math.min(k, Math.max(0, d1) * 0.88));
+    const p1 = { x: p0.x + dir0.x * k0, y: p0.y, z: p0.z + dir0.z * k0 };
+    const p2 = { x: p3.x + back.x * k1, y: p3.y, z: p3.z + back.z * k1 };
     const curveLen = Math.hypot(p1.x - p0.x, p1.z - p0.z) + Math.hypot(p2.x - p1.x, p2.z - p1.z) + Math.hypot(p3.x - p2.x, p3.z - p2.z);
-    const speed = Math.max(2.2, v.speed || 0);
-    const dur = Math.max(0.2, Math.min(1.2, curveLen / speed));
+    const speed = Math.max(2.2, (v.speed || 0) * 0.85);
+    const dur = Math.max(0.3, Math.min(1.3, curveLen / speed));
     v.transition = {
-      p0, p1, p2, p3, t: 0, dur, speed: curveLen / dur, nextEdgeId, nextLaneCode, reverseStart: false,
+      p0, p1, p2, p3, t: 0, dur, speed: Math.max(2.0, curveLen / dur), nextEdgeId, nextLaneCode, enterS, reverseStart: false,
       fromNodeId: edge.from, toNodeId: edge.to, lockedNodeId: edge.to, isDeparture: false, forcedCurb,
     };
     v.state = 'transition'; v.edgeId = null; v.laneKey = null; v.laneCode = null;
@@ -1637,13 +1714,16 @@ export class CityGame {
         const flat = Math.hypot(tx, tz);
         if (flat > 1e-5) {
           const by = Math.atan2(tz, tx);
+          let targetYaw = by;
           if (tr.reverseStart) {
-            const k = Math.max(0, Math.min(1, (t - 0.28) / 0.42));
+            const k = Math.max(0, Math.min(1, (t - 0.14) / 0.68));
             const sm = k * k * (3 - 2 * k);
-            v.yaw = by + Math.PI * (1 - sm);
-          } else v.yaw = by;
+            targetYaw = by + Math.PI * (1 - sm);
+          }
+          v.yaw = this._turnToward(v.yaw, targetYaw, dt * 6.5);
           // Follow bridge ramps smoothly instead of snapping the nose flat.
-          v.pitch = Math.max(-0.5, Math.min(0.5, Math.atan2(ty, flat)));
+          const tp = Math.max(-0.5, Math.min(0.5, Math.atan2(ty, flat)));
+          v.pitch = (v.pitch || 0) + (tp - (v.pitch || 0)) * Math.min(1, dt * 9);
         }
       } else {
         // Legacy quadratic (driveway departure).
@@ -1654,11 +1734,13 @@ export class CityGame {
         const tz = 2 * u * (p1.z - p0.z) + 2 * t * (p2.z - p1.z);
         if (tx * tx + tz * tz > 1e-6) {
           const by = Math.atan2(tz, tx);
+          let targetYaw = by;
           if (tr.reverseStart) {
-            const k = Math.max(0, Math.min(1, (t - 0.28) / 0.42));
+            const k = Math.max(0, Math.min(1, (t - 0.14) / 0.68));
             const sm = k * k * (3 - 2 * k);
-            v.yaw = by + Math.PI * (1 - sm);
-          } else v.yaw = by;
+            targetYaw = by + Math.PI * (1 - sm);
+          }
+          v.yaw = this._turnToward(v.yaw, targetYaw, dt * 6.5);
         }
         v.pitch = 0;
       }
@@ -1680,7 +1762,7 @@ export class CityGame {
       if (v.nextEdges[0] === tr.nextEdgeId) v.nextEdges.shift();
       if (v.needReroute) { v.nextEdges = []; v.needReroute = false; }
       v.centerCurrentKey = v.centerNextKey; v.centerNextKey = null;
-      this.enterEdge(v, ne, tr.nextLaneCode, Math.max(2.4, (tr.speed || 4) * 0.92));
+      this.enterEdge(v, ne, tr.nextLaneCode, Math.max(2.4, (tr.speed || 4) * 0.92), tr.enterS || 0);
       return;
     }
     this.releaseCenterNext(v);
@@ -1688,13 +1770,15 @@ export class CityGame {
     this.arriveAtGoal(v, tr.toNodeId, tr);
   }
 
-  enterEdge(v, edge, laneCode, initialSpeed = 0) {
-    v.state = 'drive'; v.edgeId = edge.id; v.laneCode = laneCode; v.s = 0; v.speed = initialSpeed;
+  enterEdge(v, edge, laneCode, initialSpeed = 0, startS = 0) {
+    v.state = 'drive'; v.edgeId = edge.id; v.laneCode = laneCode; v.s = startS; v.speed = initialSpeed;
     v.cleared = false; v.nodeId = null; v.nextEdgeId = null; v.nextLaneCode = null;
     v.needReroute = false; v.anchorNode = edge.to; v.edgeId = edge.id;
     this._addToLane(v, edge, laneCode);
-    const p = this.edgeSample(edge, 0, laneCode);
-    v.x = p.x; v.y = p.y; v.z = p.z; v.yaw = p.yaw; v.pitch = p.pitch;
+    const p = this.edgeSample(edge, startS, laneCode);
+    v.x = p.x; v.y = p.y; v.z = p.z;
+    if (v.yaw == null) v.yaw = p.yaw;
+    if (v.pitch == null) v.pitch = 0;
   }
 
   arriveAtGoal(v, toNodeId, tr = null) {

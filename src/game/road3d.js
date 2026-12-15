@@ -23,7 +23,8 @@ function boxGeo(w, h, d, x, y, z, ry = 0, rz = 0) {
   return g;
 }
 
-function flatRect(cx, y, cz, sx, sz, uvScale = 6) {  const hx = sx / 2, hz = sz / 2;
+function flatRect(cx, y, cz, sx, sz, uvScale = 6) {
+  const hx = sx / 2, hz = sz / 2;
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute([
     cx - hx, y, cz - hz, cx + hx, y, cz - hz, cx + hx, y, cz + hz, cx - hx, y, cz + hz,
@@ -37,36 +38,66 @@ function flatRect(cx, y, cz, sx, sz, uvScale = 6) {  const hx = sx / 2, hz = sz 
   return g;
 }
 
-// L-turn junction surface with a rounded outer kerb instead of an 8×8 square.
-function roundedTurnPatch(node, d, W, y) {
+// Junction surface: directional half-strips (matching the road ribbons) with
+// rounded kerb fillets at the corners, instead of an 8×8 square slab.
+function junctionPatch(node, d, W, y) {
   const h = W / 2;
-  const sx = d.E ? 1 : -1;
-  const sz = d.S ? 1 : -1;
-  const r = Math.max(0.9, 4 - h);
-  const shape = new THREE.Shape();
-  // Built in shape space (shape.y = -worldZ) for the canonical east+south turn.
-  shape.moveTo(-4, h);
-  shape.lineTo(4, h);
-  shape.lineTo(4, -h);
-  shape.absarc(h, -h, r, 0, -Math.PI / 2, true);
-  shape.lineTo(h, -4);
-  shape.lineTo(-h, -4);
-  shape.lineTo(-h, h);
-  shape.lineTo(-4, h);
-  const g = new THREE.ShapeGeometry(shape, 12);
-  g.rotateX(-Math.PI / 2);
-  g.scale(sx, 1, sz);
-  if (sx * sz < 0) {
-    const idx = g.index.array;
-    for (let i = 0; i < idx.length; i += 3) {
-      const tmp = idx[i]; idx[i] = idx[i + 2]; idx[i + 2] = tmp;
+  const pos = [], uv = [], idx = [], uvScale = 6;
+  const flipUV = (v) => v / uvScale;
+  const crossY = (ax, az, bx, bz, cx2, cz2) =>
+    (bz - az) * (cx2 - ax) - (bx - ax) * (cz2 - az);
+  const tri = (ax, az, bx, bz, cx2, cz2) => {
+    if (crossY(ax, az, bx, bz, cx2, cz2) < 0) { const tx = bx, tz = bz; bx = cx2; bz = cz2; cx2 = tx; cz2 = tz; }
+    const base = pos.length / 3;
+    pos.push(ax + node.x, y, az + node.z, bx + node.x, y, bz + node.z, cx2 + node.x, y, cz2 + node.z);
+    uv.push(flipUV(ax + node.x), flipUV(az + node.z), flipUV(bx + node.x), flipUV(bz + node.z), flipUV(cx2 + node.x), flipUV(cz2 + node.z));
+    idx.push(base, base + 1, base + 2);
+  };
+  const rect = (x0, z0, x1, z1) => {
+    tri(x0, z0, x1, z1, x1, z0);
+    tri(x0, z0, x0, z1, x1, z1);
+  };
+  // Quarter disc in quadrant (sx, sz) around (cxx, czz).
+  const quarter = (cxx, czz, r, sx, sz, segs = 12) => {
+    for (let i = 0; i < segs; i++) {
+      const a0 = (i / segs) * Math.PI / 2, a1 = ((i + 1) / segs) * Math.PI / 2;
+      const x0 = cxx + sx * r * Math.cos(a0), z0 = czz + sz * r * Math.sin(a0);
+      const x1 = cxx + sx * r * Math.cos(a1), z1 = czz + sz * r * Math.sin(a1);
+      tri(cxx, czz, x0, z0, x1, z1);
     }
-    g.index.needsUpdate = true;
+  };
+  // Directional strips from the tile centre to the connected edges.
+  if (d.E) rect(0, -h, 4, h);
+  if (d.W) rect(-4, -h, 0, h);
+  if (d.N) rect(-h, -4, h, 0);
+  if (d.S) rect(-h, 0, h, 4);
+  const hDirs = (d.E ? 1 : 0) + (d.W ? 1 : 0);
+  const vDirs = (d.N ? 1 : 0) + (d.S ? 1 : 0);
+  // L-turn: the missing outer corner gets a full-width round kerb.
+  if (hDirs === 1 && vDirs === 1) {
+    const sx = d.E ? 1 : -1;
+    const sz = d.S ? 1 : -1;
+    quarter(0, 0, h, -sx, -sz, 14);
   }
-  const n = new Float32Array(g.attributes.position.count * 3);
-  for (let i = 0; i < n.length; i += 3) n[i + 1] = 1;
+  // Rounded inner corners where two perpendicular arms meet.
+  const r = Math.max(0.8, Math.min(1.35, 4 - h));
+  for (const [hx, sz, hasH, hasV] of [
+    [1, 1, d.E, d.S], [1, -1, d.E, d.N], [-1, 1, d.W, d.S], [-1, -1, d.W, d.N],
+  ]) {
+    if (hasH && hasV) quarter(hx * h, sz * h, r, hx, sz, 10);
+  }
+  return { pos, uv, idx };
+}
+
+function makeJunctionGeometry(node, d, W, y) {
+  const { pos, uv, idx } = junctionPatch(node, d, W, y);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  const n = new Float32Array(pos.length);
+  for (let i = 1; i < n.length; i += 3) n[i] = 1;
   g.setAttribute('normal', new THREE.BufferAttribute(n, 3));
-  g.translate(node.x, y, node.z);
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
   return g;
 }
 
@@ -140,6 +171,7 @@ function rampEmbankment(from, to, width, e0, e1) {
   ];
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(16), 2));
   g.setIndex(idx);
   g.computeVertexNormals();
   return g;
@@ -223,15 +255,27 @@ export function buildRoads(game, parent) {
       dashed(W / 4, 0.11, white); dashed(-W / 4, 0.11, white);
       solid(W / 2 - 0.3, 0.1, white); solid(-W / 2 + 0.3, 0.1, white);
     }
-    // raised kerbs between junctions (kept off bridge ramps)
+    // Raised kerbs: continuous along straight stretches and terminal tiles,
+    // trimmed only around real junctions/turns (no per-tile floating blocks).
     if (!e0 && !e1) {
-      const kLen = Math.max(0.4, L - 5.6);
+      const endMargin = (node) => {
+        const dd = nodeDirs(node);
+        const cnt = (dd.E ? 1 : 0) + (dd.W ? 1 : 0) + (dd.N ? 1 : 0) + (dd.S ? 1 : 0);
+        if (cnt >= 2 && ((dd.E && dd.W && !dd.N && !dd.S) || (dd.N && dd.S && !dd.E && !dd.W))) return 0;
+        if (cnt <= 1) return -4; // cover the outer half of the dead-end tile
+        return 2.8;
+      };
+      const s0 = endMargin(from);
+      const s1 = L - endMargin(to);
+      const kLen = s1 - s0;
       if (kLen > 0.5) {
         const q = quatY(edge.dx / L, edge.dz / L);
-        const mx = from.x + edge.dx / 2, mz = from.z + edge.dz / 2;
+        const ux = edge.dx / L, uz = edge.dz / L;
+        const sm = (s0 + s1) / 2;
+        const mx = from.x + ux * sm, mz = from.z + uz * sm;
         for (const side of [-1, 1]) {
           const off = side * (W / 2 + 0.14);
-          const cx = mx + (-edge.dz / L) * off, cz = mz + (edge.dx / L) * off;
+          const cx = mx + (-uz) * off, cz = mz + ux * off;
           const g = new THREE.BoxGeometry(kLen, 0.24, 0.3);
           g.applyQuaternion(q); g.translate(cx, 0.105, cz);
           curbs.push(g);
@@ -254,40 +298,88 @@ export function buildRoads(game, parent) {
     const sx = (d.E || d.W) ? 8 : ((d.N || d.S) ? maxW : maxW);
     const sz = (d.N || d.S) ? 8 : ((d.E || d.W) ? maxW : maxW);
     const dirs = ['E', 'W', 'N', 'S'].filter(k => d[k]);
+    const hasH = !!(d.E || d.W), hasV = !!(d.N || d.S);
     const isBridge = !!node.bridge;
-    const isTurn = !isBridge && dirs.length === 2 && ((d.E || d.W) && (d.N || d.S));
+    const isTurn = !isBridge && dirs.length >= 2 && hasH && hasV;
     const elev = node.elev || 0;
-    asphalt.push(isTurn
-      ? roundedTurnPatch(node, d, Math.max(maxW, 4.8), Y_PATCH + elev)
-      : flatRect(node.x, Y_PATCH + elev, node.z, sx, sz, 6));
+    const neighborAt = (dx, dz) => {
+      const nid = game.nodeIdAt(node.gx + dx, node.gz + dz);
+      return nid ? game.nodes.get(nid) : null;
+    };
+    const rampToward = (dx, dz) => {
+      const nn = neighborAt(dx, dz);
+      return !!nn && Math.abs((nn.elev || 0) - elev) > 0.01;
+    };
+    const hasRampNeighbor = isBridge && (
+      rampToward(1, 0) || rampToward(-1, 0) || rampToward(0, 1) || rampToward(0, -1));
+    // A bridge tile next to an approach ramp is covered entirely by the sloped
+    // edge ribbon coming from the lower neighbour — a flat 8×8 patch here would
+    // cut across that ramp and create a floating shelf / step.
+    if (!hasRampNeighbor) {
+      asphalt.push(isTurn
+        ? makeJunctionGeometry(node, d, Math.max(maxW, 4.8), Y_PATCH + elev)
+        : flatRect(node.x, Y_PATCH + elev, node.z, sx, sz, 6));
+    }
     if (isBridge) {
       const axisX = (d.E || d.W) || !(d.N || d.S);
-      // deck slab + longitudinal girders + railings
-      concrete.push(boxGeo(sx + 0.5, 0.5, sz + 0.5, node.x, elev - 0.2, node.z));
-      if (axisX) {
-        for (const side of [-1, 1]) {
-          const zoff = side * (maxW / 2 - 0.35);
-          concrete.push(boxGeo(8.0, 0.95, 0.62, node.x, elev - 0.62, node.z + zoff));
-          metal.push(boxGeo(8.0, 0.14, 0.16, node.x, elev + 0.86, node.z + zoff * 1.2));
-          metal.push(boxGeo(8.0, 0.1, 0.1, node.x, elev + 0.5, node.z + zoff * 1.2));
-          for (let k = -3; k <= 3; k++) metal.push(boxGeo(0.13, 0.92, 0.13, node.x + k * 1.15, elev + 0.42, node.z + zoff * 1.2));
-        }
-      } else {
-        for (const side of [-1, 1]) {
-          const xoff = side * (maxW / 2 + 0.02);
-          metal.push(boxGeo(0.16, 0.14, 8.0, node.x + xoff, elev + 0.86, node.z));
-          metal.push(boxGeo(0.1, 0.1, 8.0, node.x + xoff, elev + 0.5, node.z));
-          for (let k = -3; k <= 3; k++) metal.push(boxGeo(0.13, 0.92, 0.13, node.x + xoff, elev + 0.42, node.z + k * 1.15));
-        }
-      }
-      // stone piers from the river bed up to the deck (no floating gap)
       const pierTop = Math.max(0.35, elev - 0.42);
       const pierBot = -0.35;
       const pierH = Math.max(0.5, pierTop - pierBot);
       const pierY = (pierTop + pierBot) / 2;
-      for (const sgn of [-1, 1]) {
-        if (axisX) concrete.push(boxGeo(1.05, pierH, maxW - 0.5, node.x + sgn * 2.7, pierY, node.z));
-        else concrete.push(boxGeo(maxW - 0.5, pierH, 1.05, node.x, pierY, node.z + sgn * 2.7));
+      // Slabs, girders, railings and piers stop at the node centre on ramp
+      // sides; the ramp ribbon itself then joins the deck flush.
+      const endsAtRamp = axisX
+        ? [rampToward(-1, 0) ? 0 : 4, rampToward(1, 0) ? 0 : 4]
+        : [rampToward(0, -1) ? 0 : 4, rampToward(0, 1) ? 0 : 4];
+      const extA = endsAtRamp[0], extB = endsAtRamp[1];
+      const span = extA + extB;
+      if (span > 0.2) {
+        const a0 = -extA, a1 = extB;
+        const ovA = extA > 0 ? 0.04 : 0, ovB = extB > 0 ? 0.04 : 0;
+        const slen = span + ovA + ovB;
+        const sCenter = (a0 - ovA + a1 + ovB) / 2;
+        const slabY = Y_ROAD + elev - 0.265;
+        if (axisX) {
+          const cx = node.x + sCenter;
+          concrete.push(boxGeo(slen, 0.5, maxW + 0.5, cx, slabY, node.z));
+          for (const side of [-1, 1]) {
+            const zoff = side * (maxW / 2 - 0.35);
+            const railOff = zoff * 1.2;
+            concrete.push(boxGeo(slen, 0.95, 0.62, cx, elev - 0.62, node.z + zoff));
+            metal.push(boxGeo(span, 0.14, 0.16, node.x + (a0 + a1) / 2, elev + 0.86, node.z + railOff));
+            metal.push(boxGeo(span, 0.1, 0.1, node.x + (a0 + a1) / 2, elev + 0.5, node.z + railOff));
+            const nPosts = Math.max(2, Math.round(span / 1.15));
+            for (let k = 0; k <= nPosts; k++) {
+              const px = node.x + a0 + (span * k) / nPosts;
+              metal.push(boxGeo(0.13, 0.92, 0.13, px, elev + 0.42, node.z + railOff));
+            }
+          }
+          for (const sgn of [-1, 1]) {
+            if ((sgn < 0 ? extA : extB) > 3.1) {
+              concrete.push(boxGeo(1.05, pierH, maxW - 0.5, node.x + sgn * 2.7, pierY, node.z));
+            }
+          }
+        } else {
+          const cz = node.z + sCenter;
+          concrete.push(boxGeo(maxW + 0.5, 0.5, slen, node.x, slabY, cz));
+          for (const side of [-1, 1]) {
+            const xoff = side * (maxW / 2 - 0.35);
+            const railOff = xoff * 1.2;
+            concrete.push(boxGeo(0.62, 0.95, slen, node.x + xoff, elev - 0.62, cz));
+            metal.push(boxGeo(0.16, 0.14, span, node.x + railOff, elev + 0.86, node.z + (a0 + a1) / 2));
+            metal.push(boxGeo(0.1, 0.1, span, node.x + railOff, elev + 0.5, node.z + (a0 + a1) / 2));
+            const nPosts = Math.max(2, Math.round(span / 1.15));
+            for (let k = 0; k <= nPosts; k++) {
+              const pz = node.z + a0 + (span * k) / nPosts;
+              metal.push(boxGeo(0.13, 0.92, 0.13, node.x + railOff, elev + 0.42, pz));
+            }
+          }
+          for (const sgn of [-1, 1]) {
+            if ((sgn < 0 ? extA : extB) > 3.1) {
+              concrete.push(boxGeo(maxW - 0.5, pierH, 1.05, node.x, pierY, node.z + sgn * 2.7));
+            }
+          }
+        }
       }
       // sloped approach walls where the raised deck meets an ordinary road:
       // the carriageway itself is already interpolated by strip(), these walls
@@ -297,7 +389,9 @@ export function buildRoads(game, parent) {
         const nb = nid ? game.nodes.get(nid) : null;
         if (!nb || nb.elev) continue;
         const L = Math.hypot(nb.x - node.x, nb.z - node.z) || 8;
-        const slope = Math.atan2(elev, L);
+        // Local +X points from the bridge node toward the lower neighbour, so
+        // the wall must tilt downward in that direction.
+        const slope = -Math.atan2(elev, L);
         const ry = -Math.atan2(dz, dx);
         const mx = (node.x + nb.x) / 2, mz = (node.z + nb.z) / 2;
         const nx = -dz, nz = dx;
@@ -305,7 +399,7 @@ export function buildRoads(game, parent) {
           const off = side * (maxW / 2 + 0.18);
           const ox = nx * off, oz = nz * off;
           concrete.push(boxGeo(L + 0.3, 0.62, 0.24, mx + ox, elev / 2 + 0.3, mz + oz, ry, slope));
-          metal.push(boxGeo(L + 0.3, 0.11, 0.14, mx + ox, elev / 2 + 0.76, mz + oz, ry, slope));
+          metal.push(boxGeo(L + 0.3, 0.11, 0.14, mx + ox, elev / 2 + 0.66, mz + oz, ry, slope));
         }
       }
       continue;
