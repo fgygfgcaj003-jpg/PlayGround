@@ -126,8 +126,17 @@ export const TOOLS = {
   upgrade: { id: 'upgrade', name: '+ Полоса', kind: 'upgrade', cost: 1800, icon: 'lanes', tileCost: true, hint: 'Тяните по существующей дороге: 2 → 3 → 4 полосы' },
   bulldoze: { id: 'bulldoze', name: 'Снести', kind: 'bulldoze', cost: 0, icon: 'bulldoze', hint: 'Сносите здания, дороги, знаки и развязки. Часть стоимости возвращается' },
   signal: { id: 'signal', name: 'Светофор', kind: 'sign', sign: 'signal', cost: 3200, icon: 'signal', hint: 'Поставьте на плитку дороги — перекрёсток начнёт работать по светофору' },
+  speed20: { id: 'speed20', name: 'Зона 20', kind: 'sign', sign: 'speed20', cost: 700, icon: 'speed20', hint: 'Жилая зона: скорость до 20 км/ч' },
   speed40: { id: 'speed40', name: 'Знак 40', kind: 'sign', sign: 'speed40', cost: 900, icon: 'speed40', hint: 'Ограничивает скорость на этом участке до 40 км/ч' },
+  speed60: { id: 'speed60', name: 'Знак 60', kind: 'sign', sign: 'speed60', cost: 900, icon: 'speed60', hint: 'Ограничивает скорость на этом участке до 60 км/ч' },
+  speedend: { id: 'speedend', name: 'Конец 60', kind: 'sign', sign: 'speedend', cost: 700, icon: 'speedend', hint: 'Снимает ограничение — машины снова едут с обычной скоростью' },
   main: { id: 'main', name: 'Главная дорога', kind: 'sign', sign: 'main', cost: 1200, icon: 'main', hint: 'Даёт приоритет поперечным полосам на перекрёстке' },
+  yield: { id: 'yield', name: 'Уступи дорогу', kind: 'sign', sign: 'yield', cost: 900, icon: 'yield', hint: 'Машины снижают скорость перед перекрёстком и уступают помехе справа' },
+  stop: { id: 'stop', name: 'СТОП', kind: 'sign', sign: 'stop', cost: 1100, icon: 'stop', hint: 'Полная остановка перед перекрёстком, затем проезд' },
+  crosswalk: { id: 'crosswalk', name: 'Переход', kind: 'sign', sign: 'crosswalk', cost: 850, icon: 'crosswalk', hint: 'Пешеходный переход: зебра на дороге и снижение скорости' },
+  children: { id: 'children', name: 'Дети', kind: 'sign', sign: 'children', cost: 850, icon: 'children', hint: 'Школа и детская площадка рядом — машины едут осторожно' },
+  roadworks: { id: 'roadworks', name: 'Ремонт', kind: 'sign', sign: 'roadworks', cost: 850, icon: 'roadworks', hint: 'Дорожные работы: узкий участок и низкая скорость' },
+  noparking: { id: 'noparking', name: 'Стоянка запрещена', kind: 'sign', sign: 'noparking', cost: 700, icon: 'noparking', hint: 'Запрещает парковку у обочины — двор разгружается' },
 };
 
 // What each of the four bottom-dock tabs shows.
@@ -135,7 +144,7 @@ export const CATEGORY_ITEMS = {
   roads: ['road', 'upgrade', 'bridge', 'interchange'],
   homes: HOME_IDS,
   services: SERVICE_IDS,
-  signs: ['signal', 'speed40', 'main'],
+  signs: ['signal', 'speed20', 'speed40', 'speed60', 'speedend', 'main', 'yield', 'stop', 'crosswalk', 'children', 'roadworks', 'noparking'],
 };
 
 export const CAR_MODELS = [
@@ -167,7 +176,13 @@ export const MODES = {
 export const START_ROADS = [];
 export const START_BUILDINGS = [];
 
-export const speedLimitFor = (sign) => (sign === 'speed40' ? 6.2 : 7.8);
+// Speed caps in m/s for the signs that affect traffic. Signs without an
+// entry here are informational / traffic-management only.
+export const SIGN_SPEED = {
+  speed20: 4.2, speed40: 5.4, speed60: 6.6, speedend: 7.8,
+  yield: 5.2, stop: 4.6, crosswalk: 5.6, children: 4.6, roadworks: 4.4,
+};
+export const speedLimitFor = (sign) => SIGN_SPEED[sign] ?? 7.8;
 
 export const fmtMoney = (n) => {
   const v = Math.round(n);

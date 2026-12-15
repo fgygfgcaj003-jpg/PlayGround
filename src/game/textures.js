@@ -329,7 +329,7 @@ export function brickTexture(base = '#9c4f3a') {
   }, { repeatX: 2, repeatY: 2 });
 }
 
-export function signTexture(text, { bg = '#1e6fb8', fg = '#ffffff', sub = '', round = false, border = '#ffffff', width = 256, height = 128 } = {}) {
+export function signTexture(text, { bg = '#1e6fb8', fg = '#ffffff', sub = '', round = false, border = '#ffffff', width = 256, height = 128, decor = null } = {}) {
   const tex = makeCanvasTexture(width, height, (ctx, w, h) => {
     ctx.clearRect(0, 0, w, h);
     ctx.fillStyle = bg;
@@ -350,6 +350,7 @@ export function signTexture(text, { bg = '#1e6fb8', fg = '#ffffff', sub = '', ro
       ctx.font = `900 ${h * (text.length > 3 ? 0.44 : 0.62)}px "Arial Black", Arial, sans-serif`;
       ctx.fillText(text, w / 2, h * 0.53);
     }
+    if (typeof decor === 'function') decor(ctx, w, h);
   });
   tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
   return tex;

@@ -23,8 +23,7 @@ function boxGeo(w, h, d, x, y, z, ry = 0, rz = 0) {
   return g;
 }
 
-function flatRect(cx, y, cz, sx, sz, uvScale = 6) {
-  const hx = sx / 2, hz = sz / 2;
+function flatRect(cx, y, cz, sx, sz, uvScale = 6) {  const hx = sx / 2, hz = sz / 2;
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute([
     cx - hx, y, cz - hz, cx + hx, y, cz - hz, cx + hx, y, cz + hz, cx - hx, y, cz + hz,
@@ -35,6 +34,39 @@ function flatRect(cx, y, cz, sx, sz, uvScale = 6) {
     (cx + hx) / uvScale, (cz + hz) / uvScale, (cx - hx) / uvScale, (cz + hz) / uvScale,
   ], 2));
   g.setIndex([0, 2, 1, 0, 3, 2]);
+  return g;
+}
+
+// L-turn junction surface with a rounded outer kerb instead of an 8×8 square.
+function roundedTurnPatch(node, d, W, y) {
+  const h = W / 2;
+  const sx = d.E ? 1 : -1;
+  const sz = d.S ? 1 : -1;
+  const r = Math.max(0.9, 4 - h);
+  const shape = new THREE.Shape();
+  // Built in shape space (shape.y = -worldZ) for the canonical east+south turn.
+  shape.moveTo(-4, h);
+  shape.lineTo(4, h);
+  shape.lineTo(4, -h);
+  shape.absarc(h, -h, r, 0, -Math.PI / 2, true);
+  shape.lineTo(h, -4);
+  shape.lineTo(-h, -4);
+  shape.lineTo(-h, h);
+  shape.lineTo(-4, h);
+  const g = new THREE.ShapeGeometry(shape, 12);
+  g.rotateX(-Math.PI / 2);
+  g.scale(sx, 1, sz);
+  if (sx * sz < 0) {
+    const idx = g.index.array;
+    for (let i = 0; i < idx.length; i += 3) {
+      const tmp = idx[i]; idx[i] = idx[i + 2]; idx[i + 2] = tmp;
+    }
+    g.index.needsUpdate = true;
+  }
+  const n = new Float32Array(g.attributes.position.count * 3);
+  for (let i = 0; i < n.length; i += 3) n[i + 1] = 1;
+  g.setAttribute('normal', new THREE.BufferAttribute(n, 3));
+  g.translate(node.x, y, node.z);
   return g;
 }
 
@@ -55,7 +87,7 @@ function strip(game, edge, s0, s1, off, width, yAdd, opts = {}) {
     const f = i / segs;
     const s = s0 + (s1 - s0) * f;
     const t = Math.max(0, Math.min(1, s / L));
-    const sm = t * t * (3 - 2 * t);
+    const sm = t; // linear ramp: matches the solid embankment underneath
     const cx = from.x + edge.dx * t, cz = from.z + edge.dz * t;
     const cy = yBase + e0 + (e1 - e0) * sm + (yAdd - Y_ROAD);
     const o = off || 0;
@@ -78,8 +110,42 @@ function strip(game, edge, s0, s1, off, width, yAdd, opts = {}) {
   return g;
 }
 
-function makeAsphaltTexture() {
-  return makeCanvasTexture(256, 256, (ctx, w, h) => {
+// Solid embankment under the sloped road ribbon that climbs onto a bridge.
+// Without it the ramp surface hangs in the air over the bank.
+function rampEmbankment(from, to, width, e0, e1) {
+  const dx = to.x - from.x, dz = to.z - from.z;
+  const L = Math.hypot(dx, dz) || 1;
+  const rx = -dz / L, rz = dx / L;
+  const hw = width / 2;
+  const top0 = Y_ROAD + e0 - 0.055;
+  const top1 = Y_ROAD + e1 - 0.055;
+  const bot = -0.4;
+  const v = [
+    from.x + rx * hw, bot, from.z + rz * hw,
+    from.x - rx * hw, bot, from.z - rz * hw,
+    from.x - rx * hw, top0, from.z - rz * hw,
+    from.x + rx * hw, top0, from.z + rz * hw,
+    to.x + rx * hw, bot, to.z + rz * hw,
+    to.x - rx * hw, bot, to.z - rz * hw,
+    to.x - rx * hw, top1, to.z - rz * hw,
+    to.x + rx * hw, top1, to.z + rz * hw,
+  ];
+  const idx = [
+    0, 1, 5, 0, 5, 4, // bottom
+    3, 7, 6, 3, 6, 2, // top
+    0, 3, 7, 0, 7, 4, // lateral +
+    1, 5, 6, 1, 6, 2, // lateral -
+    0, 2, 1, 0, 3, 2, // from cap
+    4, 5, 6, 4, 6, 7, // to cap
+  ];
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+function makeAsphaltTexture() {  return makeCanvasTexture(256, 256, (ctx, w, h) => {
     ctx.fillStyle = '#363c42'; ctx.fillRect(0, 0, w, h);
     let a = 1337;
     const rnd = () => { a = (a * 16807) % 2147483647; return a / 2147483647; };
@@ -130,6 +196,11 @@ export function buildRoads(game, parent) {
     const ribbon = strip(game, edge, 0, L, 0, W, Y_ROAD);
     if (ribbon) asphalt.push(ribbon);
     const e0 = from.elev || 0, e1 = to.elev || 0;
+    // Ramp segments get a solid concrete embankment so the road never floats.
+    if (Math.abs(e1 - e0) > 0.01) {
+      const wedge = rampEmbankment(from, to, W, e0, e1);
+      if (wedge) concrete.push(wedge);
+    }
     const lift = (y) => y - Y_ROAD;
     const start = 2.15, end = Math.max(start + 0.2, L - 2.15);
     const solid = (off, width, arr) => { const g = strip(game, edge, start, end, off, width, lift(Y_MARK)); if (g) arr.push(g); };
@@ -182,9 +253,13 @@ export function buildRoads(game, parent) {
     const spanZ = (d.N || d.S) ? 8 : maxW;
     const sx = (d.E || d.W) ? 8 : ((d.N || d.S) ? maxW : maxW);
     const sz = (d.N || d.S) ? 8 : ((d.E || d.W) ? maxW : maxW);
-    const elev = node.elev || 0;
-    asphalt.push(flatRect(node.x, Y_PATCH + elev, node.z, sx, sz, 6));
+    const dirs = ['E', 'W', 'N', 'S'].filter(k => d[k]);
     const isBridge = !!node.bridge;
+    const isTurn = !isBridge && dirs.length === 2 && ((d.E || d.W) && (d.N || d.S));
+    const elev = node.elev || 0;
+    asphalt.push(isTurn
+      ? roundedTurnPatch(node, d, Math.max(maxW, 4.8), Y_PATCH + elev)
+      : flatRect(node.x, Y_PATCH + elev, node.z, sx, sz, 6));
     if (isBridge) {
       const axisX = (d.E || d.W) || !(d.N || d.S);
       // deck slab + longitudinal girders + railings
@@ -205,8 +280,15 @@ export function buildRoads(game, parent) {
           for (let k = -3; k <= 3; k++) metal.push(boxGeo(0.13, 0.92, 0.13, node.x + xoff, elev + 0.42, node.z + k * 1.15));
         }
       }
-      // stone piers down to the river bed
-      for (const ox of [-2.7, 2.7]) concrete.push(boxGeo(1.1, 1.7, maxW - 0.4, node.x + ox, 0.82, node.z));
+      // stone piers from the river bed up to the deck (no floating gap)
+      const pierTop = Math.max(0.35, elev - 0.42);
+      const pierBot = -0.35;
+      const pierH = Math.max(0.5, pierTop - pierBot);
+      const pierY = (pierTop + pierBot) / 2;
+      for (const sgn of [-1, 1]) {
+        if (axisX) concrete.push(boxGeo(1.05, pierH, maxW - 0.5, node.x + sgn * 2.7, pierY, node.z));
+        else concrete.push(boxGeo(maxW - 0.5, pierH, 1.05, node.x, pierY, node.z + sgn * 2.7));
+      }
       // sloped approach walls where the raised deck meets an ordinary road:
       // the carriageway itself is already interpolated by strip(), these walls
       // make the connection read as a proper ramp instead of a floating slab.
@@ -285,7 +367,7 @@ export function buildRoads(game, parent) {
   const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf4f1e6, roughness: 0.72, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   const yellowMat = new THREE.MeshStandardMaterial({ color: 0xf1c13b, roughness: 0.72, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   const curbMat = new THREE.MeshStandardMaterial({ color: 0xcfc9bb, roughness: 0.92 });
-  const concreteMat = new THREE.MeshStandardMaterial({ color: 0xbfb9aa, roughness: 0.93 });
+  const concreteMat = new THREE.MeshStandardMaterial({ color: 0xbfb9aa, roughness: 0.93, side: THREE.DoubleSide });
   const metalMat = new THREE.MeshStandardMaterial({ color: 0x97a3ab, roughness: 0.42, metalness: 0.65 });
   const greenMat = new THREE.MeshStandardMaterial({ color: 0x6f9a55, roughness: 1 });
 
@@ -319,10 +401,24 @@ export function buildRoads(game, parent) {
 
   // ---------------- signs
   const signals = [];
+  const signTexCache = new Map();
+  const signTex = (key, build) => {
+    if (!signTexCache.has(key)) signTexCache.set(key, build());
+    return signTexCache.get(key);
+  };
+  const makePoster = (tex, size, round = false) => {
+    const sm = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.5, metalness: 0.05, side: THREE.DoubleSide });
+    const geo = round ? new THREE.CircleGeometry(size / 2, 26) : new THREE.PlaneGeometry(size, size);
+    const m = new THREE.Mesh(geo, sm);
+    m.castShadow = true;
+    return m;
+  };
+  const speedSigns = { speed20: '20', speed40: '40', speed60: '60', speedend: '60' };
   for (const node of game.nodes.values()) {
     if (node.kind !== 'tile' || !node.sign) continue;
     const g = new THREE.Group();
-    g.position.set(node.x, 0, node.z);
+    // Signs on a bridge stand on the deck, not on the river bed.
+    g.position.set(node.x, node.elev || 0, node.z);
     let axis = 'x';
     for (const eid of game.out.get(node.id) || []) {
       const e = game.edges.get(eid);
@@ -330,7 +426,9 @@ export function buildRoads(game, parent) {
     }
     const px = axis === 'x' ? 3.05 : 3.62;
     const pz = axis === 'x' ? 3.62 : 3.05;
+    const faceYaw = axis === 'x' ? Math.PI / 2 : 0;
     const metal = metalMat;
+    const pole = (h) => addCyl(g, 0.062, 0.082, h, metal, px, h / 2, pz, { seg: 7 });
     if (node.sign === 'signal') {
       addCyl(g, 0.085, 0.11, 4.4, metal, px, 2.2, pz, { seg: 8 });
       addBoxLocal(g, 1.9, 0.11, 0.11, metal, px - 0.85, 4.35, pz - 0.1);
@@ -345,18 +443,67 @@ export function buildRoads(game, parent) {
         const s2 = new THREE.Mesh(sphereGeo(0.14), m); s2.position.set(px - 1.7, ys[i], pz - 0.34); g.add(s2);
       }
       signals.push({ mats: [matsR, matsY, matsG], axis, node });
-    } else if (node.sign === 'speed40') {
-      addCyl(g, 0.065, 0.085, 2.55, metal, px, 1.27, pz, { seg: 7 });
-      const tex = signTexture('40', { bg: '#f7f4ec', fg: '#c22828', border: '#c22828', round: true, width: 256, height: 256 });
-      const sm = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.55, side: THREE.DoubleSide });
-      const disc = new THREE.Mesh(new THREE.CircleGeometry(0.56, 24), sm);
-      disc.position.set(px, 2.55, pz); disc.rotation.y = -0.5; disc.castShadow = true; g.add(disc);
+    } else if (speedSigns[node.sign]) {
+      pole(2.55);
+      const num = speedSigns[node.sign];
+      const tex = node.sign === 'speedend'
+        ? signTex('speedend', () => signTexture(num, {
+            round: true, bg: '#f7f4ec', fg: '#4a4f55', border: '#8e959c', width: 256, height: 256,
+            decor: (ctx, w, h) => {
+              ctx.strokeStyle = '#6f767d'; ctx.lineWidth = w * 0.055;
+              ctx.beginPath(); ctx.moveTo(w * 0.2, h * 0.8); ctx.lineTo(w * 0.8, h * 0.2); ctx.stroke();
+            },
+          }))
+        : signTex(`speed${num}`, () => signTexture(num, {
+            round: true, bg: '#f7f4ec', fg: '#1c2024', border: '#c22828', width: 256, height: 256,
+          }));
+      const poster = makePoster(tex, 1.12, true);
+      poster.position.set(px, 2.55, pz); poster.rotation.y = faceYaw; g.add(poster);
     } else if (node.sign === 'main') {
-      addCyl(g, 0.07, 0.09, 2.8, metal, px, 1.4, pz, { seg: 7 });
-      const tex = signTexture('ГЛАВНАЯ', { bg: '#1c6eb5', fg: '#ffffff', border: '#ffd463', sub: 'ДОРОГА', width: 384, height: 256 });
-      const sm = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.55, side: THREE.DoubleSide });
-      const pl = new THREE.Mesh(new THREE.PlaneGeometry(1.55, 1.05), sm);
-      pl.position.set(px, 2.72, pz); pl.rotation.y = -0.5; pl.castShadow = true; g.add(pl);
+      pole(2.8);
+      const tex = signTex('main', () => signTexture('ГЛАВНАЯ', { bg: '#1c6eb5', fg: '#ffffff', border: '#ffd463', sub: 'ДОРОГА', width: 384, height: 256 }));
+      const pl = makePoster(tex, 1.55);
+      pl.scale.y = 0.72;
+      pl.position.set(px, 2.72, pz); pl.rotation.y = faceYaw; g.add(pl);
+    } else if (node.sign === 'yield') {
+      pole(2.6);
+      const tri = (size, color, z) => {
+        const s = new THREE.Shape();
+        s.moveTo(-size * 0.62, size * 0.5); s.lineTo(size * 0.62, size * 0.5); s.lineTo(0, -size * 0.62); s.closePath();
+        const m = new THREE.Mesh(new THREE.ShapeGeometry(s), new THREE.MeshStandardMaterial({ color, roughness: 0.55, side: THREE.DoubleSide }));
+        m.position.set(px, 2.7, pz + z); m.rotation.y = faceYaw; m.castShadow = true; return m;
+      };
+      g.add(tri(1.25, 0xc22828, 0));
+      g.add(tri(0.92, 0xf7f4ec, 0.012));
+    } else if (node.sign === 'stop') {
+      pole(2.55);
+      const tex = signTex('stop', () => signTexture('STOP', { bg: '#be1f23', fg: '#ffffff', border: '#f7f4ec', width: 256, height: 256 }));
+      const disc = makePoster(tex, 1.24, true);
+      disc.geometry = new THREE.CircleGeometry(0.62, 8);
+      disc.position.set(px, 2.6, pz); disc.rotation.y = faceYaw; g.add(disc);
+    } else if (node.sign === 'noparking') {
+      pole(2.5);
+      const tex = signTex('noparking', () => signTexture('P', {
+        round: true, bg: '#1c6eb5', fg: '#ffffff', border: '#c22828', width: 256, height: 256,
+        decor: (ctx, w, h) => {
+          ctx.strokeStyle = '#c22828'; ctx.lineWidth = w * 0.09;
+          ctx.beginPath(); ctx.moveTo(w * 0.18, h * 0.82); ctx.lineTo(w * 0.82, h * 0.18); ctx.stroke();
+        },
+      }));
+      const disc = makePoster(tex, 1.14, true);
+      disc.position.set(px, 2.5, pz); disc.rotation.y = faceYaw; g.add(disc);
+    } else {
+      // Informational plates: crosswalk, children, roadworks.
+      const info = {
+        crosswalk: { text: 'ПЕРЕХОД', bg: '#1c6eb5', fg: '#ffffff', border: '#f7f4ec', sub: '' },
+        children: { text: 'ДЕТИ', bg: '#f2c536', fg: '#20242a', border: '#20242a', sub: '' },
+        roadworks: { text: 'РЕМОНТ', bg: '#e8871e', fg: '#20242a', border: '#20242a', sub: '' },
+      }[node.sign];
+      if (!info) continue;
+      pole(2.6);
+      const tex = signTex(node.sign, () => signTexture(info.text, { ...info, width: 320, height: 240 }));
+      const pl = makePoster(tex, 1.2);
+      pl.position.set(px, 2.62, pz); pl.rotation.y = faceYaw; g.add(pl);
     }
     group.add(g);
   }
