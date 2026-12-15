@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { createWorld, ROAD_XS, ROAD_ZS, GROUND_Y, LAND, AIRPORT } from './world.js';
 import {
   createHuman, animateHuman, createVehicleMesh, createPlaneMesh, createHeliMesh,
-  createBoatMesh, createTrainLocoMesh, createTrainWagonMesh, VEHICLE_SPECS
+  createJetMesh, createAttackHeliMesh, createBoatMesh, createTrainLocoMesh, createTrainWagonMesh, VEHICLE_SPECS
 } from './entities.js';
 
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
