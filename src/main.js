@@ -49,6 +49,7 @@ const FEED = [];
 let toastTimer = 0;
 
 function pushFeed(html, warn = false) {
+  if (game && game.settings && game.settings.feed === false) return;
   const el = document.createElement('div');
   el.className = 'feed-item' + (warn ? ' warn' : '');
   el.innerHTML = html;
@@ -61,6 +62,19 @@ function showToast(text) {
   toastEl.classList.add('show');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2600);
+}
+
+const SETTINGS_KEY = 'liberty.settings.v1';
+const DEFAULT_SETTINGS = { minimap: true, feed: true, shake: true, brief: true };
+let settings = { ...DEFAULT_SETTINGS };
+try { Object.assign(settings, JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}')); } catch {}
+function applySettings() {
+  if (game) game.settings = { ...settings };
+  const map = $('minimapWrap'); if (map) map.classList.toggle('hidden', !settings.minimap);
+  const radio = $('radio'); if (radio) radio.classList.toggle('hidden', !settings.feed);
+  const pairs = [['setMinimap', 'minimap'], ['setFeed', 'feed'], ['setShake', 'shake'], ['setBrief', 'brief']];
+  for (const [id, key] of pairs) { const el = $(id); if (el) el.checked = !!settings[key]; }
+  try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch {}
 }
 
 let game = null;
@@ -84,13 +98,15 @@ const hooks = {
     if (game && v && v.kind === 'car') game.player.plate = 'LS-' + Math.floor(1000 + Math.random() * 8999);
   },
   onCall911: () => { $('mapBlip').classList.remove('hidden'); },
-  shake: (v) => { if (game) { game.player.flash = Math.max(game.player.flash, Math.min(1, v)); } }
+  onCash: () => { refreshPhone(); },
+  shake: (v) => { if (game && game.settings && game.settings.shake === false) return; if (game) { game.player.flash = Math.max(game.player.flash, Math.min(1, v)); } }
 };
 
 try {
   game = new Game(scene, hooks);
   game.camera = camera;
   game.syncCamera(0.016, true);
+  applySettings();
 } catch (err) {
   console.error(err);
   const box = $('loadError');
@@ -145,6 +161,7 @@ function openModal(name) {
   modalOpen = name;
   if (name === 'phone') {
     $('phone').classList.remove('hidden');
+    refreshPhone();
     const inp = $('phoneInput');
     setTimeout(() => { try { inp.focus(); inp.select(); } catch {} }, 30);
     if (document.pointerLockElement === canvas) document.exitPointerLock?.();
@@ -167,11 +184,61 @@ function callFromPhone() {
   if (ok) closeModals();
 }
 
+function setPhoneTab(name) {
+  document.querySelectorAll('#phone .phone-tab').forEach(t => t.classList.toggle('active', t.dataset.tab === name));
+  document.querySelectorAll('#phone .phone-page').forEach(p => p.classList.toggle('active', p.dataset.page === name));
+  refreshPhone();
+}
+function refreshPhone() {
+  if (!game) return;
+  const cash = '$' + Math.round(game.player.cash).toLocaleString('en-US');
+  const a = $('shopCash'); if (a) a.textContent = cash;
+  const b = $('guardCash'); if (b) b.textContent = cash;
+  const t = $('phoneTime'); if (t) {
+    const mins = Math.floor((14 * 60 + 20 + game.time * 1.2) % 1440);
+    t.textContent = `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
+  }
+}
+function buyItem(kind) {
+  if (!game) return;
+  game.buyItem(kind);
+  refreshPhone();
+}
+function hireService(kind) {
+  if (!game) return;
+  if (kind === 'guards') game.callGuard();
+  else game.callArmySupport(kind);
+  refreshPhone();
+}
+
 // ------------------------------------------------------------------ UI events
 $('startBtn').addEventListener('click', startGame);
 $('callBtn').addEventListener('click', callFromPhone);
 $('closePhone').addEventListener('click', closeModals);
 $('closeHelp').addEventListener('click', closeModals);
+for (const id of ['closeShop', 'closeGuard', 'closeSettings']) {
+  const el = $(id); if (el) el.addEventListener('click', closeModals);
+}
+document.querySelectorAll('#phone .phone-tab').forEach(tab => {
+  tab.addEventListener('click', () => setPhoneTab(tab.dataset.tab));
+});
+document.querySelectorAll('.shop-item[data-buy]').forEach(btn => {
+  btn.addEventListener('click', () => buyItem(btn.dataset.buy));
+});
+document.querySelectorAll('.shop-item[data-hire]').forEach(btn => {
+  btn.addEventListener('click', () => hireService(btn.dataset.hire));
+});
+for (const [id, key] of [['setMinimap', 'minimap'], ['setFeed', 'feed'], ['setShake', 'shake'], ['setBrief', 'brief']]) {
+  const el = $(id); if (!el) continue;
+  el.checked = !!settings[key];
+  el.addEventListener('change', () => { settings[key] = el.checked; applySettings(); });
+}
+const resetSettingsBtn = $('resetSettings');
+if (resetSettingsBtn) resetSettingsBtn.addEventListener('click', () => {
+  settings = { ...DEFAULT_SETTINGS };
+  applySettings(); refreshPhone();
+  if (game) game.toast('Настройки сброшены');
+});
 $('phoneInput').addEventListener('keydown', (e) => {
   e.stopPropagation();
   if (e.key === 'Enter') callFromPhone();
@@ -342,6 +409,34 @@ function drawMinimap() {
     mctx.fillStyle = '#ffe08a'; mctx.fillRect(mx(lp.x) - 4, mz(lp.z) - 4, 8, 8);
     mctx.strokeStyle = '#1d1d1d'; mctx.lineWidth = 1; mctx.strokeRect(mx(lp.x) - 4, mz(lp.z) - 4, 8, 8);
   }
+  // police search area: the wanted suspect is somewhere inside this circle
+  const search = game.policeSearch;
+  if (search && game.player.wanted > 0) {
+    const sx = mx(search.center.x), sz = mz(search.center.z), sr = search.radius * s;
+    mctx.save();
+    mctx.strokeStyle = game.player.identified ? 'rgba(255,90,110,.75)' : 'rgba(255,170,90,.55)';
+    mctx.lineWidth = 2; mctx.setLineDash([7, 7]);
+    mctx.beginPath(); mctx.arc(sx, sz, sr, 0, Math.PI * 2); mctx.stroke();
+    mctx.setLineDash([]);
+    mctx.fillStyle = game.player.identified ? 'rgba(255,60,80,.12)' : 'rgba(255,160,80,.08)';
+    mctx.beginPath(); mctx.arc(sx, sz, sr, 0, Math.PI * 2); mctx.fill();
+    mctx.restore();
+  }
+  // roadblocks
+  for (const b of game.barricades || []) {
+    const x = mx(b.x), z = mz(b.z);
+    if (x < -20 || z < -20 || x > W + 20 || z > H + 20) continue;
+    mctx.save(); mctx.translate(x, z); mctx.rotate(b.axis === 'z' ? Math.PI / 2 : 0);
+    mctx.fillStyle = 'rgba(255,110,60,.9)'; mctx.fillRect(-7, -2, 14, 4);
+    mctx.restore();
+  }
+  // private guards
+  for (const g of game.guards || []) {
+    if (!g || g.dead) continue;
+    const x = mx(g.pos.x), z = mz(g.pos.z);
+    if (x < 0 || z < 0 || x > W || z > H) continue;
+    mctx.fillStyle = '#8df3b0'; mctx.beginPath(); mctx.arc(x, z, 3.5, 0, Math.PI * 2); mctx.fill();
+  }
   // police units
   for (const u of game.policeUnits) {
     if (!u || u.removed || !u.pos) continue;
@@ -379,7 +474,7 @@ function drawMinimap() {
 
 // ------------------------------------------------------------------ HUD update
 let hudT = 0, lastDistrict = '', lastWanted = -1, lastPrompt = '', lastFeedClean = 0;
-let lastKmh = -1, lastVname = '', lastCash = '', lastPlateTxt = '', lastHp = -1, lastLow = null, lastAim = null, lastWantedTxt = '';
+let lastKmh = -1, lastVname = '', lastCash = '', lastPlateTxt = '', lastHp = -1, lastArmor = -1, lastLow = null, lastAim = null, lastWantedTxt = '';
 function updateHUD(dt) {
   if (!game) return;
   const p = game.player, hud = $('hud');
@@ -415,6 +510,13 @@ function updateHUD(dt) {
     const low = hp < 32;
     if (low !== lastLow) { lastLow = low; hb.classList.toggle('low', low); }
   }
+  const armor = Math.max(0, Math.min(100, Math.round(p.armor || 0)));
+  if (armor !== lastArmor) {
+    lastArmor = armor;
+    const ab = $('armorBar');
+    ab.style.width = armor + '%';
+    ab.classList.toggle('on', armor > 0);
+  }
   const aim = p.wanted > 0 && !veh && !p.dead;
   if (aim !== lastAim) { lastAim = aim; hud.classList.toggle('aim', aim); }
   // prompt
@@ -439,10 +541,18 @@ function updateHUD(dt) {
     $('weather').textContent = `☀ 18°C · Ясно · ${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
     const label = game.getWantedLabel();
     $('wantedLabel').textContent = label;
+    refreshPhone();
     if (p.wanted <= 0) $('reportText').textContent = 'Патруль на связи. Город живёт своей жизнью.';
     else {
       const units = game.policeUnits.filter(u => u && !u.removed).length;
-      $('reportText').textContent = `${game.getAgencyFor(p.wanted)} · ${units} экипаж${units === 1 ? '' : units < 5 ? 'а' : 'ей'} в операции. Ориентировка: ${p.lastCrime}. Разыскивается: ${game.playerOutfit()}; ${game.playerVehicleDesc()}.`;
+      const d = p.policeDesc || {};
+      const vehicle = d.vehicle ? `${d.vehicle}${d.plate ? ', номер ' + d.plate : ''}` : 'подозреваемый пешком';
+      const where = p.identified ? 'местоположение подтверждено' : (game.policeSearch ? 'поиск в квадрате, точное место неизвестно' : 'ориентировка принята');
+      const agency = game.getAgencyFor(p.wanted);
+      const head = `${agency} · ${units} экипаж${units === 1 ? '' : units < 5 ? 'а' : 'ей'}.`;
+      $('reportText').textContent = settings.brief
+        ? `${head} ${where}. Ориентировка: ${vehicle}; одежда — ${d.outfit || game.playerOutfit()}.`
+        : `${head} ${where}.`;
     }
   }
 }

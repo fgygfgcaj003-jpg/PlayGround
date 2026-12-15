@@ -53,6 +53,10 @@ kbd{display:inline-block;min-width:22px;padding:2px 6px;border-radius:4px;backgr
 .bar{flex:1;height:6px;background:rgba(255,255,255,.12);border-radius:2px;overflow:hidden}
 #healthBar{display:block;height:100%;width:100%;background:linear-gradient(90deg,#55d98c,#b5f6ca);transition:width .2s}
 #healthBar.low{background:linear-gradient(90deg,#ff4d5f,#ff9a7a)}
+.armor-row{margin-top:5px}
+.bar.armor{height:5px}
+#armorBar{display:block;height:100%;width:0;background:linear-gradient(90deg,#57d4ff,#b7efff);transition:width .25s}
+#armorBar.on{box-shadow:0 0 10px rgba(87,212,255,.5)}
 #cashRow{display:flex;justify-content:space-between;align-items:baseline;margin-top:10px;padding-top:9px;border-top:1px solid rgba(255,255,255,.1)}
 #cash{font-size:18px;font-weight:800;color:var(--green);font-variant-numeric:tabular-nums}
 #plate{font-size:10px;letter-spacing:1.6px;color:var(--muted);font-weight:700;background:rgba(255,255,255,.08);padding:2px 6px;border-radius:3px}
@@ -83,6 +87,28 @@ kbd{display:inline-block;min-width:22px;padding:2px 6px;border-radius:4px;backgr
 .btn:hover{transform:translateY(-1px)}
 .btn.primary{background:linear-gradient(135deg,#ff5567,#d92842);color:#fff;flex:1;box-shadow:0 8px 20px rgba(217,40,66,.35)}
 .btn.ghost{background:rgba(255,255,255,.09);color:#dbe7f0}
+.phone-tabs{display:flex;gap:4px;margin-bottom:16px;background:rgba(255,255,255,.05);padding:4px;border-radius:8px}
+.phone-tab{flex:1;border:0;background:transparent;color:var(--muted);font:700 10px/1 "Segoe UI",Arial,sans-serif;letter-spacing:.7px;padding:8px 2px;border-radius:6px;cursor:pointer;transition:background .2s,color .2s}
+.phone-tab.active{background:rgba(87,212,255,.16);color:var(--cyan);box-shadow:inset 0 0 0 1px rgba(87,212,255,.35)}
+.phone-page{display:none}
+.phone-page.active{display:block}
+.phone-balance{display:flex;justify-content:space-between;align-items:center;margin:10px 0 8px;padding:7px 9px;border-radius:6px;background:rgba(125,242,164,.08);border:1px solid rgba(125,242,164,.18);font-size:10.5px;letter-spacing:.8px;color:var(--muted)}
+.phone-balance b{color:var(--green);font-size:14px;font-variant-numeric:tabular-nums}
+.shop-item{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;text-align:left;border:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.045);color:#e9f2f8;border-radius:7px;padding:9px 10px;margin-bottom:6px;cursor:pointer;transition:background .18s,border-color .18s}
+.shop-item:hover{background:rgba(87,212,255,.11);border-color:rgba(87,212,255,.35)}
+.shop-item span{font-size:11.5px;font-weight:700;line-height:1.25}
+.shop-item span small{display:block;font-size:9.5px;font-weight:600;color:var(--muted);letter-spacing:.2px;margin-top:2px}
+.shop-item>b{font-size:11px;color:var(--gold);white-space:nowrap;font-variant-numeric:tabular-nums}
+.phone-toggle{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 2px;border-bottom:1px solid rgba(255,255,255,.08);font-size:12px;color:#dbe7f0}
+.phone-toggle input{appearance:none;width:36px;height:20px;border-radius:20px;background:rgba(255,255,255,.14);position:relative;cursor:pointer;transition:background .2s}
+.phone-toggle input:checked{background:rgba(87,212,255,.6)}
+.phone-toggle input::after{content:'';position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:transform .2s}
+.phone-toggle input:checked::after{transform:translateX(16px)}
+@media(max-width:720px),(pointer:coarse){
+  .phone-tab{font-size:9px;letter-spacing:.3px}
+  .shop-item{padding:8px}
+  .shop-item span{font-size:10.5px}
+}
 
 /* ---------- start screen ---------- */
 #startScreen{position:absolute;inset:0;z-index:50;display:flex;align-items:center;background:linear-gradient(90deg,rgba(4,10,17,.965) 0%,rgba(4,10,17,.88) 31%,rgba(4,10,17,.48) 56%,rgba(4,10,17,.06) 82%);transition:opacity .7s ease,visibility .7s}

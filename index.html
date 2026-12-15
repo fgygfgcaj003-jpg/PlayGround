@@ -47,6 +47,7 @@
       <div id="speedRow"><span id="speed">0</span><small>КМ/Ч</small></div>
       <div id="vehicleName">Пешком</div>
       <div class="bar-row"><span>ЗДОРОВЬЕ</span><div class="bar"><i id="healthBar"></i></div></div>
+      <div class="bar-row armor-row"><span>БРОНЯ</span><div class="bar armor"><i id="armorBar"></i></div></div>
       <div id="cashRow"><span id="cash">$245</span><small id="plate">LS-4821</small></div>
     </div>
 
@@ -64,13 +65,51 @@
 
   <div id="phone" class="hidden glass" role="dialog" aria-label="Телефон">
     <div class="phone-top"><span>LIBERTY MOBILE</span><span id="phoneTime">14:20</span></div>
-    <div class="phone-title">ЭКСТРЕННЫЕ СЛУЖБЫ</div>
-    <div class="phone-number"><span>+1 (555)</span><input id="phoneInput" value="911" inputmode="numeric" maxlength="6" aria-label="Номер"></div>
-    <div class="phone-hint">Наберите <b>911</b>, чтобы вызвать полицию. Можно также нажать «Вызов».</div>
-    <div class="phone-actions">
-      <button id="callBtn" class="btn primary">Вызов</button>
-      <button id="closePhone" class="btn ghost">Закрыть</button>
+    <div class="phone-tabs" role="tablist">
+      <button class="phone-tab active" data-tab="emergency" role="tab">911</button>
+      <button class="phone-tab" data-tab="shop" role="tab">Магазин</button>
+      <button class="phone-tab" data-tab="guard" role="tab">Охрана</button>
+      <button class="phone-tab" data-tab="settings" role="tab">Настройки</button>
     </div>
+
+    <section class="phone-page active" data-page="emergency">
+      <div class="phone-title">ЭКСТРЕННЫЕ СЛУЖБЫ</div>
+      <div class="phone-number"><span>+1 (555)</span><input id="phoneInput" value="911" inputmode="numeric" maxlength="6" aria-label="Номер"></div>
+      <div class="phone-hint">Наберите <b>911</b>, чтобы вызвать полицию. Можно также нажать «Вызов».</div>
+      <div class="phone-actions">
+        <button id="callBtn" class="btn primary">Вызов</button>
+        <button id="closePhone" class="btn ghost">Закрыть</button>
+      </div>
+    </section>
+
+    <section class="phone-page" data-page="shop">
+      <div class="phone-title">МАГАЗИН · 24/7</div>
+      <div class="phone-balance">Баланс: <b id="shopCash">$245</b></div>
+      <button class="shop-item" data-buy="medkit"><span>Аптечка<small>+50 здоровья</small></span><b>$250</b></button>
+      <button class="shop-item" data-buy="armor"><span>Бронежилет<small>поглощает 100 урона</small></span><b>$1 200</b></button>
+      <button class="shop-item" data-buy="outfit"><span>Смена одежды<small>сбивает ориентировку</small></span><b>$150</b></button>
+      <button class="shop-item" data-buy="lawyer"><span>Адвокат<small>снимает розыск</small></span><b>$4 000</b></button>
+      <div class="phone-actions"><button id="closeShop" class="btn ghost">Закрыть</button></div>
+    </section>
+
+    <section class="phone-page" data-page="guard">
+      <div class="phone-title">ЧАСТНАЯ ОХРАНА</div>
+      <div class="phone-balance">Баланс: <b id="guardCash">$245</b></div>
+      <button class="shop-item" data-hire="guards"><span>Бойцы охраны<small>2 стрелка, прикрывают вас</small></span><b>$2 500</b></button>
+      <button class="shop-item" data-hire="bmd2"><span>БМД-2<small>Russian Army · десант</small></span><b>$3 500</b></button>
+      <button class="shop-item" data-hire="t90"><span>Т-90 «Прорыв»<small>Russian Army · тяжёлый танк</small></span><b>$6 000</b></button>
+      <div class="phone-hint">Техника высаживается рядом с вами. Подойдите и нажмите <b>E</b>, чтобы занять место.</div>
+      <div class="phone-actions"><button id="closeGuard" class="btn ghost">Закрыть</button></div>
+    </section>
+
+    <section class="phone-page" data-page="settings">
+      <div class="phone-title">НАСТРОЙКИ</div>
+      <label class="phone-toggle"><span>Мини-карта</span><input type="checkbox" id="setMinimap" checked></label>
+      <label class="phone-toggle"><span>Лента событий</span><input type="checkbox" id="setFeed" checked></label>
+      <label class="phone-toggle"><span>Тряска камеры</span><input type="checkbox" id="setShake" checked></label>
+      <label class="phone-toggle"><span>Подробная ориентировка</span><input type="checkbox" id="setBrief" checked></label>
+      <div class="phone-actions"><button id="resetSettings" class="btn ghost">Сбросить</button><button id="closeSettings" class="btn primary">Готово</button></div>
+    </section>
   </div>
 
   <div id="startScreen">
@@ -97,8 +136,8 @@
       <div><b>Транспорт</b><span>Подойдите и нажмите E. W/S — газ и тормоз, A/D — руль, Пробел — ручник. В автобус можно сесть пассажиром.</span></div>
       <div><b>Поезд</b><span>Найдите локомотив на рельсах и нажмите E. W/S — тяга и реверс. Разгонитесь и ударьтесь о тупик, чтобы сойти с рельсов.</span></div>
       <div><b>Вертолёт и самолёт</b><span>Пробел — вверх, Ctrl — вниз (на самолёте — высота), W/S — тяга, A/D — поворот.</span></div>
-      <div><b>Телефон и розыск</b><span>P — телефон: наберите 911. Уровень розыска растёт от преступлений и кнопок 1–6. G — выстрел.</span></div>
-      <div><b>Совет</b><span>Свидетели звонят в 911: патруль узнаёт вашу одежду и машину. Уходите с радара, чтобы звёзды погасли.</span></div>
+      <div><b>Телефон и розыск</b><span>P — телефон: 911, магазин, вызов охраны и техники, настройки. Уровень розыска растёт от преступлений и кнопок 1–6. G — выстрел.</span></div>
+      <div><b>Совет</b><span>Свидетели звонят в 911: патруль узнаёт вашу одежду и машину. Смените одежду в магазине и уходите с радара, чтобы звёзды погасли.</span></div>
     </div>
   </div>
 

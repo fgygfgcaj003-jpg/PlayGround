@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { createWorld, ROAD_XS, ROAD_ZS, GROUND_Y, LAND, AIRPORT } from './world.js';
 import {
   createHuman, animateHuman, createVehicleMesh, createPlaneMesh, createHeliMesh,
-  createJetMesh, createAttackHeliMesh, createBoatMesh, createTrainLocoMesh, createTrainWagonMesh, VEHICLE_SPECS
+  createJetMesh, createAttackHeliMesh, createBoatMesh, createTrainLocoMesh, createTrainWagonMesh,
+  createBarricadeMesh, createSoldierMesh, VEHICLE_SPECS
 } from './entities.js';
 
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -28,15 +29,26 @@ export class Game {
     this.vehicles = [];
     this.peds = [];
     this.policeUnits = [];
+    this.guards = [];
+    this.barricades = [];
     this.tracers = [];
     this.fx = [];
+    this.pendingCalls = [];
+    this.policeSearch = null;
+    this.searchCd = 0;
+    this.barricadeCd = 0;
+    this.phoneTheme = 'cyan';
+    this.guardCooldown = 0;
+    this.settings = { minimap: true, feed: true, shake: true, brief: true };
     this.camYaw = 0; this.camPitch = 0.18; this.camDist = 6.2;
     this.player = {
       mesh: null, pos: new THREE.Vector3(20, GROUND_Y, 38), heading: Math.PI, speed: 0,
-      health: 100, maxHealth: 100, cash: 245, wanted: 0, wantedDecay: 0,
+      health: 100, maxHealth: 100, armor: 0, cash: 245, wanted: 0, wantedDecay: 0,
       vehicle: null, jacketName: '', jacketColor: 0x2a4f6e, plate: 'LS-4821',
       dead: false, deadTimer: 0, shootCd: 0, arrestedCd: 0, pulse: 0,
-      flash: 0, lastCrime: 'нарушение общественного порядка', call911: null
+      flash: 0, lastCrime: 'нарушение общественного порядка', call911: null,
+      identified: false, policeDesc: null, lastKnown: { x: 20, z: 38 }, seenT: 0, hiddenT: 0,
+      rotorHits: 0, rotorBroken: false
     };
     this.started = false;
     this.cheatCursor = 0;
@@ -55,7 +67,10 @@ export class Game {
     const p = this.player;
     const [jc, jn] = pick(JACKETS);
     p.jacketColor = jc; p.jacketName = jn;
-    p.mesh = createHuman({ jacket: jc, pants: pick(PANTS), skin: pick(SKINS), hair: pick([0x241912, 0x17110d, 0x3b2a1c, 0x6b5a44]), shoes: pick([0x2a2320, 0x1b1b1e, 0x5a4a3a]) });
+    p.skin = pick(SKINS);
+    p.hair = pick([0x241912, 0x17110d, 0x3b2a1c, 0x6b5a44]);
+    p.shoes = pick([0x2a2320, 0x1b1b1e, 0x5a4a3a]);
+    p.mesh = createHuman({ jacket: jc, pants: pick(PANTS), skin: p.skin, hair: p.hair, shoes: p.shoes });
     p.mesh.position.copy(p.pos); p.mesh.rotation.y = p.heading;
     this.scene.add(p.mesh);
     this.scene.add(this.world.sun);
@@ -72,13 +87,165 @@ export class Game {
     return `управляет: ${nm}, номер ${this.player.plate}`;
   }
 
-  setWanted(n, quiet = false) {
+  // ------------------------------------------------------------------ phone services
+  _pay(amount) {
+    const p = this.player;
+    if (p.cash < amount) { this.toast(`Недостаточно средств: нужно $${amount.toLocaleString('en-US')}`); return false; }
+    p.cash -= amount;
+    this.hooks.onCash?.(p.cash);
+    return true;
+  }
+
+  buyItem(kind) {
+    const p = this.player;
+    if (p.dead) return false;
+    if (kind === 'medkit') {
+      if (p.health >= p.maxHealth) { this.toast('Здоровье уже в порядке'); return false; }
+      if (!this._pay(250)) return false;
+      p.health = Math.min(p.maxHealth, p.health + 50);
+      this.toast('Аптечка использована · +50 здоровья');
+      this.feed('<b>Медик:</b> аптечка доставлена. Состояние стабилизировано.');
+      return true;
+    }
+    if (kind === 'armor') {
+      if (p.armor >= 100) { this.toast('Бронежилет уже надет'); return false; }
+      if (!this._pay(1200)) return false;
+      p.armor = 100;
+      this.toast('Бронежилет надет · 100 единиц защиты');
+      this.feed('<b>Магазин 24/7:</b> бронежилет выдан. Теперь вас сложнее остановить.');
+      return true;
+    }
+    if (kind === 'outfit') {
+      if (!this._pay(150)) return false;
+      this.changeOutfit();
+      return true;
+    }
+    if (kind === 'lawyer') {
+      if (p.wanted <= 0) { this.toast('Розыск уже снят'); return false; }
+      if (!this._pay(4000)) return false;
+      this.setWanted(0);
+      this.feed('<b>Адвокат:</b> дело закрыто, ориентировки отозваны. Больше никаких вопросов.');
+      this.toast('Адвокат снял розыск');
+      return true;
+    }
+    return false;
+  }
+
+  changeOutfit() {
+    const p = this.player;
+    let next = pick(JACKETS);
+    if (JACKETS.length > 1) { let guard = 0; while (next[0] === p.jacketColor && guard++ < 8) next = pick(JACKETS); }
+    p.jacketColor = next[0]; p.jacketName = next[1];
+    // rebuild the rig so the vertex-coloured jacket actually changes
+    const old = p.mesh;
+    const mesh = createHuman({ jacket: p.jacketColor, pants: pick(PANTS), skin: p.skin, hair: p.hair, shoes: p.shoes });
+    mesh.position.copy(old.position); mesh.rotation.copy(old.rotation);
+    mesh.visible = !p.vehicle;
+    this.scene.remove(old);
+    this.scene.add(mesh);
+    p.mesh = mesh;
+    if (p.wanted > 0 && !p.identified && this.policeSearch?.desc) {
+      // witnesses described the old clothes: the search is now chasing the wrong look
+      this.policeSearch.age = 0;
+      this.feed(`<b>Диспетчер:</b> поиск продолжается по старому описанию. На вас теперь ${p.jacketName}.`);
+      this.toast('Одежда сменена — ориентировка устарела');
+    } else {
+      this.feed(`<b>Гардероб:</b> вы переоделись. Теперь на вас ${p.jacketName}.`);
+      this.toast(`Новая одежда: ${p.jacketName}`);
+    }
+  }
+
+  callGuard() {
+    const p = this.player;
+    if (p.dead) return false;
+    if (this.time < this.guardCooldown) {
+      this.toast(`Охрана будет доступна через ${Math.ceil(this.guardCooldown - this.time)} с`);
+      return false;
+    }
+    if (this.guards.filter(g => !g.dead).length >= 2) { this.toast('Охрана уже рядом с вами'); return false; }
+    if (!this._pay(2500)) return false;
+    this.guardCooldown = this.time + 45;
+    const spots = [
+      { x: p.pos.x + Math.cos(p.heading) * 2.6, z: p.pos.z - Math.sin(p.heading) * 2.6 },
+      { x: p.pos.x - Math.cos(p.heading) * 2.6, z: p.pos.z + Math.sin(p.heading) * 2.6 }
+    ];
+    for (let i = 0; i < 2; i++) {
+      const s = spots[i];
+      const x = this.world.isLand(s.x, s.z) && !this._insideBuilding(s.x, s.z, 0.8) ? s.x : p.pos.x + rand(-3, 3);
+      const z = this.world.isLand(x, s.z) && !this._insideBuilding(x, s.z, 0.8) ? s.z : p.pos.z + rand(-3, 3);
+      const mesh = createSoldierMesh({ skin: i ? p.skin : pick(SKINS) });
+      mesh.position.set(x, GROUND_Y, z);
+      mesh.rotation.y = p.heading;
+      this.scene.add(mesh);
+      this.guards.push({
+        mesh, pos: new THREE.Vector3(x, GROUND_Y, z), heading: p.heading,
+        health: 140, shootCd: rand(0.4, 1.2), born: this.time, dead: false, target: null
+      });
+    }
+    this.feed('<b>Частная охрана:</b> группа из двух бойцов прибыла и готова прикрывать вас. Они откроют огонь по полиции.');
+    this.toast('Охрана прибыла · 2 бойца');
+    return true;
+  }
+
+  callArmySupport(type = 'bmd2') {
+    const p = this.player;
+    if (p.dead) return false;
+    const price = type === 't90' ? 6000 : 3500;
+    if (!VEHICLE_SPECS[type]) return false;
+    if (!this._pay(price)) return false;
+    const spot = this._supportSpot(18);
+    const heading = Math.atan2(spot.x - p.pos.x, spot.z - p.pos.z);
+    const v = this.addVehicle(type, spot.x, spot.z, heading, { driver: 'none', color: VEHICLE_SPECS[type].color });
+    v.deliveryContract = true;
+    v.deliveredAt = this.time;
+    v.sirenOn = false;
+    this.feed(`<b>Russian Army:</b> техника «${VEHICLE_SPECS[type].name}» выгружена неподалёку по контракту. Подойдите и нажмите E.`);
+    this.toast(`${VEHICLE_SPECS[type].name} доставлен · ищите рядом`);
+    return true;
+  }
+
+  _supportSpot(dist = 18) {
+    const p = this.player;
+    for (const r of [dist, dist + 6, dist + 12, 11]) {
+      for (let i = 0; i < 16; i++) {
+        const a = i / 16 * Math.PI * 2;
+        const x = p.pos.x + Math.sin(a) * r, z = p.pos.z + Math.cos(a) * r;
+        if (!this.world.isLand(x, z) || this._insideBuilding(x, z, 3.2)) continue;
+        if (this.vehicles.some(v => v && !v.removed && v.pos && dist2d(v.pos, { x, z }) < 7.5)) continue;
+        if (this.train && Math.hypot(this.train.cars[0].mesh.position.x - x, this.train.cars[0].mesh.position.z - z) < 9) continue;
+        return { x, z };
+      }
+    }
+    return { x: p.pos.x + 10, z: p.pos.z };
+  }
+
+  setWanted(n, quiet = false, opts = {}) {
     const p = this.player;
     n = clamp(Math.round(n), 0, 6);
-    if (n === p.wanted) return;
+    if (n === p.wanted && !opts.force) return;
     const prev = p.wanted;
     p.wanted = n;
     p.wantedDecay = 0;
+    if (n > 0) {
+      const cx = opts.center?.x ?? p.pos.x, cz = opts.center?.z ?? p.pos.z;
+      if (!this.policeSearch || opts.fresh) {
+        this._startSearch(cx, cz, n, opts.desc || this._suspectSnapshot());
+      } else {
+        this.policeSearch.radius = Math.max(this.policeSearch.radius, this.searchRadiusFor(n));
+        if (opts.desc) { this.policeSearch.desc = opts.desc; p.policeDesc = opts.desc; }
+        if (opts.center && !this.policeSearch.identified) this.policeSearch.center = { x: cx, z: cz };
+      }
+      if (opts.identified) {
+        p.identified = true; this.policeSearch.identified = true;
+        this.policeSearch.center = { x: p.pos.x, z: p.pos.z };
+      } else {
+        p.identified = !!this.policeSearch.identified;
+      }
+    } else {
+      this.policeSearch = null; p.identified = false; p.policeDesc = null;
+      this.pendingCalls.length = 0;
+      for (const b of this.barricades) this._removeBarricade(b);
+    }
     if (n > prev) {
       const label = WANTED_LABELS[n];
       this.feed(`<b>${label}</b>`, true);
@@ -92,14 +259,180 @@ export class Game {
   }
   setWantedRaw(n) { this.player.wanted = clamp(Math.round(n), 0, 6); }
 
+  searchRadiusFor(w) { return 34 + w * 17; }
+
+  _suspectSnapshot() {
+    const p = this.player;
+    const v = p.vehicle;
+    return {
+      outfit: this.playerOutfit(),
+      vehicle: v && v !== this.train ? (v.spec?.name || v.kind) : (v === this.train ? 'локомотив LS-7' : null),
+      plate: v && v !== this.train ? p.plate : null,
+      jacket: p.jacketColor
+    };
+  }
+
+  _startSearch(x, z, w, desc) {
+    const p = this.player;
+    p.policeDesc = desc || this._suspectSnapshot();
+    p.lastKnown = { x, z };
+    this.policeSearch = {
+      center: { x, z }, radius: this.searchRadiusFor(w), identified: false,
+      desc: p.policeDesc, lastSeen: 0, age: 0
+    };
+  }
+
+  _identifyPlayer(unit = null) {
+    const p = this.player;
+    if (p.wanted <= 0) return;
+    const was = p.identified;
+    p.identified = true;
+    p.seenT = 0;
+    if (this.policeSearch) {
+      this.policeSearch.identified = true;
+      this.policeSearch.center = { x: p.pos.x, z: p.pos.z };
+      this.policeSearch.lastSeen = this.time;
+    }
+    if (!was) {
+      this.feed('<b>Патруль:</b> подозреваемый опознан! Передаём точные координаты всем экипажам.', true);
+      this.toast('Вас опознали — полиция знает, где вы');
+    }
+    for (const u of this.policeUnits) {
+      if (u && !u.removed && u.ai) u.ai.lostT = 0;
+    }
+  }
+
+  // A crime is not known to the police instantly: witnesses reach for their
+  // phones, and dispatch only learns the suspect's clothing / vehicle once
+  // they call. Direct attacks on officers are reported at once.
   crime(severity = 1, desc = null) {
     const p = this.player;
     if (p.dead) return;
     if (desc) p.lastCrime = desc;
-    const target = p.wanted === 0 ? Math.max(1, severity) : p.wanted + severity;
-    this.setWanted(target);
-    this.player.pulse = 1;
+    p.pulse = 1;
+    if (p.wanted > 0) { this._escalate(severity, desc); return; }
+    this._scheduleWitnessCall(severity, desc);
   }
+
+  directCrime(severity = 1, desc = null) {
+    const p = this.player;
+    if (p.dead) return;
+    if (desc) p.lastCrime = desc;
+    p.pulse = 1;
+    if (p.wanted > 0) this._escalate(severity, desc);
+    else this.setWanted(Math.max(1, severity), false, { identified: true, center: { x: p.pos.x, z: p.pos.z } });
+  }
+
+  _escalate(severity, desc) {
+    const p = this.player;
+    if (desc) p.lastCrime = desc;
+    const target = clamp(p.wanted + severity, 1, 6);
+    if (p.identified && this.policeSearch) {
+      this.policeSearch.center = { x: p.pos.x, z: p.pos.z };
+      this.policeSearch.radius = this.searchRadiusFor(target);
+      this.policeSearch.age = 0;
+    }
+    this.setWanted(target);
+  }
+
+  _scheduleWitnessCall(severity, desc) {
+    const p = this.player;
+    const witnesses = this.peds.filter(o => o.state !== 'down' && dist2d(o.pos, p.pos) < 55).length;
+    const cops = this.policeUnits.some(u => u && !u.removed && u.pos && dist2d(u.pos, p.pos) < 48);
+    if (cops) { this.directCrime(severity, desc); return; }
+    const delay = witnesses > 0 ? rand(3.2, 5.4) : rand(6.5, 10.5);
+    const snapshot = this._suspectSnapshot();
+    const existing = this.pendingCalls[0];
+    if (existing) {
+      existing.severity = Math.max(existing.severity, severity);
+      existing.desc = desc || existing.desc;
+      existing.when = Math.min(existing.when, this.time + Math.max(1.4, delay * 0.55));
+      existing.count = Math.max(existing.count, witnesses);
+      return;
+    }
+    this.pendingCalls.push({
+      when: this.time + delay, x: p.pos.x, z: p.pos.z, severity,
+      desc: desc || p.lastCrime, snapshot, count: witnesses
+    });
+    if (witnesses > 0) {
+      this.feed(`<b>Очевидцы:</b> ${witnesses > 1 ? 'несколько прохожих' : 'прохожий'} достаёт телефон. Патруль пока не знает, кто вы.`);
+      this.toast('Свидетели вызывают 911…');
+    } else {
+      this.feed('<b>Городская камера:</b> запись отправлена в диспетчерскую. Сигнал обрабатывается.');
+    }
+  }
+
+  _updateWitnessCalls(dt) {
+    const p = this.player;
+    for (let i = this.pendingCalls.length - 1; i >= 0; i--) {
+      const c = this.pendingCalls[i];
+      // witnesses get nervous and call sooner if the suspect is still nearby
+      const near = dist2d(p.pos, c) < 26;
+      if (near && p.wanted <= 0) c.when = Math.min(c.when, this.time + 0.8);
+      if (this.time < c.when) continue;
+      this.pendingCalls.splice(i, 1);
+      if (p.wanted <= 0) {
+        this.setWanted(Math.max(1, c.severity), true, { center: { x: c.x, z: c.z }, desc: c.snapshot });
+        p.identified = false;
+        this.policeSearch.identified = false;
+        const d = p.policeDesc || {};
+        this.feed(`<b>Диспетчер 911:</b> вызов принят. Ориентировка: ${d.vehicle ? d.vehicle + (d.plate ? ', номер ' + d.plate : '') : 'подозреваемый пешком'}; одежда — ${d.outfit}. Точное место неизвестно, ведём поиск в квадрате.`, true);
+        this.toast('Полиция получила ориентировку и ищет вас');
+        this.syncPolice();
+      } else {
+        this._escalate(c.severity, c.desc);
+        if (this.policeSearch) this.policeSearch.center = { x: c.x, z: c.z };
+      }
+    }
+  }
+
+  // Police learn the exact position by seeing the suspect, not by magic.
+  _updateSearch(dt) {
+    const p = this.player;
+    if (p.wanted <= 0 || !this.policeSearch) return;
+    const s = this.policeSearch;
+    s.age += dt;
+    // the search circle widens slowly while the suspect is missing
+    s.radius = Math.min(this.searchRadiusFor(p.wanted) * 1.7, s.radius + dt * 1.6);
+    if (p.identified) {
+      s.center = { x: p.pos.x, z: p.pos.z };
+      s.lastSeen = this.time;
+      let near = false;
+      for (const u of this.policeUnits) {
+        if (!u || u.removed || u.wrecked || u.kind === 'policeHeli' || u.kind === 'heli') continue;
+        if (dist2d(u.pos, p.pos) < 62) { near = true; break; }
+      }
+      const airborne = p.vehicle && (p.vehicle.kind === 'plane' || p.vehicle.kind === 'heli') && p.vehicle.pos.y > 18;
+      if (!near && !airborne) p.hiddenT += dt; else p.hiddenT = 0;
+      if (p.hiddenT > 9 || airborne && dist2d(p.pos, s.center) > 220) {
+        p.identified = false; s.identified = false; s.age = 0;
+        p.lastKnown = { x: p.pos.x, z: p.pos.z };
+        s.center = { ...p.lastKnown };
+        this.feed('<b>Диспетчер:</b> патрульные потеряли подозреваемого из виду. Поиск по ориентировке.', true);
+      }
+      return;
+    }
+    // detection: a nearby officer with clear line of sight identifies the suspect
+    for (const u of this.policeUnits) {
+      if (!u || u.removed || u.wrecked || !u.pos) continue;
+      const d = dist2d(u.pos, p.pos);
+      const eye = u.kind === 'policeHeli' || u.kind === 'heli' ? 40 : 26;
+      if (d < eye && this._hasLineOfSight(u.pos, p.pos)) { this._identifyPlayer(u); break; }
+    }
+  }
+
+  _hasLineOfSight(a, b) {
+    const d = dist2d(a, b);
+    if (d > 150) return false;
+    const steps = Math.min(26, Math.ceil(d / 4));
+    for (let i = 1; i < steps; i++) {
+      const t = i / steps;
+      const x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t;
+      if (this._insideBuilding(x, z, 0.2)) return false;
+    }
+    return true;
+  }
+
 
   // ------------------------------------------------------------------ peds
   _spawnPeds() {
@@ -271,7 +604,8 @@ export class Game {
 
   _spawnTrafficCar(forceType) {
     const r = Math.random();
-    const type = forceType || (r < 0.44 ? 'sedan' : r < 0.62 ? 'taxi' : r < 0.76 ? 'van' : r < 0.9 ? 'sports' : 'sedan');
+    const type = forceType || (r < 0.32 ? 'sedan' : r < 0.44 ? 'taxi' : r < 0.56 ? 'van' : r < 0.67 ? 'sports'
+      : r < 0.78 ? 'compact' : r < 0.88 ? 'suv' : 'pickup');
     const spec = VEHICLE_SPECS[type];
     let ix, iz, dx = 0, dz = 0, guard = 0, tx, tz;
     do {
@@ -379,6 +713,16 @@ export class Game {
     this.addVehicle('bus', 60.5, -42, -Math.PI / 2, { driver: 'none', color: 0xe8ecee });
     this.addVehicle('sedan', -60.5, 156, 0, { driver: 'none', color: 0xb9b3a6 });
     this.addVehicle('taxi', 96.5, -120.5, Math.PI / 2, { driver: 'none' });
+    // modern civilian variety
+    this.addVehicle('suv', 12.5, -88, Math.PI / 2, { driver: 'none', color: 0x232a30 });
+    this.addVehicle('pickup', -6.5, 118, -Math.PI / 2, { driver: 'none', color: 0x6c3a22 });
+    this.addVehicle('compact', 124.5, 72.5, Math.PI, { driver: 'none', color: 0x4b6a7a });
+    this.addVehicle('sports', -34.5, -122, Math.PI / 2, { driver: 'none', color: 0xd8c23a });
+    // military motor pool at Charge Port
+    for (const [x, z, h, t, c] of [
+      [-206, 356, Math.PI / 2, 't90', 0x4d5a3a], [-198, 372, Math.PI / 2, 'bmd2', 0x59613e],
+      [-238, 358, Math.PI / 2, 'gazTiger', 0x59613e], [-230, 374, Math.PI / 2, 'humvee', 0x55613f]
+    ]) this.addVehicle(t, x, z, h, { driver: 'none', color: c });
     // other islands
     for (const [x, z, h, t, c] of [
       [-375, 66, Math.PI / 2, 'sedan', 0x7a1f24], [-372, 116, -Math.PI / 2, 'taxi', 0xf0b51d],
@@ -392,8 +736,12 @@ export class Game {
 
     // plane on the runway
     this.plane = this._addAircraft('plane');
+    // strike fighter parked at the airport apron
+    this.jet = this._addAircraft('jet');
     // helicopter on the downtown helipad
     this.heli = this._addAircraft('heli');
+    // attack helicopter at the airport apron
+    this.attackHeli = this._addAircraft('attackHeli');
     // boats on the water
     this.boats = [];
     for (const [x, z, kind] of [[-118, 468, 'speedboat'], [548, 210, 'police'], [-360, 260, 'yacht'], [545, 30, 'speedboat']]) {
@@ -402,24 +750,32 @@ export class Game {
   }
 
   _addAircraft(kind, x, z, boatKind = 'speedboat') {
-    let mesh, spec, startX = x, startZ = z, heading = 0, y = 1.1;
+    let mesh, spec, startX = x, startZ = z, heading = 0, y = 1.1, vkind = kind;
     if (kind === 'plane') {
       mesh = createPlaneMesh(0xf0f2f1); spec = mesh.userData.spec;
       startX = AIRPORT.runwayX1 + 55; startZ = AIRPORT.runwayZ; heading = Math.PI / 2; y = 1.25;
       mesh.rotation.order = 'YXZ';
+    } else if (kind === 'jet') {
+      mesh = createJetMesh(); spec = mesh.userData.spec; vkind = 'plane';
+      startX = AIRPORT.runwayX1 + 160; startZ = AIRPORT.runwayZ - 18; heading = Math.PI / 2; y = 1.25;
+      mesh.rotation.order = 'YXZ';
     } else if (kind === 'heli') {
       mesh = createHeliMesh(false); spec = mesh.userData.spec;
       startX = this.world.helipad.x; startZ = this.world.helipad.z; heading = -Math.PI / 2; y = 1.2;
+    } else if (kind === 'attackHeli') {
+      mesh = createAttackHeliMesh(); spec = mesh.userData.spec; vkind = 'heli';
+      startX = 336; startZ = 352; heading = 0; y = 1.2;
     } else {
       mesh = createBoatMesh(boatKind); spec = mesh.userData.spec;
       heading = Math.random() * 6; y = 0.3;
     }
     const v = {
-      kind, type: kind === 'boat' ? boatKind : kind, mesh, spec,
+      kind: vkind, type: kind === 'boat' ? boatKind : kind, mesh, spec,
       pos: new THREE.Vector3(startX, y, startZ), heading, speed: 0, steer: 0,
       roll: 0, pitch: 0, yawVel: 0, driver: 'none', health: 100, maxHealth: 100, mass: 1,
       radius: kind === 'plane' ? 5 : kind === 'heli' ? 3 : 2.4, halfL: (spec.l || 6) * 0.5, halfW: (spec.w || 2.5) * 0.5,
-      airborne: false, groundY: y, lightbar: mesh.userData.lightbar || null, sirenT: 0, spawn: { x: startX, z: startZ, heading }
+      airborne: false, groundY: y, lightbar: mesh.userData.lightbar || null, sirenT: 0, spawn: { x: startX, z: startZ, heading },
+      rotorHits: 0, rotorBroken: false, pitchV: 0, rollV: 0, vy: 0
     };
     mesh.position.copy(v.pos); mesh.rotation.y = heading + Math.PI;
     this.scene.add(mesh); this.vehicles.push(v);
@@ -437,14 +793,27 @@ export class Game {
     air.scale.setScalar(1.3);
     this.airliner = { mesh: air, angle: Math.random() * 6, radius: 620, alt: 150, speed: 0.06 };
     this.scene.add(air);
+    // airport shuttle jet: lands on the runway, rolls out, then takes off again
+    const jet = createPlaneMesh(0xeef2f4);
+    jet.scale.setScalar(1.06);
+    jet.rotation.order = 'YXZ';
+    this.landingJet = {
+      mesh: jet, state: 'approach', speed: 62, wait: 0, wp: 0,
+      pos: new THREE.Vector3(178, 55, AIRPORT.runwayZ), heading: Math.PI / 2,
+      pitch: -0.06, roll: 0
+    };
+    jet.position.copy(this.landingJet.pos);
+    jet.rotation.y = this.landingJet.heading + Math.PI;
+    this.scene.add(jet);
   }
 
   // ------------------------------------------------------------------ train
   _spawnTrain() {
     const tr = this.world.track;
     this.train = {
-      s: tr.length * 23, speed: 10, dir: 1, throttle: 0, derailed: false, derailT: 0, pauseT: 0,
-      L: tr.length, playerDriving: false, cars: [], smokeT: 0
+      s: tr.length * 0.16, speed: 9, dir: 1, throttle: 0, derailed: false, derailT: 0, pauseT: 0,
+      L: tr.length, playerDriving: false, cars: [], smokeT: 0, impact: 0, reversing: false,
+      sway: 0, swayV: 0
     };
     const loco = createTrainLocoMesh(); loco.rotation.order = 'YXZ';
     this.scene.add(loco);
@@ -454,26 +823,47 @@ export class Game {
       const w = createTrainWagonMesh(i); w.rotation.order = 'YXZ'; this.scene.add(w);
       this.train.cars.push({ mesh: w, off: 17.6 * (i + 1) });
     }
+    this._placeTrain(0.016);
   }
 
   _placeTrain(dt) {
-    const tr = this.train, T = this.train, track = this.world.track;
+    const tr = this.train, track = this.world.track;
+    const accel = tr.lastSpeed == null ? 0 : (tr.speed - tr.lastSpeed) / Math.max(dt, 0.001);
+    tr.lastSpeed = tr.speed;
     for (const car of tr.cars) {
-      let u = (tr.s - car.off) / tr.L;
-      let wrapped = false;
-      if (u < 0) { u = 0; wrapped = true; } if (u > 1) { u = 1; wrapped = true; }
-      const p = track.pointAt(clamp(u, 0, 1));
-      const tan = track.tangentAt(clamp(u, 0, 1));
+      // Cars trail behind the locomotive in the direction it is currently travelling.
+      let u = (tr.s - car.off * (tr.dir >= 0 ? 1 : -1)) / tr.L;
+      u = clamp(u, 0, 1);
+      const p = track.pointAt(u);
+      const tan = track.tangentAt(u);
       car.mesh.position.set(p.x, p.y + 0.28, p.z);
-      // tangent points along increasing u; loco front faces +Z local? loco model front is -Z, so face -tangent when moving forward
       const yaw = Math.atan2(tan.x, tan.z);
-      car.mesh.rotation.y = yaw + (tr.dir > 0 ? Math.PI : 0);
+      // The locomotive always faces increasing track distance; when it reverses it backs up,
+      // so coaches never flip 180° at the end of the line.
+      car.mesh.rotation.y = yaw + Math.PI;
       car.mesh.rotation.x = 0; car.mesh.rotation.z = 0;
+      // body sway from track curvature and acceleration (all cars lean in a curve)
+      const du = 0.004;
+      const t0 = track.tangentAt(clamp(u - du, 0, 1)), t1 = track.tangentAt(clamp(u + du, 0, 1));
+      const curvature = wrap(Math.atan2(t1.x, t1.z) - Math.atan2(t0.x, t0.z)) / (du * 2);
+      const speedK = clamp(Math.abs(tr.speed) / 24, 0, 1.5);
+      const lean = clamp(curvature * tr.speed * Math.abs(tr.speed) * 0.0022, -0.12, 0.12);
+      const wobble = Math.sin(this.time * 8 + car.off * 0.7) * 0.004 * speedK;
+      car.mesh.rotation.z = lean + wobble;
+      car.mesh.rotation.x = clamp(-accel * 0.0018, -0.035, 0.035);
+      // slight vertical bounce over rail joints
+      car.mesh.position.y += Math.sin(this.time * 6 + car.off) * 0.006 * speedK;
       if (tr.derailed) {
-        const tt = clamp(tr.derailT, 0, 3);
-        car.mesh.rotation.z = (car.isLoco ? 0.9 : 0.55 + 0.15 * Math.sin(car.off)) * Math.min(1, tt);
-        car.mesh.rotation.x = 0.12 * Math.sin(car.off * 2 + tt);
-        car.mesh.position.y -= Math.max(0, 0.35 - tt * 0.15) + Math.abs(Math.sin(tt * 3 + car.off)) * 0.25 * Math.max(0, 1 - tt * 0.5);
+        const tt = clamp(tr.derailT, 0, 4);
+        const k = Math.min(1, tt * 0.9);
+        car.mesh.rotation.z = (car.isLoco ? 1.08 : 0.7 + 0.22 * Math.sin(car.off)) * k
+          + Math.sin(tt * 5 + car.off) * 0.14 * Math.max(0, 1 - tt * 0.4);
+        car.mesh.rotation.x = (-0.18 + 0.22 * Math.sin(car.off * 1.7 + tt)) * k;
+        car.mesh.rotation.y += Math.sin(tt * 2 + car.off) * 0.18 * k;
+        car.mesh.position.x += Math.cos(car.off) * 0.9 * k;
+        car.mesh.position.z += Math.sin(car.off * 1.3) * 0.9 * k;
+        car.mesh.position.y -= Math.max(0, 0.55 - tt * 0.18) + Math.abs(Math.sin(tt * 3 + car.off)) * 0.35 * Math.max(0, 1 - tt * 0.5);
+        if (tr.derailT > 0.4 && car.mesh.position.y > 1.75) this.smokePuff?.(car.mesh.position);
       }
       if (car.mesh.userData.wheels && !tr.derailed) {
         for (const wh of car.mesh.userData.wheels) wh.pivot.rotation.x += tr.speed * dt / wh.radius;
@@ -485,8 +875,8 @@ export class Game {
     const tr = this.train, p = this.player;
     if (tr.derailed) {
       tr.derailT += dt;
-      tr.speed = Math.max(0, tr.speed - 14 * dt);
-      if (tr.derailT > 6) this._resetTrain();
+      tr.speed = Math.max(0, Math.abs(tr.speed) - 14 * dt) * (tr.speed < 0 ? -1 : 1);
+      if (tr.derailT > 7) this._resetTrain();
       this._placeTrain(dt);
       return;
     }
@@ -494,49 +884,131 @@ export class Game {
     if (driving) {
       const inp = this.input || {};
       const thr = (inp.f ? 1 : 0) - (inp.b ? 1 : 0);
-      // W always pulls in the currently selected direction of travel
-      tr.speed += thr * (thr > 0 ? 4.4 : 6.8) * tr.dir * dt;
+      // W pulls in the current direction, S brakes and then reverses out of a dead end.
+      tr.speed += thr * (thr > 0 ? 5.2 : 7.4) * tr.dir * dt;
       tr.speed -= tr.speed * 0.12 * dt;
       tr.speed = clamp(tr.speed, -34, 46);
+      if (inp.brake) tr.speed *= Math.pow(0.15, dt);
     } else {
-      // autonomous continuous service with reversal at route ends
+      // autonomous shuttle service: brake for the dead ends, pause, reverse, pull away.
       const toEnd = tr.dir > 0 ? tr.L - tr.s : tr.s;
       if (tr.pauseT > 0) {
-        tr.pauseT -= dt; tr.speed = Math.max(0, tr.speed - 12 * dt);
-        if (tr.pauseT <= 0) { tr.dir *= -1; }
+        tr.pauseT -= dt;
+        tr.speed = 0;
+        if (tr.pauseT <= 0) {
+          tr.dir *= -1;
+          tr.pauseT = 0;
+          tr.reversing = false;
+          tr.speed = 3.2 * tr.dir; // pull away from the bumper, do not re-park every frame
+        }
       } else {
-        let target = 13;
-        if (toEnd < 110) target = Math.min(target, 1.5 + toEnd * 0.1);
-        tr.speed += clamp(target * tr.dir - tr.speed, -9 * dt, 5 * dt);
+        let target = 15;
+        if (toEnd < 130) target = Math.min(target, 2.2 + toEnd * 0.105);
+        tr.speed += clamp(target * tr.dir - tr.speed, -10 * dt, 6 * dt);
       }
     }
     tr.s += tr.speed * dt;
     let derail = false;
     if (tr.s >= tr.L) {
       tr.s = tr.L;
-      if (tr.speed > 11) derail = true;
-      else { if (tr.speed > 0) tr.speed = 0; if (driving) tr.dir = -1; else if (tr.pauseT <= 0) tr.pauseT = 2.0; }
+      if (tr.speed > 13) derail = true;
+      else {
+        if (tr.speed > 0) tr.speed = 0;
+        if (driving) { tr.dir = -1; tr.s -= 0.05; }
+        else if (tr.pauseT <= 0 && !tr.reversing) { tr.pauseT = 2.2; tr.reversing = true; }
+        else if (tr.reversing) tr.s -= 0.05;
+      }
     } else if (tr.s <= 0) {
       tr.s = 0;
-      if (tr.speed < -11) derail = true;
-      else { if (tr.speed < 0) tr.speed = 0; if (driving) tr.dir = 1; else if (tr.pauseT <= 0) tr.pauseT = 2.0; }
+      if (tr.speed < -13) derail = true;
+      else {
+        if (tr.speed < 0) tr.speed = 0;
+        if (driving) { tr.dir = 1; tr.s += 0.05; }
+        else if (tr.pauseT <= 0 && !tr.reversing) { tr.pauseT = 2.2; tr.reversing = true; }
+        else if (tr.reversing) tr.s += 0.05;
+      }
     }
+    if (tr.impact > 22 && !tr.derailed) derail = true;
     if (derail) {
       tr.derailed = true; tr.derailT = 0; tr.s = clamp(tr.s, 2, tr.L - 2);
       this.feed('<b>ЧП на железной дороге:</b> состав сошёл с рельсов на тупиковой станции!', true);
       this.toast('Поезд сошёл с рельсов!');
+      this.explode(tr.cars[0].mesh.position.clone());
       if (p.vehicle === tr) { this.exitVehicle(true); this.damagePlayer(34, 'Крушение поезда'); }
     }
+    tr.impact = Math.max(0, tr.impact - dt * 8);
     if (driving && p.vehicle === tr) {
       const pos = tr.cars[0].mesh.position;
       p.pos.set(pos.x, pos.y + 2.5, pos.z);
     }
     this._placeTrain(dt);
+    this._trainTrafficCollisions(dt);
+  }
+
+  _trainTrafficCollisions(dt) {
+    const tr = this.train;
+    if (tr.derailed) return;
+    for (const car of tr.cars) {
+      const cp = car.mesh.position;
+      for (const v of this.vehicles) {
+        if (!v || v.removed || v.kind !== 'car' || v === this.player.vehicle) continue;
+        v._trainHitT = v._trainHitT || -99;
+        if (this.time - v._trainHitT < 0.35) continue;
+        const dx = v.pos.x - cp.x, dz = v.pos.z - cp.z;
+        if (Math.abs(dx) > 16 || Math.abs(dz) > 16) continue;
+        const d = Math.hypot(dx, dz);
+        const r = (car.isLoco ? 8.2 : 8.0) + Math.max(v.halfL, v.halfW) * 0.8;
+        if (d > r || d < 0.001) continue;
+        v._trainHitT = this.time;
+        const impact = Math.abs(tr.speed) * 0.7 + Math.abs(v.speed) * 1.3;
+        const nx = dx / d, nz = dz / d, push = r - d + 0.25;
+        v.pos.x += nx * push; v.pos.z += nz * push;
+        v.speed *= -0.25;
+        v.rollV = (v.rollV || 0) + clamp(impact * 0.06, 0, 2.4) * (Math.random() < 0.5 ? -1 : 1);
+        v.health -= impact * 0.8;
+        if (v.health <= 0 && !v.wrecked) this._wreckCar(v);
+        if (impact > 8) {
+          tr.impact += impact * (v.mass > 2 ? 1.5 : 0.9);
+          this.feed('<b>Железная дорога:</b> столкновение с составом!', true);
+        }
+        break;
+      }
+    }
+    // The player's own vehicle can shove the train hard enough to derail it.
+    const pv = this.player.vehicle;
+    if (pv && pv.kind === 'car' && !pv.wrecked) {
+      pv._trainHitT = pv._trainHitT || -99;
+      for (const car of tr.cars) {
+        if (this.time - pv._trainHitT < 0.6) break;
+        const cp = car.mesh.position;
+        const dx = pv.pos.x - cp.x, dz = pv.pos.z - cp.z;
+        const d = Math.hypot(dx, dz);
+        const r = (car.isLoco ? 8.7 : 8.4) + Math.max(pv.halfL, pv.halfW) * 0.85;
+        if (d > r || d < 0.001) continue;
+        pv._trainHitT = this.time;
+        const impact = Math.abs(tr.speed) * 0.8 + Math.abs(pv.speed) * 1.5;
+        const nx = dx / d, nz = dz / d, push = r - d + 0.2;
+        pv.pos.x += nx * push; pv.pos.z += nz * push;
+        pv.speed *= pv.mass > 2.5 ? -0.08 : -0.32;
+        pv.rollV = clamp((pv.rollV || 0) + (Math.random() < 0.5 ? -1 : 1) * clamp(impact * 0.09, 0.3, 2.6), -2.6, 2.6);
+        pv.health -= impact * (pv.spec?.armored ? 0.35 : 0.9);
+        if (impact > 10) {
+          tr.impact += impact * (pv.mass > 2.5 ? 1.8 : 1.0);
+          this.damagePlayer(clamp(impact * 0.6, 4, 42), 'Столкновение с поездом');
+          this.toast(pv.mass > 2.5 ? 'Тяжёлая техника таранит состав!' : 'Столкновение с поездом!');
+          this.feed('<b>Железная дорога:</b> автомобиль протаранил состав. Сход с рельсов возможен!', true);
+          this.crime(1, 'таран железнодорожного состава');
+        }
+        if (pv.health <= 0 && !pv.wrecked) this._wreckCar(pv);
+        break;
+      }
+    }
   }
 
   _resetTrain() {
     const tr = this.train;
-    tr.derailed = false; tr.derailT = 0; tr.s = tr.L * 0.23; tr.speed = 8; tr.dir = 1; tr.pauseT = 0;
+    tr.derailed = false; tr.derailT = 0; tr.s = tr.L * 0.42; tr.speed = 8; tr.dir = -1; tr.pauseT = 0;
+    tr.impact = 0; tr.reversing = false;
     this.feed('Железнодорожная служба: путь восстановлен, движение возобновлено.');
     this._placeTrain(0.016);
   }
@@ -582,9 +1054,16 @@ export class Game {
   damagePlayer(amount, reason = '') {
     const p = this.player;
     if (p.dead || amount <= 0) return;
-    p.health = Math.max(0, p.health - amount);
+    let dmg = amount;
+    if (p.armor > 0) {
+      const absorbed = Math.min(p.armor, dmg * 0.72);
+      p.armor = Math.max(0, p.armor - absorbed);
+      dmg -= absorbed;
+      if (p.armor <= 0) this.toast('Бронежилет пробит');
+    }
+    p.health = Math.max(0, p.health - dmg);
     p.flash = 1;
-    this.hooks.onDamage?.(amount);
+    this.hooks.onDamage?.(dmg);
     if (p.health <= 0) this._die(reason || 'Тяжёлые ранения');
   }
 
@@ -602,11 +1081,16 @@ export class Game {
 
   _respawn() {
     const p = this.player;
-    p.pos.set(20, GROUND_Y, 38); p.heading = Math.PI; p.speed = 0; p.health = 100; p.dead = false; p.deadTimer = 0;
+    p.pos.set(20, GROUND_Y, 38); p.heading = Math.PI; p.speed = 0; p.health = 100; p.armor = 0; p.dead = false; p.deadTimer = 0;
     p.vy = 0; p.onGround = true; p.cash = Math.max(0, p.cash - (p.deathTitle === 'BUSTED' ? 150 : 100));
     p.mesh.visible = true; p.mesh.rotation.set(0, p.heading, 0); p.mesh.position.copy(p.pos);
+    for (const g of this.guards) this.scene.remove(g.mesh);
+    this.guards.length = 0;
+    for (const b of this.barricades) this._removeBarricade(b);
+    this.barricades.length = 0;
     this.camYaw = 0; this.camPitch = 0.18;
     this.setWantedRaw(0); p.wantedDecay = 0; this.policePlan = null;
+    this.policeSearch = null; p.identified = false; p.policeDesc = null; p.hiddenT = 0;
     this.hooks.onRespawn?.();
     this.feed('Центральная больница Liberty: пациент выписан. Полиция сняла розыск.');
     this.toast('Вы пришли в себя в Алгонкине');
@@ -624,11 +1108,8 @@ export class Game {
     // train loco
     if (!this.train.derailed) {
       const lp = this.train.cars[0].mesh.position;
-      if (this.train.playerDriving) {
-        // can always leave
-        return { obj: this.train, kind: 'train', label: 'Выйти из поезда' };
-      }
-      consider(this.train, 'train', lp.x, lp.z, 9, this.train.playerDriving ? 'Выйти из поезда' : 'Сесть в локомотив LS-7');
+      const moving = Math.abs(this.train.speed) > 7;
+      consider(this.train, 'train', lp.x, lp.z, 9, moving ? 'Дождитесь остановки локомотива' : 'Сесть в локомотив LS-7');
     }
     for (const v of this.vehicles) {
       if (v.isAmbient) continue;
@@ -712,8 +1193,11 @@ export class Game {
   enterVehicle(v) {
     const p = this.player;
     if (v === this.train) {
+      if (this.train.derailed) { this.toast('Состав сошёл с рельсов — посадка невозможна'); return; }
+      if (Math.abs(this.train.speed) > 7) { this.toast('Слишком быстро — дождитесь остановки состава'); return; }
       this.train.playerDriving = true; p.vehicle = this.train; p.mesh.visible = false;
       this.train.throttle = 0;
+      this.train.dir = Math.abs(this.train.speed) < 0.2 ? this.train.dir : Math.sign(this.train.speed);
       this.feed(`<b>Машинист:</b> локомотив LS-7 передан под ваше управление. W/S — тяга и реверс, тормозите заранее перед тупиком.`);
       this.toast('Вы за рулём поезда · W/S — тяга и тормоз');
       this.camYaw = v.cars[0].mesh.rotation.y - Math.PI;
@@ -899,7 +1383,9 @@ export class Game {
       v.mesh.rotation.y = v.heading + Math.PI; v.mesh.rotation.x = v.pitch; v.mesh.rotation.z = v.roll;
       v.mesh.position.copy(v.pos);
       const rotor = v.mesh.userData.rotor, tail = v.mesh.userData.tailRotor;
-      if (rotor) rotor.rotation.y += dt * 34; if (tail) tail.rotation.x += dt * 40;
+      if (rotor) rotor.rotation.y += dt * 34;
+      if (v.mesh.userData.rotor2) v.mesh.userData.rotor2.rotation.y -= dt * 34;
+      if (tail) tail.rotation.x += dt * 40;
       if (v.lightbar) this._blinkLightbar(v, dt);
       return;
     }
@@ -1088,7 +1574,11 @@ export class Game {
             v.mesh.rotation.x = Math.sin(t * 1.1 + v.pos.z) * 0.04;
           } else {
             const rotor = v.mesh.userData.rotor;
-            if (rotor) { rotor.rotation.y += dt * (v.driver === 'police' ? 30 : 0.6); }
+            const live = v.driver === 'police' ? 30 : 1.4;
+            if (rotor) rotor.rotation.y += dt * live;
+            if (v.mesh.userData.rotor2) v.mesh.userData.rotor2.rotation.y -= dt * live;
+            const tail = v.mesh.userData.tailRotor;
+            if (tail) tail.rotation.x += dt * live * 1.4;
             v.mesh.position.copy(v.pos);
             v.mesh.rotation.y = v.heading + Math.PI;
           }
@@ -1181,7 +1671,7 @@ export class Game {
   _planFor(w) {
     const plan = { police: 0, swat: 0, fbi: 0, army: 0, tank: 0, heli: 0 };
     if (w <= 0) return plan;
-    plan.police = w === 1 ? 2 : w === 2 ? 3 : w <= 4 ? 3 : 4;
+    plan.police = w === 1 ? 1 : w === 2 ? 3 : w <= 4 ? 3 : 4;
     if (w >= 3) plan.swat = w >= 5 ? 2 : 1;
     if (w >= 4) plan.fbi = w >= 6 ? 2 : 1;
     if (w >= 5) plan.army = w >= 6 ? 2 : 1;
@@ -1222,6 +1712,18 @@ export class Game {
         this._spawnPoliceUnit(role);
         count[role] = (count[role] || 0) + 1;
         if (this.policeUnits.length >= 4 && role !== 'police') break;
+      }
+    }
+    // the wanted level just dropped: surplus units leave immediately
+    for (const role of Object.keys(plan)) {
+      while ((count[role] || 0) > plan[role]) {
+        const candidates = this.policeUnits.filter(u => u && !u.removed && u.unitRole === role && u !== this.player.vehicle && !u.wrecked);
+        if (!candidates.length) break;
+        const far = candidates.sort((a, b) => dist2d(b.pos, this.player.pos) - dist2d(a.pos, this.player.pos))[0];
+        this.scene.remove(far.mesh); far.removed = true;
+        const vi = this.vehicles.indexOf(far); if (vi >= 0) this.vehicles.splice(vi, 1);
+        const pi = this.policeUnits.indexOf(far); if (pi >= 0) this.policeUnits.splice(pi, 1);
+        count[role]--;
       }
     }
   }
@@ -1349,6 +1851,187 @@ export class Game {
     }
   }
 
+  // ------------------------------------------------------------------ roadblocks & private guards
+  _findBarricadeSpot(center, range = 110) {
+    const p = this.player;
+    const roads = this.world.roads || [];
+    const candidates = [];
+    for (const r of roads) {
+      const horizontal = r.w > r.d;
+      const distRoad = Math.hypot(r.cx - center.x, r.cz - center.z);
+      if (distRoad > range + Math.max(r.w, r.d) * 0.5) continue;
+      for (let i = 0; i < 5; i++) {
+        const along = rand(-0.4, 0.4) * Math.max(r.w, r.d);
+        const x = horizontal ? r.cx + along : r.cx;
+        const z = horizontal ? r.cz : r.cz + along;
+        if (Math.abs(x - r.cx) > r.w / 2 - 3 || Math.abs(z - r.cz) > r.d / 2 - 3) continue;
+        const dPlayer = dist2d({ x, z }, p.pos);
+        if (dPlayer < 42 || dPlayer > range) continue;
+        if (!this.world.isLand(x, z) || this._insideBuilding(x, z, 3.6)) continue;
+        if (this.barricades.some(b => Math.hypot(b.x - x, b.z - z) < 55)) continue;
+        candidates.push({ x, z, horizontal, score: Math.abs(dPlayer - 80) + rand(0, 18) });
+      }
+    }
+    candidates.sort((a, b) => a.score - b.score);
+    return candidates[0] || null;
+  }
+
+  _spawnBarricade() {
+    const p = this.player;
+    const center = this.policeSearch?.center || p.pos;
+    const spot = this._findBarricadeSpot(center);
+    if (!spot) return null;
+    const mesh = createBarricadeMesh();
+    mesh.position.set(spot.x, GROUND_Y - 0.02, spot.z);
+    mesh.rotation.y = spot.horizontal ? Math.PI / 2 : 0;
+    this.scene.add(mesh);
+    const axis = spot.horizontal ? 'z' : 'x';
+    const b = {
+      mesh, x: spot.x, z: spot.z, axis, halfLen: 6.4, halfWidth: 1.35,
+      lights: mesh.userData.lights, born: this.time, phase: Math.random() * 6
+    };
+    this.barricades.push(b);
+    const units = this.policeUnits.filter(u => u && !u.removed && u.unitRole === 'police').length;
+    this.feed('<b>Диспетчер:</b> на маршруте выставлен дорожный блокпост. Оцепление перекрывает полосы.', true);
+    this.toast('Впереди дорожный блокпост');
+    this.callBlipUntil = this.time + 30;
+    if (units === 0 && p.wanted >= 2) this._spawnPoliceUnit('police', 70);
+    return b;
+  }
+
+  _removeBarricade(b) {
+    if (!b) return;
+    if (b.mesh) this.scene.remove(b.mesh);
+    const i = this.barricades.indexOf(b);
+    if (i >= 0) this.barricades.splice(i, 1);
+  }
+
+  _updateBarricades(dt) {
+    const p = this.player;
+    if (p.wanted <= 0) {
+      for (const b of [...this.barricades]) this._removeBarricade(b);
+      this.barricadeCd = 0;
+      return;
+    }
+    const max = p.wanted >= 4 ? 3 : p.wanted >= 2 ? 2 : 0;
+    if (!max) return;
+    if (this.barricades.length < max) {
+      this.barricadeCd -= dt;
+      if (this.barricadeCd <= 0) {
+        this._spawnBarricade();
+        this.barricadeCd = p.wanted >= 3 ? 9 : 16;
+      }
+    }
+    for (const b of this.barricades) {
+      if (b.lights) {
+        b.phase += dt;
+        const on = Math.sin(b.phase * 9) > 0;
+        b.lights.red.emissiveIntensity = on ? 2.4 : 0.15;
+        b.lights.blue.emissiveIntensity = on ? 0.15 : 2.4;
+      }
+      if (dist2d(p.pos, b) > 340) { this._removeBarricade(b); break; }
+    }
+    // physical blockers: cars bounce, the player takes damage and spins out
+    for (const b of this.barricades) {
+      for (const v of this.vehicles) {
+        if (!v || v.removed || v.kind !== 'car' || v.wrecked) continue;
+        const dx = v.pos.x - b.x, dz = v.pos.z - b.z;
+        const along = b.axis === 'x' ? dx : dz;
+        const cross = b.axis === 'x' ? dz : dx;
+        const vHalfAlong = (b.axis === 'x' ? v.halfL : v.halfW) * 0.8;
+        const vHalfCross = (b.axis === 'x' ? v.halfW : v.halfL) * 0.8;
+        if (Math.abs(along) > b.halfLen + vHalfAlong || Math.abs(cross) > b.halfWidth + vHalfCross) continue;
+        const sign = cross >= 0 ? 1 : -1;
+        const push = b.halfWidth + vHalfCross - Math.abs(cross);
+        if (b.axis === 'x') v.pos.z += sign * push; else v.pos.x += sign * push;
+        const impact = Math.abs(v.speed);
+        v.speed *= -0.16;
+        v.rollV = clamp(v.rollV + sign * clamp(impact * 0.12, 0.4, 2.2), -2.4, 2.4);
+        if (v === p.vehicle) {
+          if (impact > 5) this.damagePlayer(clamp(impact * 1.5, 3, 26), 'Столкновение с блокпостом');
+          this.toast('Дорожный блокпост! Объезжайте или тараньте');
+          this.crime(1, 'таран полицейского оцепления');
+        } else if (v.driver === 'ai' && impact > 3) {
+          v.health -= impact * 1.2;
+          if (v.health <= 0 && !v.wrecked) this._wreckCar(v);
+        }
+      }
+      if (!p.vehicle && !p.dead) {
+        const dx = p.pos.x - b.x, dz = p.pos.z - b.z;
+        const along = b.axis === 'x' ? dx : dz, cross = b.axis === 'x' ? dz : dx;
+        if (Math.abs(along) < b.halfLen + 0.5 && Math.abs(cross) < b.halfWidth + 0.5) {
+          const sign = cross >= 0 ? 1 : -1;
+          if (b.axis === 'x') p.pos.z = b.z + sign * (b.halfWidth + 0.6);
+          else p.pos.x = b.x + sign * (b.halfWidth + 0.6);
+        }
+      }
+    }
+  }
+
+  _updateGuards(dt) {
+    const p = this.player;
+    for (let gi = this.guards.length - 1; gi >= 0; gi--) {
+      const g = this.guards[gi];
+      if (g.dead) {
+        g.deadT = (g.deadT || 0) + dt;
+        if (g.deadT > 14) { this.scene.remove(g.mesh); this.guards.splice(gi, 1); }
+        continue;
+      }
+      if (p.dead) { animateHuman(g.mesh, dt, false, false, 1); continue; }
+      let dx = p.pos.x - g.pos.x, dz = p.pos.z - g.pos.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist > 46) {
+        const s = this._supportSpot(4);
+        g.pos.set(s.x, GROUND_Y, s.z);
+      }
+      const followDist = p.vehicle ? 5.5 : 2.8;
+      let moving = false;
+      if (dist > followDist) {
+        const step = Math.min(dist - followDist, 4.9 * dt);
+        const nx = g.pos.x + (dx / (dist || 1)) * step, nz = g.pos.z + (dz / (dist || 1)) * step;
+        if (this.world.isLand(nx, nz) && !this._insideBuilding(nx, nz, 0.5)) {
+          g.pos.x = nx; g.pos.z = nz; moving = true;
+          g.heading += wrap(Math.atan2(dx, dz) - g.heading) * Math.min(1, dt * 9);
+        }
+      }
+      g.mesh.position.copy(g.pos); g.mesh.rotation.y = g.heading;
+      g.mesh.rotation.x = 0;
+      animateHuman(g.mesh, dt, moving, dist > 9, 1, { speed: moving ? 4.9 : 0 });
+      g.shootCd -= dt;
+      if (g.shootCd <= 0) {
+        let target = null, best = 58;
+        for (const u of this.policeUnits) {
+          if (!u || u.removed || u.wrecked || !u.pos) continue;
+          if (u.kind === 'policeHeli' || u.pos.y > 12) continue;
+          const d = dist2d(u.pos, g.pos);
+          if (d < best && this._hasLineOfSight(g.pos, u.pos)) { best = d; target = u; }
+        }
+        if (target) {
+          g.shootCd = rand(0.85, 1.45);
+          const from = new THREE.Vector3(g.pos.x, g.pos.y + 1.35, g.pos.z);
+          const to = new THREE.Vector3(target.pos.x, target.pos.y + 0.8, target.pos.z);
+          const hit = Math.random() < 0.62;
+          this.spawnTracer(from, hit ? to : to.clone().add(new THREE.Vector3(rand(-2, 2), rand(-1, 1), rand(-2, 2))), 0x8df3b0);
+          if (hit) {
+            target.health = (target.health ?? 150) - rand(9, 17);
+            target.smokeT = 0;
+            if (target.health <= 0 && !target.wrecked) this._wreckCar(target);
+          }
+          g.heading = Math.atan2(target.pos.x - g.pos.x, target.pos.z - g.pos.z);
+        } else g.shootCd = 0.5;
+      }
+    }
+    // delivered military hardware is towed away after the contract expires
+    for (const v of [...this.vehicles]) {
+      if (!v || v.removed || !v.deliveryContract) continue;
+      if (this.time - v.deliveredAt > 420 && v !== this.player.vehicle) {
+        this.scene.remove(v.mesh); v.removed = true;
+        const i = this.vehicles.indexOf(v); if (i >= 0) this.vehicles.splice(i, 1);
+        const pi = this.policeUnits.indexOf(v); if (pi >= 0) this.policeUnits.splice(pi, 1);
+      }
+    }
+  }
+
   _policeShoot(v, dist) {
     const p = this.player;
     const tank = v.type === 'army';
@@ -1435,6 +2118,11 @@ export class Game {
     let steer = -clamp(err * 2.0, -1, 1);
     if (Math.abs(err) > 0.9) throttle = 0.55;
     if (Math.abs(err) > 1.75) { throttle = sp > 8 ? -0.5 : 0.35; brake = sp > 14; }
+    // one-star patrol is deliberately soft: no ramming, early braking, no shooting
+    if (p.wanted <= 1) {
+      throttle = Math.min(throttle, 0.6);
+      if (dist < 13) { throttle = 0; brake = sp > 2.4; }
+    }
     const onFoot = !p.vehicle;
     const stopDist = tank ? 34 : onFoot ? (p.wanted <= 2 ? 6.2 : 13) : 4.5;
     if (!tank && dist < stopDist + sp * 0.45) {
@@ -1474,6 +2162,7 @@ export class Game {
     v.mesh.rotation.y = v.heading + Math.PI;
     v.mesh.rotation.x = -0.12; v.mesh.rotation.z = 0.16;
     if (v.mesh.userData.rotor) v.mesh.userData.rotor.rotation.y += dt * 36;
+    if (v.mesh.userData.rotor2) v.mesh.userData.rotor2.rotation.y -= dt * 36;
     if (v.mesh.userData.tailRotor) v.mesh.userData.tailRotor.rotation.x += dt * 44;
     this._blinkLightbar(v, dt);
     // spotlight cone under the helicopter
@@ -1694,6 +2383,59 @@ export class Game {
       a.mesh.rotation.y = -a.angle + Math.PI / 2 + Math.PI;
       a.mesh.rotation.z = -0.16;
     }
+    this._updateLandingJet(dt);
+  }
+
+  _updateLandingJet(dt) {
+    const j = this.landingJet;
+    if (!j) return;
+    const route = this._jetRoute || (this._jetRoute = [
+      [660, 105, 420], [640, 118, 270], [500, 125, 175],
+      [320, 122, 170], [165, 105, 250], [128, 78, 405], [180, 58, 410]
+    ]);
+    if (j.state === 'approach') {
+      j.heading = Math.PI / 2; j.speed = 62; j.roll = 0;
+      j.pos.x += j.speed * dt;
+      const targetY = 1.25 + Math.pow(clamp((470 - j.pos.x) / 292, 0, 1), 1.55) * 54;
+      j.pos.y += (targetY - j.pos.y) * Math.min(1, dt * 2.6);
+      j.pitch = -clamp((j.pos.y - 1.25) / 60, 0, 1) * 0.12;
+      if (j.pos.x >= 470) { j.state = 'rollout'; j.speed = 58; j.pos.y = 1.25; j.pitch = 0.01; }
+    } else if (j.state === 'rollout') {
+      j.speed = Math.max(0, j.speed - 20 * dt);
+      j.pos.x += j.speed * dt; j.pos.y = 1.25; j.pitch = 0.02; j.roll *= 0.9;
+      if (j.speed < 0.4) { j.state = 'wait'; j.wait = 4.5; this.feed('<b>Аэропорт Liberty:</b> борт выполнил посадку и освобождает полосу.', false); }
+    } else if (j.state === 'wait') {
+      j.wait -= dt;
+      if (j.wait <= 0) { j.state = 'takeoff'; j.speed = 0; }
+    } else if (j.state === 'takeoff') {
+      j.speed = Math.min(48, j.speed + 10.5 * dt);
+      j.pos.x += j.speed * dt;
+      if (j.speed > 29) { j.pos.y += 7.5 * dt; j.pitch = -0.16; }
+      if (j.pos.y > 78) { j.state = 'route'; j.wp = 0; }
+    } else {
+      const target = route[j.wp] || route[route.length - 1];
+      const dx = target[0] - j.pos.x, dz = target[2] - j.pos.z;
+      const dist = Math.hypot(dx, dz);
+      const desired = Math.atan2(dx, dz);
+      const err = wrap(desired - j.heading);
+      j.heading += clamp(err, -0.95 * dt, 0.95 * dt);
+      j.roll = clamp(-err * 0.75, -0.65, 0.65);
+      j.pos.x += Math.sin(j.heading) * 65 * dt;
+      j.pos.z += Math.cos(j.heading) * 65 * dt;
+      j.pos.y += clamp(target[1] - j.pos.y, -14 * dt, 14 * dt);
+      j.pitch = clamp((target[1] - j.pos.y) * 0.02, -0.16, 0.18);
+      if (dist < 20) {
+        j.wp++;
+        if (j.wp >= route.length) {
+          j.state = 'approach'; j.pos.set(178, 58, AIRPORT.runwayZ);
+          j.heading = Math.PI / 2; j.speed = 62; j.roll = 0;
+        }
+      }
+    }
+    j.mesh.position.copy(j.pos);
+    j.mesh.rotation.y = j.heading + Math.PI;
+    j.mesh.rotation.x = j.pitch;
+    j.mesh.rotation.z = j.roll;
   }
 
   // ------------------------------------------------------------------ camera
@@ -1775,6 +2517,10 @@ export class Game {
     this._updateVehicles(dt, this.time);
     this._updatePeds(dt);
     this._updatePoliceSpawn(dt);
+    this._updateWitnessCalls(dt);
+    this._updateSearch(dt);
+    this._updateBarricades(dt);
+    this._updateGuards(dt);
     this._updateWantedDecay(dt);
     this._updateFx(dt);
     this._updateAmbient(dt, this.time);
