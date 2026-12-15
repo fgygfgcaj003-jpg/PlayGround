@@ -51,6 +51,11 @@
     </div>
 
     <div id="prompt" class="hidden"><kbd>E</kbd><span id="promptText"></span></div>
+    <div id="arrest" class="hidden">
+      <div class="arrest-top"><span>ЗАДЕРЖАНИЕ</span><b id="arrestLeft">10.0 с</b></div>
+      <div class="arrest-bar"><i id="arrestBar"></i></div>
+      <div class="arrest-hint">Отойдите от полицейского, чтобы прервать задержание</div>
+    </div>
 
     <div id="controls">
       <span><kbd>WASD</kbd> движение</span><span><kbd>Shift</kbd> бег / газ</span><span><kbd>E</kbd> сесть / выйти</span>
@@ -97,7 +102,7 @@
     </div>
     <div class="phone-page hidden" data-phone-page="shop">
       <div class="phone-title">ВЫЗОВ ПОДРАЗДЕЛЕНИЙ</div>
-      <div class="phone-hint">Русская техника и пехота воюют только с полицией и её транспортом. Их гибель и перестрелки повышают розыск.</div>
+      <div class="phone-hint">Вызов всех подразделений — <b>бесплатно</b>. Русская техника и пехота воюют только с полицией и её транспортом; их гибель и перестрелки повышают розыск.</div>
       <div id="allyShop" class="shop-list"></div>
     </div>
     <div class="phone-footer">
@@ -153,6 +158,7 @@
       <div><b>Вертолёт и самолёт</b><span>Пробел — вверх, Ctrl — вниз (на самолёте — высота), W/S — тяга, A/D — поворот. Лопасти ломаются от ударов о здания, машины и землю — вертолёт падает.</span></div>
       <div><b>Телефон и карта</b><span>P — телефон: 911, внешний вид и магазин русских подразделений (пехота, «Тигр», БМД-2, Т-90М, Ка-52, Су-24М). M — большая карта с зоной поиска. G — выстрел.</span></div>
       <div><b>Совет</b><span>Свидетели звонят в 911 с задержкой: патруль узнаёт вашу одежду и машину, а зона поиска растёт, пока вы скрываетесь. Уходите с радара, чтобы звёзды погасли.</span></div>
+      <div><b>Задержание</b><span>Полицейские выходят из машины и подходят к вам пешком. Если вы 10 секунд простоите рядом с офицером — вас задержат (BUSTED). Отойдите, чтобы сбросить таймер.</span></div>
     </div>
   </div>
 
@@ -160,7 +166,12 @@
   <div id="toast"></div>
 
   <div id="touch" aria-hidden="true">
-    <div id="stick"><i id="stickKnob"></i></div>
+    <div id="dpad" aria-label="Стрелки движения">
+      <button data-move="f" class="dp-up" aria-label="Вперёд">▲</button>
+      <button data-move="l" class="dp-left" aria-label="Влево">◀</button>
+      <button data-move="b" class="dp-down" aria-label="Назад">▼</button>
+      <button data-move="r" class="dp-right" aria-label="Вправо">▶</button>
+    </div>
     <div id="touchBtns">
       <button data-touch="interact">E</button>
       <button data-touch="jump">↑</button>

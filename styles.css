@@ -131,6 +131,14 @@ kbd{display:inline-block;min-width:22px;padding:2px 6px;border-radius:4px;backgr
 .map-foot{font-size:10px;color:var(--muted);letter-spacing:.3px}
 .map-foot b{color:#fff}
 
+/* ---------- arrest countdown ---------- */
+#arrest{position:absolute;left:50%;bottom:206px;transform:translateX(-50%);width:min(320px,calc(100vw - 28px));padding:11px 14px;border-radius:12px;background:rgba(20,6,10,.88);border:1px solid rgba(255,77,95,.55);box-shadow:0 10px 30px rgba(0,0,0,.5);text-align:center;pointer-events:none}
+.arrest-top{display:flex;justify-content:space-between;align-items:center;font-size:10.5px;letter-spacing:1.8px;font-weight:800;color:#ff9aa5}
+.arrest-top b{color:#fff;font-size:12px;letter-spacing:.6px}
+.arrest-bar{height:6px;margin:7px 0 6px;border-radius:4px;background:rgba(255,255,255,.12);overflow:hidden}
+.arrest-bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#ff4d5f,#ffb347);border-radius:4px;transition:width .08s linear}
+.arrest-hint{font-size:9.5px;color:#d8b8bd;letter-spacing:.3px}
+
 /* ---------- start screen ---------- */
 #startScreen{position:absolute;inset:0;z-index:50;display:flex;align-items:center;background:linear-gradient(90deg,rgba(4,10,17,.965) 0%,rgba(4,10,17,.88) 31%,rgba(4,10,17,.48) 56%,rgba(4,10,17,.06) 82%);transition:opacity .7s ease,visibility .7s}
 #startScreen.hide{opacity:0;visibility:hidden;pointer-events:none}
@@ -168,8 +176,13 @@ kbd{display:inline-block;min-width:22px;padding:2px 6px;border-radius:4px;backgr
 
 /* ---------- touch ---------- */
 #touch{position:absolute;inset:0;z-index:12;pointer-events:none;display:none}
-#stick{position:absolute;left:24px;bottom:218px;width:118px;height:118px;border-radius:50%;background:rgba(8,17,26,.42);border:1px solid rgba(255,255,255,.25);pointer-events:auto;touch-action:none;backdrop-filter:blur(5px)}
-#stickKnob{position:absolute;left:50%;top:50%;width:48px;height:48px;margin:-24px;border-radius:50%;background:rgba(255,255,255,.72);box-shadow:0 4px 14px rgba(0,0,0,.35)}
+#dpad{position:absolute;left:20px;bottom:206px;width:162px;height:162px;pointer-events:none;touch-action:none;user-select:none}
+#dpad button{position:absolute;width:54px;height:54px;border-radius:14px;border:1px solid rgba(255,255,255,.3);background:rgba(8,17,26,.58);color:#eef5fa;font-size:18px;font-weight:800;line-height:1;pointer-events:auto;touch-action:none;backdrop-filter:blur(6px);box-shadow:0 6px 16px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.08);transition:background .08s,transform .08s,border-color .08s}
+#dpad button:active,#dpad button.down{background:rgba(87,212,255,.62);border-color:rgba(180,235,255,.9);color:#04121d;transform:scale(.94)}
+#dpad .dp-up{left:54px;top:0}
+#dpad .dp-left{left:0;top:54px}
+#dpad .dp-down{left:54px;top:54px}
+#dpad .dp-right{left:108px;top:54px}
 #touchBtns{position:absolute;right:16px;bottom:214px;display:flex;flex-wrap:wrap;gap:8px;width:172px;pointer-events:none;justify-content:flex-end}
 #touchBtns button{width:52px;height:52px;border-radius:50%;border:1px solid rgba(255,255,255,.28);background:rgba(8,17,26,.55);color:#fff;font-weight:800;font-size:15px;pointer-events:auto;touch-action:none;backdrop-filter:blur(6px)}
 #touchBtns button:active{background:rgba(87,212,255,.5)}
@@ -198,7 +211,12 @@ kbd{display:inline-block;min-width:22px;padding:2px 6px;border-radius:4px;backgr
   #toast{top:calc(86px + env(safe-area-inset-top));font-size:11px;padding:8px 14px}
   #prompt{bottom:calc(286px + env(safe-area-inset-bottom));font-size:11px;padding:7px 12px 7px 9px;max-width:calc(100vw - 24px)}
   #prompt kbd{font-size:11px}
-  #stick{bottom:calc(170px + env(safe-area-inset-bottom));left:16px;width:104px;height:104px}
+  #dpad{bottom:calc(158px + env(safe-area-inset-bottom));left:10px;width:144px;height:144px}
+  #dpad button{width:48px;height:48px;font-size:16px;border-radius:12px}
+  #dpad .dp-up{left:48px;top:0}
+  #dpad .dp-left{left:0;top:48px}
+  #dpad .dp-down{left:48px;top:48px}
+  #dpad .dp-right{left:96px;top:48px}
   #touchBtns{bottom:calc(162px + env(safe-area-inset-bottom));right:10px;width:160px}
   #touchBtns button{width:46px;height:46px;font-size:13px}
   #startScreen{background:linear-gradient(180deg,rgba(4,10,17,.93) 0%,rgba(4,10,17,.82) 62%,rgba(4,10,17,.94) 100%);align-items:flex-start;overflow:auto;padding:calc(24px + env(safe-area-inset-top)) 0 24px}
