@@ -5,8 +5,6 @@ const G = (key, make) => { if (!matCache.has(key)) matCache.set(key, make()); re
 export const std = (color, rough = 0.7, metal = 0.05) => G(`s:${color}:${rough}:${metal}`, () => new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal }));
 const basic = (color) => G(`b:${color}`, () => new THREE.MeshBasicMaterial({ color }));
 const glassMat = () => G('glass', () => new THREE.MeshStandardMaterial({ color: 0x102634, roughness: 0.08, metalness: 0.85, transparent: true, opacity: 0.78 }));
-const tireMat = () => G('tire', () => new THREE.MeshStandardMaterial({ color: 0x0c0d0f, roughness: 0.95, metalness: 0.0 }));
-const rimMat = () => G('rim', () => new THREE.MeshStandardMaterial({ color: 0xaeb6bb, roughness: 0.25, metalness: 0.9 }));
 const chromeMat = () => G('chrome', () => new THREE.MeshStandardMaterial({ color: 0xd0d6da, roughness: 0.15, metalness: 0.95 }));
 const darkMat = () => std(0x14181c, 0.62, 0.22);
 
@@ -28,6 +26,108 @@ function addCapsule(parent, r, len, mat, x, y, z, sx = 1, sy = 1, sz = 1, seg = 
 }
 const box = (w, h, d, mat, x, y, z) => { const g = new THREE.Group(); g.position.set(x, y, z); g.add(addBox(g, w, h, d, mat, 0, 0, 0)); return g; };
 // note: helper above kept simple; actual groups are composed inline.
+
+// ============================================================================
+// STATIC BATCHING — merges meshes that share a material inside one rigid group
+// (hugely reduces draw calls without changing the look of the models)
+// ============================================================================
+// Concatenate non-indexed geometries (position/normal/uv) into a single BufferGeometry.
+export function mergeNonIndexed(geos) {
+  let total = 0;
+  for (const g of geos) total += g.attributes.position.count;
+  const pos = new Float32Array(total * 3), nor = new Float32Array(total * 3), uv = new Float32Array(total * 2);
+  let vo = 0;
+  for (const g of geos) {
+    const p = g.attributes.position, n = g.attributes.normal, u = g.attributes.uv;
+    pos.set(p.array, vo * 3);
+    if (n) nor.set(n.array, vo * 3);
+    if (u) uv.set(u.array, vo * 2);
+    vo += p.count;
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  out.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  out.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  out.computeBoundingSphere();
+  return out;
+}
+
+// Merge direct Mesh children of `group` by material, keeping nested Groups (rig joints, wheels, rotors) intact.
+export function batchGroupMeshes(group, skip = null) {
+  const buckets = new Map();
+  for (const child of [...group.children]) {
+    if (!child.isMesh || child.isInstancedMesh || child.children.length > 0) continue;
+    if (skip && skip(child)) continue;
+    const mat = child.material;
+    if (!mat || Array.isArray(mat) || mat.isShaderMaterial) continue;
+    const key = mat.uuid + '|' + (child.castShadow ? 1 : 0) + '|' + (child.receiveShadow ? 1 : 0);
+    let b = buckets.get(key);
+    if (!b) { b = { mat, castShadow: child.castShadow, receiveShadow: child.receiveShadow, children: [] }; buckets.set(key, b); }
+    b.children.push(child);
+  }
+  for (const b of buckets.values()) {
+    if (b.children.length < 2) continue; // nothing to gain
+    const geos = [];
+    for (const child of b.children) {
+      child.updateMatrix();
+      let g = child.geometry.clone();
+      g.applyMatrix4(child.matrix);
+      for (const name of Object.keys(g.attributes)) if (name !== 'position' && name !== 'normal' && name !== 'uv') g.deleteAttribute(name);
+      if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+      if (!g.attributes.normal) g.computeVertexNormals();
+      if (g.index) { const ni = g.toNonIndexed(); g.dispose(); g = ni; }
+      geos.push(g);
+      group.remove(child);
+    }
+    const merged = mergeNonIndexed(geos);
+    for (const g of geos) g.dispose();
+    const mesh = new THREE.Mesh(merged, b.mat);
+    mesh.castShadow = b.castShadow; mesh.receiveShadow = b.receiveShadow;
+    group.add(mesh);
+  }
+  return group;
+}
+
+// Merge all direct mesh children of a rigid body part into ONE vertex-coloured mesh.
+// Keeps every original colour while cutting a human from ~31 draw calls to 11.
+const humanVC = () => G('humanVC', () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0.04 }));
+function mergeRigidColored(group) {
+  const meshes = group.children.filter(c => c.isMesh && c.children.length === 0 && !c.isInstancedMesh &&
+    c.material && !Array.isArray(c.material) && !c.material.isShaderMaterial && c.material.color && !c.material.map);
+  if (meshes.length < 2) return;
+  let total = 0; const prepared = [];
+  for (const m of meshes) {
+    m.updateMatrix();
+    const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+    g.applyMatrix4(m.matrix);
+    const count = g.attributes.position.count;
+    const col = m.material.color;
+    const colors = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) { colors[i * 3] = col.r; colors[i * 3 + 1] = col.g; colors[i * 3 + 2] = col.b; }
+    prepared.push({ g, colors, count });
+    total += count;
+  }
+  const pos = new Float32Array(total * 3), nor = new Float32Array(total * 3), col = new Float32Array(total * 3);
+  let off = 0;
+  for (const p of prepared) {
+    pos.set(p.g.attributes.position.array, off * 3);
+    if (p.g.attributes.normal) { nor.set(p.g.attributes.normal.array, off * 3); }
+    else { p.g.computeVertexNormals(); nor.set(p.g.attributes.normal.array, off * 3); }
+    col.set(p.colors, off * 3);
+    p.g.dispose();
+    off += p.count;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  geo.computeBoundingSphere();
+  const castShadow = meshes.some(m => m.castShadow);
+  for (const m of meshes) { group.remove(m); m.geometry.dispose(); }
+  const mesh = new THREE.Mesh(geo, humanVC());
+  mesh.castShadow = castShadow; mesh.receiveShadow = true;
+  group.add(mesh);
+}
 
 // ============================================================================
 // HUMANS
@@ -81,8 +181,8 @@ export function createHuman(opts = {}) {
   addSphere(head, 0.035, skin, -0.132, 0, 0, 0.55, 1.0, 0.8, 8); // ears
   addSphere(head, 0.035, skin, 0.132, 0, 0, 0.55, 1.0, 0.8, 8);
   // hair: cap + sideburns + back
-  const hairCap = new THREE.Mesh(new THREE.SphereGeometry(0.158, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.56), hair);
-  hairCap.position.set(0, 0.015, -0.004); hairCap.scale.set(0.9, 1.06, 0.97); hairCap.castShadow = true; head.add(hairCap);
+  const hairCap = new THREE.Mesh(new THREE.SphereGeometry(0.158, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.41), hair);
+  hairCap.position.set(0, 0.018, -0.006); hairCap.scale.set(0.9, 1.06, 0.97); hairCap.castShadow = true; head.add(hairCap);
   addSphere(head, 0.13, hair, 0, -0.012, -0.065, 0.92, 0.9, 0.75, 12);
   addBox(head, 0.04, 0.085, 0.04, hair, -0.118, 0.02, 0.04, 0, 0, 0.05, false);
   addBox(head, 0.04, 0.085, 0.04, hair, 0.118, 0.02, 0.04, 0, 0, -0.05, false);
@@ -110,33 +210,86 @@ export function createHuman(opts = {}) {
   }
   const legL = makeLeg(-1), legR = makeLeg(1);
 
-  root.userData.rig = { body, torso, head, armL, armR, legL, legR };
+  root.userData.rig = { body, torso: body, head, armL, armR, legL, legR };
   root.userData.phase = Math.random() * Math.PI * 2;
   root.scale.setScalar(opts.scale ?? 1);
   if (opts.shadow === false) root.traverse(o => { if (o.isMesh) o.castShadow = false; });
+  // one vertex-coloured mesh per rigid body part (huge draw-call win, identical colours)
+  for (const g of [root, body, head, armL.shoulder, armL.elbow, armR.shoulder, armR.elbow, legL.hip, legL.knee, legR.hip, legR.knee]) mergeRigidColored(g);
   return root;
 }
 
-export function animateHuman(root, dt, moving, running = false, speedFactor = 1) {
+// Natural humanoid gait. Character forward is +Z:
+//   negative rotation.x on a hanging limb swings it forward (+Z);
+//   positive rotation.x on knee bends the shin backwards (heel to the rear);
+//   negative rotation.x on elbow bends the forearm forwards (+Z).
+export function animateHuman(root, dt, moving, running = false, speedFactor = 1, extra = null) {
   const rig = root.userData.rig; if (!rig) return;
-  const phase = (root.userData.phase || 0) + dt * (moving ? (running ? 12.5 : 7.6) * speedFactor : 1.4);
-  root.userData.phase = phase;
-  const amp = moving ? (running ? 1.05 : 0.72) : 0.06 * Math.sin(phase);
-  const s = Math.sin(phase);
-  const back = Math.max(0, -s), front = Math.max(0, s);
-  // legs swing forward (positive X) and knees bend during recovery
-  rig.legL.hip.rotation.x = s * (moving ? (running ? 0.95 : 0.62) : 0.02 * s);
-  rig.legR.hip.rotation.x = -s * (moving ? (running ? 0.95 : 0.62) : 0.02 * s);
-  rig.legL.knee.rotation.x = -back * amp * (running ? 1.55 : 1.0);
-  rig.legR.knee.rotation.x = -front * amp * (running ? 1.55 : 1.0);
-  // arms opposite legs, slight elbow bend
-  rig.armL.shoulder.rotation.x = -s * (moving ? (running ? 0.78 : 0.45) : 0.02 * s);
-  rig.armR.shoulder.rotation.x = s * (moving ? (running ? 0.78 : 0.45) : 0.02 * s);
-  rig.armL.elbow.rotation.x = 0.18 + (moving ? 0.35 + front * (running ? 0.7 : 0.25) : 0.02);
-  rig.armR.elbow.rotation.x = 0.18 + (moving ? 0.35 + back * (running ? 0.7 : 0.25) : 0.02);
-  rig.body.rotation.x += ((moving && running ? 0.14 : moving ? 0.05 : 0) - rig.body.rotation.x) * Math.min(1, dt * 8);
-  rig.body.position.y = moving ? Math.abs(Math.sin(phase * 2)) * (running ? 0.035 : 0.02) : Math.sin(phase) * 0.006;
-  rig.head.rotation.x = (moving && running ? -0.07 : 0) - rig.body.rotation.x * 0.6;
+  const st = root.userData.anim || (root.userData.anim = { phase: root.userData.phase || 0, move: 0, run: 0, air: 0, idle: Math.random() * 10 });
+  const sf = Math.max(0.55, Math.min(1.8, speedFactor || 1));
+  const airTarget = extra && extra.air ? 1 : 0;
+  const k = Math.min(1, dt * 11);
+  st.move += ((moving ? 1 : 0) - st.move) * k;
+  st.run += ((moving && running ? 1 : 0) - st.run) * Math.min(1, dt * 8);
+  st.air += (airTarget - st.air) * Math.min(1, dt * 9);
+  st.idle += dt;
+  const mv = st.move, run = st.run, air = st.air;
+  if (mv > 0.02) {
+    const stride = Math.sin(0.55 + run * 0.35);
+    // when actual ground speed is known, derive cadence from stride length so feet don't slide
+    const cadence = (extra && extra.speed != null)
+      ? Math.PI * Math.max(0.35, extra.speed) / (2 * 0.92 * stride)
+      : (9.4 + run * 4.8) * sf;
+    st.phase += dt * cadence * (1 - 0.45 * air);
+  }
+  root.userData.phase = st.phase;
+  const phase = st.phase, s = Math.sin(phase), c = Math.cos(phase);
+
+  // amplitudes blend between idle / walk / run
+  const hipSwing = (0.55 + run * 0.35) * mv * Math.min(1.12, 0.72 + sf * 0.28);
+  const kneeLift = (0.85 + run * 0.80) * mv;
+  const kneeBase = 0.04 + 0.08 * mv;
+  const armSwing = (0.45 + run * 0.35) * mv;
+  const elbowBase = 0.16 + mv * (0.30 + run * 0.42);
+
+  // legs: left leg forward at s > 0, right leg opposite
+  const hipL = -s * hipSwing, hipR = s * hipSwing;
+  // knee flexes while that leg travels forward through the swing phase
+  const swingL = Math.pow(Math.max(0, c), 1.35), swingR = Math.pow(Math.max(0, -c), 1.35);
+  const kneeL = kneeBase + swingL * kneeLift, kneeR = kneeBase + swingR * kneeLift;
+
+  // arms hang opposite to the same-side leg; elbows bend forward
+  const shoulderL = s * armSwing, shoulderR = -s * armSwing;
+  const elbowL = -(elbowBase + (0.08 + run * 0.30) * Math.max(0, -s) * mv);
+  const elbowR = -(elbowBase + (0.08 + run * 0.30) * Math.max(0, s) * mv);
+
+  // airborne pose (jump / fall): knees tucked, arms slightly raised and spread
+  const legAirL = -0.32, legAirR = -0.16, kneeAir = 0.78, armAirL = -0.55, armAirR = -0.38;
+  rig.legL.hip.rotation.x = hipL + (legAirL - hipL) * air;
+  rig.legR.hip.rotation.x = hipR + (legAirR - hipR) * air;
+  rig.legL.knee.rotation.x = kneeL + (kneeAir - kneeL) * air;
+  rig.legR.knee.rotation.x = kneeR + (kneeAir - 0.12 - kneeR) * air;
+
+  rig.armL.shoulder.rotation.x = shoulderL + (armAirL - shoulderL) * air;
+  rig.armR.shoulder.rotation.x = shoulderR + (armAirR - shoulderR) * air;
+  const spread = 0.075 + 0.26 * air + 0.05 * run * mv;
+  rig.armL.shoulder.rotation.z = -spread;
+  rig.armR.shoulder.rotation.z = spread;
+  rig.armL.elbow.rotation.x = elbowL + (-0.55 - elbowL) * air;
+  rig.armR.elbow.rotation.x = elbowR + (-0.48 - elbowR) * air;
+
+  // torso: lean into the stride, counter-twist, gentle side sway and step bounce
+  const lean = mv * (0.045 + run * 0.12) + air * 0.06;
+  rig.body.rotation.x += (lean - rig.body.rotation.x) * Math.min(1, dt * 9);
+  rig.body.rotation.y = s * mv * (0.055 + run * 0.05);
+  rig.body.rotation.z = -s * mv * 0.022;
+  const breath = Math.sin(st.idle * 1.55) * 0.0055 * (1 - mv * 0.7);
+  const bob = -Math.cos(phase * 2) * mv * (0.016 + run * 0.022) * Math.min(1.2, sf);
+  rig.body.position.y = bob + breath;
+  // head stays level and glances around slightly while idle
+  rig.head.rotation.x = -rig.body.rotation.x * 0.72 + Math.sin(st.idle * 0.7) * 0.025 * (1 - mv);
+  rig.head.rotation.y = Math.sin(st.idle * 0.43) * 0.10 * (1 - mv);
+  rig.head.rotation.z = -rig.body.rotation.z * 0.5;
 }
 
 // ============================================================================
@@ -156,11 +309,76 @@ export const VEHICLE_SPECS = {
   bus: { name: 'Городской автобус', shape: 'bus', w: 2.75, l: 10.8, h: 3.1, color: 0xe8ecee, maxSpeed: 24, accel: 7, mass: 3.2, wheelR: 0.52 }
 };
 
+// One-draw-call wheel: tyre tread + alloy rim are painted into a single texture and
+// mapped onto one cylinder (tread on the side band, rim face on both caps).
+const wheelTexture = () => G('wheelTex', () => {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const x = c.getContext('2d');
+  // rubber base
+  x.fillStyle = '#131619'; x.fillRect(0, 0, 128, 128);
+  // tread strip (top 12 px, sampled by the cylindrical side wall)
+  for (let i = 0; i < 32; i++) { x.fillStyle = i % 2 ? '#1b1f24' : '#080a0c'; x.fillRect(i * 4, 0, 2.2, 12); }
+  x.fillStyle = 'rgba(0,0,0,0.35)'; x.fillRect(0, 10, 128, 2);
+  // tyre sidewall ring
+  const cx = 64, cy = 64;
+  let g = x.createRadialGradient(cx, cy, 48, cx, cy, 63);
+  g.addColorStop(0, '#1c2024'); g.addColorStop(0.45, '#15181b'); g.addColorStop(1, '#080a0c');
+  x.fillStyle = g; x.beginPath(); x.arc(cx, cy, 63, 0, Math.PI * 2); x.fill();
+  // alloy rim disc
+  g = x.createRadialGradient(cx - 10, cy - 12, 4, cx, cy, 51);
+  g.addColorStop(0, '#eef2f5'); g.addColorStop(0.45, '#bcc5cc'); g.addColorStop(0.82, '#87919a'); g.addColorStop(1, '#59636c');
+  x.fillStyle = g; x.beginPath(); x.arc(cx, cy, 49, 0, Math.PI * 2); x.fill();
+  // rim lip
+  x.strokeStyle = '#e3e8ec'; x.lineWidth = 2.4; x.beginPath(); x.arc(cx, cy, 46.5, 0, Math.PI * 2); x.stroke();
+  // five dark spoke windows
+  x.fillStyle = '#1d2328';
+  for (let i = 0; i < 5; i++) {
+    const a = i * Math.PI * 2 / 5 - Math.PI / 2;
+    x.beginPath();
+    x.moveTo(cx + Math.cos(a - 0.30) * 15, cy + Math.sin(a - 0.30) * 15);
+    x.lineTo(cx + Math.cos(a - 0.20) * 39, cy + Math.sin(a - 0.20) * 39);
+    x.lineTo(cx + Math.cos(a + 0.20) * 39, cy + Math.sin(a + 0.20) * 39);
+    x.lineTo(cx + Math.cos(a + 0.30) * 15, cy + Math.sin(a + 0.30) * 15);
+    x.closePath(); x.fill();
+  }
+  // brake disc hint behind spokes + hub + bolts
+  x.strokeStyle = 'rgba(255,255,255,0.34)'; x.lineWidth = 2; x.beginPath(); x.arc(cx, cy, 34, 0, Math.PI * 2); x.stroke();
+  g = x.createRadialGradient(cx - 3, cy - 4, 1, cx, cy, 14);
+  g.addColorStop(0, '#d9dfe3'); g.addColorStop(1, '#626d76');
+  x.fillStyle = g; x.beginPath(); x.arc(cx, cy, 13, 0, Math.PI * 2); x.fill();
+  x.fillStyle = '#23292e';
+  for (let i = 0; i < 5; i++) { const a = i * Math.PI * 2 / 5; x.beginPath(); x.arc(cx + Math.cos(a) * 17, cy + Math.sin(a) * 17, 1.7, 0, Math.PI * 2); x.fill(); }
+  x.fillStyle = '#c9a23a'; x.beginPath(); x.arc(cx, cy, 4.6, 0, Math.PI * 2); x.fill();
+  const t = new THREE.CanvasTexture(c);
+  t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; t.needsUpdate = true;
+  return t;
+});
+const wheelMat = () => G('wheelMat', () => new THREE.MeshStandardMaterial({ map: wheelTexture(), roughness: 0.58, metalness: 0.36 }));
+const wheelGeoCache = new Map();
+function makeWheelGeometry(r, width) {
+  const key = `${r.toFixed(3)}:${width.toFixed(3)}`;
+  let g = wheelGeoCache.get(key);
+  if (g) return g;
+  g = new THREE.CylinderGeometry(r, r, width, 18, 1, false);
+  g.rotateZ(Math.PI / 2);
+  const pos = g.attributes.position, nor = g.attributes.normal, uv = g.attributes.uv;
+  for (let i = 0; i < pos.count; i++) {
+    if (Math.abs(nor.getX(i)) > 0.6) {
+      // cap -> circular rim face
+      uv.setXY(i, 0.5 + (pos.getZ(i) / (2 * r)) * 0.98, 0.5 + (pos.getY(i) / (2 * r)) * 0.98);
+    } else {
+      // cylindrical side -> tread strip at the top of the texture
+      uv.setXY(i, uv.getX(i), 0.008 + uv.getY(i) * 0.085);
+    }
+  }
+  g.computeBoundingSphere();
+  wheelGeoCache.set(key, g);
+  return g;
+}
 function makeWheel(parent, x, y, z, r, width = 0.24) {
   const pivot = new THREE.Group(); pivot.position.set(x, y, z); pivot.rotation.order = 'YXZ'; parent.add(pivot);
-  const tire = new THREE.Mesh(new THREE.CylinderGeometry(r, r, width, 18), tireMat()); tire.rotation.z = Math.PI / 2; tire.castShadow = true; pivot.add(tire);
-  const rim = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.6, r * 0.6, width + 0.035, 12), rimMat()); rim.rotation.z = Math.PI / 2; pivot.add(rim);
-  const cap = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.2, r * 0.2, width + 0.06, 8), darkMat()); cap.rotation.z = Math.PI / 2; pivot.add(cap);
+  const tire = new THREE.Mesh(makeWheelGeometry(r, width), wheelMat());
+  tire.castShadow = true; tire.receiveShadow = true; pivot.add(tire);
   return { pivot, tire, radius: r };
 }
 
@@ -195,6 +413,7 @@ export function createVehicleMesh(type, opts = {}) {
     addCyl(turret, 0.03, 0.03, 2.4, darkMat(), -0.55, 1.4, 0.45, 0, 0, 0, 6);
     addBox(root, 0.85, 0.1, 0.15, headMat, -0.75, 1.34, -l / 2 - 0.04, 0, 0, 0, false);
     addBox(root, 0.85, 0.1, 0.15, headMat, 0.75, 1.34, -l / 2 - 0.04, 0, 0, 0, false);
+    batchGroupMeshes(root); batchGroupMeshes(turret);
     root.userData.turret = turret;
     root.userData.wheels = wheels; root.userData.frontWheels = frontWheels; root.userData.spec = spec; root.userData.lightbar = null;
     return root;
@@ -328,6 +547,7 @@ export function createVehicleMesh(type, opts = {}) {
     lightbar = { red, blue };
   }
 
+  batchGroupMeshes(root);
   root.userData.spec = spec; root.userData.wheels = wheels; root.userData.frontWheels = frontWheels; root.userData.lightbar = lightbar;
   root.userData.headMat = headMat; root.userData.tailMat = tailMat;
   return root;
@@ -378,6 +598,7 @@ export function createPlaneMesh(livery = 0xf0f2f1) {
   addSphere(root, 0.1, basic(0x39ff78), 6.75, bodyY + 0.12, 0.4, 1, 1, 1, 6);
   addBox(root, 0.6, 0.14, 0.04, new THREE.MeshBasicMaterial({ color: 0xfff3c9 }), 0, 1.1, -5.1, 0, 0, 0, false);
 
+  batchGroupMeshes(root);
   root.userData.spec = { name: 'Самолёт Shamal', w: 13.4, l: 11.8, h: 4.2, type: 'plane' };
   root.userData.wheels = wheels;
   return root;
@@ -428,6 +649,7 @@ export function createHeliMesh(police = false) {
     addBox(root, 0.5, 0.12, 0.3, blue, 0.27, 2.32, -0.25, 0, 0, 0, false);
     lightbar = { red, blue };
   }
+  batchGroupMeshes(root); batchGroupMeshes(rotor); batchGroupMeshes(tailRotor);
   root.userData.spec = { name: police ? 'Полицейский Maverick' : 'Вертолёт Maverick', w: 2.0, l: 8.0, h: 3.3, type: 'heli' };
   root.userData.rotor = rotor; root.userData.tailRotor = tailRotor; root.userData.lightbar = lightbar;
   return root;
@@ -465,6 +687,7 @@ export function createBoatMesh(kind = 'speedboat') {
     addSphere(root, 0.35, basic(0xffe9b5), 0, 21.2, 15.8, 1, 1, 1, 8);
     addSphere(root, 0.3, basic(0x55ff88), -7.2, 20.8, 20, 1, 1, 1, 8);
     addSphere(root, 0.3, basic(0xff4d4d), 7.2, 20.8, 20, 1, 1, 1, 8);
+    batchGroupMeshes(root);
     root.userData.spec = { name: 'Лайнер Liberty Star', w: 14.4, l: 68, h: 28, type: 'ship' };
     return root;
   }
@@ -502,6 +725,7 @@ export function createBoatMesh(kind = 'speedboat') {
     const red = new THREE.MeshStandardMaterial({ color: 0x45060a, emissive: 0xff1b2b, emissiveIntensity: 1.2 }); const blue = new THREE.MeshStandardMaterial({ color: 0x061a44, emissive: 0x2a6cff, emissiveIntensity: 1.2 });
     addBox(root, 0.3, 0.1, 0.2, red, -0.2, 2.12, -0.55, 0, 0, 0, false); addBox(root, 0.3, 0.1, 0.2, blue, 0.2, 2.12, -0.55, 0, 0, 0, false); lightbar = { red, blue };
   }
+  batchGroupMeshes(root);
   root.userData.spec = { name: kind === 'police' ? 'Полицейский катер' : 'Катер Squalo', w: 2.8, l: 7.6, h: 2.2, type: 'boat' };
   root.userData.lightbar = lightbar;
   return root;
@@ -550,6 +774,7 @@ export function createTrainLocoMesh() {
       const wh = makeWheel(root, sx * 1.25, 0.62, bz + dz, 0.62, 0.24); wheels.push(wh);
     }
   }
+  batchGroupMeshes(root);
   root.userData.spec = { name: 'Локомотив LS-7', w: 3.2, l: 17, h: 4.8, type: 'train' };
   root.userData.wheels = wheels;
   return root;
@@ -578,6 +803,7 @@ export function createTrainWagonMesh(idx = 0) {
     addBox(root, 2.65, 0.4, 3.1, dark, 0, 0.72, bz);
     for (const sx of [-1, 1]) for (const dz of [-0.9, 0.9]) wheels.push(makeWheel(root, sx * 1.22, 0.58, bz + dz, 0.58, 0.24));
   }
+  batchGroupMeshes(root);
   root.userData.spec = { name: `Вагон №${idx + 1}`, w: 3.1, l: 16.6, h: 4.6, type: 'wagon' };
   root.userData.wheels = wheels;
   return root;
