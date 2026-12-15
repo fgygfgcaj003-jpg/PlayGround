@@ -21,7 +21,7 @@ import { World3D } from './game/world3d.js';
 import { SaveStore, newSlotId, formatDate } from './game/save.js';
 import { buildDemoCity } from './game/demo.js';
 import {
-  BUILDINGS, TOOLS, CATEGORIES, CATEGORY_ITEMS, MODES, JAM_LIMIT,
+  BUILDINGS, TOOLS, CATEGORIES, CATEGORY_ITEMS, MODES, JAM_LIMIT, GRID, TILE, START_VIEW,
   fmtMoney, fmtNum, fmtTime, inGrid, tileToWorld, SAVE_VERSION,
 } from './game/config.js';
 import { icon } from './ui/icons.js';
@@ -53,6 +53,7 @@ const state = {
   keys: new Set(),
   drag: null,
   stroke: null,
+  tapPlan: null,
   gesture: null,
   mouse: { x: 0, y: 0 },
   mouseInside: false,
@@ -256,6 +257,11 @@ function renderHUD() {
     </aside>
     <aside class="glass inspect-card hidden" id="inspect-card"></aside>
     <div class="hud-bottom">
+      <div id="plan-chip" class="plan-chip hidden">
+        <span class="plan-chip-ic">${icon('road')}</span>
+        <span id="plan-chip-text"></span>
+        <button type="button" class="plan-chip-cancel" data-act="cancel-plan">Отмена</button>
+      </div>
       <div id="tool-hint" class="tool-hint"></div>
       <div class="glass dock">
         <div class="dock-top">
@@ -284,6 +290,7 @@ function currentToolInfo() {
 
 function costLabel(key, cfg) {
   if (BUILDINGS[key]) return fmtMoney(cfg.cost);
+  if (key === 'bridge') return `${fmtNum(cfg.cost)} ₽ / вода`;
   if (cfg.tileCost) return `от ${fmtNum(cfg.cost)} ₽ / кл.`;
   return cfg.cost ? fmtMoney(cfg.cost) : 'бесплатно';
 }
@@ -353,6 +360,7 @@ function selectItem(key) {
     toast(`${BUILDINGS[key].name} откроется при ${BUILDINGS[key].unlockPop} жителях`, 'warn');
     return;
   }
+  cancelPlan();
   state.selected = key;
   if (TOOLS[key]) {
     if (['road', 'bridge', 'interchange', 'upgrade'].includes(key)) state.category = 'roads';
@@ -413,7 +421,7 @@ function updatePlanCard() {
   let homes = 0, shops = 0, roads = 0, roadTiles = 0;
   for (const b of game.buildingOrder) {
     if (BUILDINGS[b.type].cat === 'homes') homes++;
-    if (['shop', 'farm', 'factory'].includes(b.type)) shops++;
+    if (['shop', 'kiosk', 'farm', 'bath', 'factory'].includes(b.type)) shops++;
   }
   for (const row of game.tiles) for (const t of row) if (t.k === 'road') roadTiles++;
   roads = roadTiles;
@@ -517,18 +525,49 @@ function updateInspectCard() {
 
 // minimap
 let miniCtx = null;
+let miniBase = null;
+let miniBaseCtx = null;
+let miniBaseVers = -1;
+let miniBaseBuildings = -1;
 function bindMinimap() {
   const c = $('minimap');
   if (!c) return;
   miniCtx = c.getContext('2d');
+  if (!miniBase) {
+    miniBase = document.createElement('canvas');
+    miniBase.width = miniBase.height = 288;
+    miniBaseCtx = miniBase.getContext('2d');
+  }
   c.addEventListener('click', (e) => {
     const game = state.game;
     if (!game) return;
     const r = c.getBoundingClientRect();
-    const gx = Math.max(0, Math.min(47, Math.floor(((e.clientX - r.left) / r.width) * 48)));
-    const gz = Math.max(0, Math.min(47, Math.floor(((e.clientY - r.top) / r.height) * 48)));
+    const gx = Math.max(0, Math.min(GRID - 1, Math.floor(((e.clientX - r.left) / r.width) * GRID)));
+    const gz = Math.max(0, Math.min(GRID - 1, Math.floor(((e.clientY - r.top) / r.height) * GRID)));
     world.focusTile(gx, gz);
   });
+}
+
+function drawMiniBase(game) {
+  const S = 288, cell = S / GRID;
+  miniBaseCtx.clearRect(0, 0, S, S);
+  miniBaseCtx.fillStyle = '#6f9a58'; miniBaseCtx.fillRect(0, 0, S, S);
+  for (let z = 0; z < GRID; z++) for (let x = 0; x < GRID; x++) {
+    const t = game.tiles[z]?.[x];
+    if (!t) continue;
+    if (t.k === 'water') { miniBaseCtx.fillStyle = '#4a90b4'; miniBaseCtx.fillRect(x * cell, z * cell, cell + 0.35, cell + 0.35); }
+    else if (t.k === 'road') { miniBaseCtx.fillStyle = t.bridge ? '#b9c1c8' : '#3b4249'; miniBaseCtx.fillRect(x * cell, z * cell, cell + 0.3, cell + 0.3); }
+    else if (t.k === 'interchange') { miniBaseCtx.fillStyle = '#4b535a'; miniBaseCtx.fillRect(x * cell, z * cell, cell + 0.3, cell + 0.3); }
+    if (t.bId) {
+      const b = game.buildings.get(t.bId);
+      if (b) {
+        miniBaseCtx.fillStyle = b.type === 'busstop' ? '#ffd45c' : BUILDINGS[b.type].cat === 'homes' ? '#f1e3c2' : '#ef9a5a';
+        miniBaseCtx.fillRect(x * cell, z * cell, cell + 0.4, cell + 0.4);
+      }
+    }
+  }
+  miniBaseVers = game.vers;
+  miniBaseBuildings = game.buildingOrder.length;
 }
 
 function drawMinimap() {
@@ -536,31 +575,20 @@ function drawMinimap() {
   if (!game || !miniCtx) return;
   const c = $('minimap');
   if (!c) return;
-  const ctx = miniCtx, S = 288, cell = S / 48;
+  const ctx = miniCtx, S = 288, cell = S / GRID;
+  if (!miniBase) return;
+  if (miniBaseVers !== game.vers || miniBaseBuildings !== game.buildingOrder.length) drawMiniBase(game);
   ctx.clearRect(0, 0, S, S);
-  ctx.fillStyle = '#6f9a58'; ctx.fillRect(0, 0, S, S);
-  for (let z = 0; z < 48; z++) for (let x = 0; x < 48; x++) {
-    const t = game.tiles[z][x];
-    if (t.k === 'water') { ctx.fillStyle = '#4a90b4'; ctx.fillRect(x * cell, z * cell, cell + 0.4, cell + 0.4); }
-    else if (t.k === 'road') { ctx.fillStyle = t.bridge ? '#b9c1c8' : '#3b4249'; ctx.fillRect(x * cell, z * cell, cell + 0.3, cell + 0.3); }
-    else if (t.k === 'interchange') { ctx.fillStyle = '#4b535a'; ctx.fillRect(x * cell, z * cell, cell + 0.3, cell + 0.3); }
-    if (t.bId) {
-      const b = game.buildings.get(t.bId);
-      if (b) {
-        ctx.fillStyle = b.type === 'busstop' ? '#ffd45c' : BUILDINGS[b.type].cat === 'homes' ? '#f1e3c2' : '#ef9a5a';
-        ctx.fillRect(x * cell, z * cell, cell + 0.4, cell + 0.4);
-      }
-    }
-  }
+  ctx.drawImage(miniBase, 0, 0);
   for (const v of game.vehicles.values()) {
-    const px = (v.x / 8 + 23.5 + 0.5) * cell, pz = (v.z / 8 + 23.5 + 0.5) * cell;
+    const px = (v.x / TILE + GRID / 2) * cell, pz = (v.z / TILE + GRID / 2) * cell;
     if (v.kind === 'bus') { ctx.fillStyle = '#ffcc33'; ctx.fillRect(px - 2.2, pz - 2.2, 4.4, 4.4); }
     else { ctx.fillStyle = v.state === 'drive' || v.state === 'transition' ? '#ffffff' : '#c7d2d9'; ctx.fillRect(px - 1.1, pz - 1.1, 2.2, 2.2); }
   }
   // camera footprint
   const cc = world.cur;
-  const px = (cc.tx / 8 + 23.5 + 0.5) * cell, pz = (cc.tz / 8 + 23.5 + 0.5) * cell;
-  const rad = Math.max(10, Math.min(150, cc.dist * 0.42));
+  const px = (cc.tx / TILE + GRID / 2) * cell, pz = (cc.tz / TILE + GRID / 2) * cell;
+  const rad = Math.max(7, Math.min(S * 0.46, cc.dist * 0.42 * (cell / 6)));
   ctx.strokeStyle = 'rgba(255,214,107,0.95)'; ctx.lineWidth = 2.5;
   ctx.beginPath(); ctx.ellipse(px, pz, rad, rad * 0.78, 0, 0, Math.PI * 2); ctx.stroke();
   ctx.fillStyle = 'rgba(255,214,107,0.12)'; ctx.fill();
@@ -569,7 +597,8 @@ function drawMinimap() {
 // PART2_MARKER
 // ============================================================ PART 2: INTERACTION, CAMERA, MENUS, LOOP
 
-const DRAG_PAINT = new Set(['road', 'bridge', 'upgrade', 'bulldoze']);
+const PLAN_KINDS = new Set(['road', 'bridge', 'upgrade', 'bulldoze']);
+const DRAG_PAINT = PLAN_KINDS;
 
 function saveGameSilent() {
   const game = state.game;
@@ -733,7 +762,8 @@ function showGameOver(reopened = false) {
   if (!game) return;
   state.gameOverShown = true;
   state.paused = true;
-  state.drag = null; state.stroke = null; state.gesture = null; state.keys.clear();
+  state.drag = null; state.stroke = null; state.tapPlan = null; state.gesture = null; state.keys.clear();
+  hidePlanChip();
   body.classList.remove('jam-active');
   if (game.status === 'failed') { try { store.save(game); } catch { /* ignore */ } }
   const s = game.getStats();
@@ -817,7 +847,8 @@ function updateHoverAt(clientX, clientY) {
     return;
   }
   if (info.kind === 'bridge') {
-    const ok = (t.k === 'water' || t.k === 'grass') && !t.bId && game.budget >= TOOLS.bridge.cost;
+    const cost = t.k === 'water' ? TOOLS.bridge.cost : TOOLS.road.cost;
+    const ok = (t.k === 'water' || t.k === 'grass') && !t.bId && game.budget >= cost;
     world.showHover(single, ok ? 'ok' : 'bad');
     return;
   }
@@ -847,15 +878,10 @@ function updateHoverAt(clientX, clientY) {
   }
   if (info.kind === 'building') {
     const cfg = info.cfg;
-    const cells = [];
-    let allIn = true;
-    for (let dz = 0; dz < cfg.d; dz++) for (let dx = 0; dx < cfg.w; dx++) {
-      const x = tile.gx + dx, z = tile.gz + dz;
-      if (!inGrid(x, z)) { allIn = false; continue; }
-      cells.push({ gx: x, gz: z });
-    }
-    let ok = allIn && game.isUnlocked(info.key) && game.budget >= cfg.cost;
-    if (ok) ok = game.findPlacement(info.key, tile.gx, tile.gz).ok;
+    const near = game.findPlacementNear(info.key, tile.gx, tile.gz);
+    const cells = (near.cells || []).map(([x, z]) => ({ gx: x, gz: z }));
+    if (!cells.length) { world.showHover([], 'none'); return; }
+    const ok = near.ok && game.isUnlocked(info.key) && game.budget >= cfg.cost;
     world.showHover(cells, ok ? 'ok' : 'bad');
     return;
   }
@@ -868,7 +894,7 @@ function refreshHoverIfMouse() {
   }
 }
 
-function applyToolAt(gx, gz) {
+function applyToolAt(gx, gz, opts = {}) {
   const game = state.game;
   if (!game || game.status !== 'active') return { ok: false };
   const info = currentToolInfo();
@@ -878,21 +904,23 @@ function applyToolAt(gx, gz) {
   else if (info.kind === 'upgrade') res = game.upgradeRoad(gx, gz);
   else if (info.kind === 'interchange') res = game.placeInterchange(gx, gz);
   else if (info.kind === 'sign') res = game.placeSign(gx, gz, info.cfg.sign);
-  else if (info.kind === 'building') res = game.placeBuilding(info.key, gx, gz);
+  else if (info.kind === 'building') res = game.placeBuildingNear(info.key, gx, gz);
   else if (info.kind === 'bulldoze') res = game.bulldoze(gx, gz);
 
   if (!res.ok) {
-    if (res.reason && !(state.stroke && info.kind === 'bulldoze')) errorToast(res.reason);
+    if (!opts.quiet && res.reason && !(state.stroke && info.kind === 'bulldoze')) errorToast(res.reason);
     return res;
   }
-  if (info.kind === 'bulldoze') {
-    if (res.refund) toast(`Снесено · +${fmtMoney(res.refund)}`, 'info', 1600);
-  } else if (info.kind === 'building') {
-    toast(`${info.cfg.name} построен`, 'success', 1600);
-  } else if (info.kind === 'interchange') {
-    toast('Кольцевая развязка готова — подведите к ней дороги', 'success', 2800);
-  } else if (info.kind === 'sign') {
-    toast(`${info.cfg.name} установлен`, 'success', 1500);
+  if (!opts.quiet) {
+    if (info.kind === 'bulldoze') {
+      if (res.refund) toast(`Снесено · +${fmtMoney(res.refund)}`, 'info', 1600);
+    } else if (info.kind === 'building') {
+      toast(`${info.cfg.name} построен`, 'success', 1600);
+    } else if (info.kind === 'interchange') {
+      toast('Кольцевая развязка готова — подведите к ней дороги', 'success', 2800);
+    } else if (info.kind === 'sign') {
+      toast(`${info.cfg.name} установлен`, 'success', 1500);
+    }
   }
   if (state.inspectTile) {
     state.inspectHtml = '';
@@ -920,7 +948,7 @@ function* lineCells(a, b) {
   const dx = Math.abs(x1 - x0), sx = x0 < x1 ? 1 : -1;
   const dy = -Math.abs(y1 - y0), sy = y0 < y1 ? 1 : -1;
   let err = dx + dy;
-  for (let guard = 0; guard < 128; guard++) {
+  for (let guard = 0; guard < 256; guard++) {
     yield { gx: x0, gz: y0 };
     if (x0 === x1 && y0 === y1) break;
     const e2 = 2 * err;
@@ -929,30 +957,131 @@ function* lineCells(a, b) {
   }
 }
 
+function planCellCost(info, cell) {
+  const game = state.game;
+  const t = game?.tileAt(cell.gx, cell.gz);
+  if (!t) return { ok: false, cost: 0 };
+  if (info.kind === 'road') return { ok: t.k === 'grass' && !t.bId, cost: TOOLS.road.cost };
+  if (info.kind === 'bridge') {
+    if (t.bId || (t.k !== 'water' && t.k !== 'grass')) return { ok: false, cost: 0 };
+    return { ok: true, cost: t.k === 'water' ? TOOLS.bridge.cost : TOOLS.road.cost };
+  }
+  if (info.kind === 'upgrade') {
+    const lanes = t.lanes || 2;
+    return { ok: t.k === 'road' && lanes < 4, cost: game.upgradeCost(t) };
+  }
+  if (info.kind === 'bulldoze') return { ok: !!(t.bId || t.k === 'road' || t.k === 'interchange'), cost: 0 };
+  return { ok: false, cost: 0 };
+}
+
+function planSummary(info, cells) {
+  let cost = 0, bad = 0;
+  for (const c of cells) {
+    const p = planCellCost(info, c);
+    if (!p.ok) bad++;
+    cost += p.cost;
+  }
+  return { cost, bad, affordable: (state.game?.budget ?? 0) >= cost };
+}
+
+function updatePlanPreview(info, cells, mode = 'draft') {
+  const chip = $('plan-chip');
+  const { cost, bad, affordable } = planSummary(info, cells);
+  const ok = bad === 0 && affordable;
+  world.showHover(cells, ok ? 'ok' : 'bad');
+  if (!chip) return;
+  const text = $('plan-chip-text');
+  if (text) {
+    const verb = mode === 'tap' ? 'Коснитесь конца' : 'Чертёж';
+    text.innerHTML = `<b>${esc(info.cfg.name)}</b> · ${verb}: ${cells.length} кл. · ${cost ? '−' + fmtMoney(cost) : 'бесплатно'}${bad ? ` · <em>${bad} нельзя</em>` : ''}`;
+  }
+  chip.classList.remove('hidden');
+  chip.classList.toggle('bad', !ok);
+}
+
+function hidePlanChip() {
+  const chip = $('plan-chip');
+  if (chip) chip.classList.add('hidden');
+}
+
+function startPlan(tile, mode = 'drag') {
+  const info = currentToolInfo();
+  if (!PLAN_KINDS.has(info.kind)) return false;
+  state.tapPlan = null;
+  state.stroke = {
+    mode, tool: state.selected, start: { gx: tile.gx, gz: tile.gz },
+    cells: [{ gx: tile.gx, gz: tile.gz }], startedAt: performance.now(),
+  };
+  updatePlanPreview(info, state.stroke.cells, mode);
+  return true;
+}
+
+function updatePlan(tile) {
+  const stroke = state.stroke;
+  if (!stroke) return;
+  const info = currentToolInfo();
+  if (stroke.tool !== state.selected) { cancelPlan(); return; }
+  const cells = [...lineCells(stroke.start, tile)];
+  if (cells.length > 192) cells.length = 192;
+  stroke.cells = cells;
+  updatePlanPreview(info, cells, stroke.mode);
+}
+
+function commitPlan() {
+  const stroke = state.stroke;
+  if (!stroke) return;
+  const info = currentToolInfo();
+  if (stroke.tool !== state.selected) { cancelPlan(); return; }
+  state.stroke = null;
+  hidePlanChip();
+  world.showHover([], 'none');
+  let built = 0, spent = 0, refund = 0, reason = '';
+  for (const c of stroke.cells) {
+    const res = applyToolAt(c.gx, c.gz, { quiet: true });
+    if (res.ok) { built++; spent += res.cost || 0; refund += res.refund || 0; }
+    else if (res.reason && !reason) reason = res.reason;
+  }
+  if (!built) {
+    if (reason) errorToast(reason);
+    return;
+  }
+  if (info.kind === 'bulldoze') {
+    if (refund || built > 1) toast(`Снесено: ${built} · +${fmtMoney(refund)}`, 'info', 2200);
+  } else if (built > 1 || spent > 0) {
+    toast(`${info.cfg.name}: ${built} кл. · −${fmtMoney(spent)}${built < stroke.cells.length ? ` · ${stroke.cells.length - built} пропущено` : ''}`, 'success', 2200);
+  }
+  if (state.inspectTile) { state.inspectHtml = ''; updateInspectCard(); }
+  updateToolUI();
+}
+
+function cancelPlan() {
+  state.stroke = null;
+  state.tapPlan = null;
+  hidePlanChip();
+  if (world) world.showHover([], 'none');
+}
+
 function beginStroke(tile) {
-  state.stroke = { lastTile: tile, lastKey: `${tile.gx},${tile.gz}` };
-  applyToolAt(tile.gx, tile.gz);
+  return startPlan(tile, 'drag');
 }
 
 function paintTile(tile) {
-  const stroke = state.stroke;
-  if (!stroke) return;
-  const endKey = `${tile.gx},${tile.gz}`;
-  if (stroke.lastKey === endKey) return;
-  if (stroke.lastTile) {
-    for (const c of lineCells(stroke.lastTile, tile)) {
-      const ck = `${c.gx},${c.gz}`;
-      if (ck === stroke.lastKey) continue;
-      applyToolAt(c.gx, c.gz);
-      stroke.lastKey = ck;
-    }
-  } else {
-    applyToolAt(tile.gx, tile.gz);
-    stroke.lastKey = endKey;
+  updatePlan(tile);
+}
+
+function touchToolTap(tile) {
+  if (!tile) return;
+  const info = currentToolInfo();
+  if (!PLAN_KINDS.has(info.kind) || info.kind === 'bulldoze') { clickAt(tile); return; }
+  const now = performance.now();
+  if (state.stroke && state.stroke.mode === 'tap' && state.stroke.tool === state.selected) {
+    if (now - state.stroke.startedAt > 12000) { startPlan(tile, 'tap'); return; }
+    updatePlan(tile);
+    commitPlan();
+    return;
   }
-  stroke.lastTile = tile;
-  if (state.mouseInside) updateHoverAt(state.mouse.x, state.mouse.y);
-  else world.showHover([{ gx: tile.gx, gz: tile.gz }], 'bad');
+  if (state.stroke) cancelPlan();
+  startPlan(tile, 'tap');
 }
 
 function inspectAction(kind) {
@@ -979,9 +1108,9 @@ function inspectAction(kind) {
 function centerCamera() {
   if (!world) return;
   world.orbit = false;
-  world.desired.tx = 22; world.desired.tz = 4;
+  world.desired.tx = START_VIEW.tx; world.desired.tz = START_VIEW.tz;
   world.desired.az = 0.52; world.desired.el = 0.64;
-  world.desired.dist = window.innerWidth < 800 ? 226 : 174;
+  world.desired.dist = window.innerWidth < 800 ? 240 : 190;
   refreshHoverIfMouse();
 }
 
@@ -1026,8 +1155,10 @@ function startGesture() {
 function cancelPointerWork() {
   state.drag = null;
   state.stroke = null;
+  state.tapPlan = null;
   state.gesture = null;
   state.touchPointers.clear();
+  hidePlanChip();
 }
 
 function onPointerDown(e) {
@@ -1072,18 +1203,19 @@ function onPointerDown(e) {
     if (state.touchPointers.size === 1) {
       const info = currentToolInfo();
       const tile = world.screenToTile(e.clientX, e.clientY, true);
-      state.stroke = null;
       state.gesture = null;
       state.drag = {
         mode: 'touch-pending', pointerId: e.pointerId,
         startX: e.clientX, startY: e.clientY, lastX: e.clientX, lastY: e.clientY,
         tile, toolKind: info.kind, painting: false, moved: false,
       };
+      // Show the footprint on touch too, so a phone player sees exactly which
+      // tiles the object will take before lifting the finger.
+      if (tile) updateHoverAt(e.clientX, e.clientY);
     } else if (state.touchPointers.size === 2) {
       if (state.drag) state.drag = null;
-      state.stroke = null;
+      cancelPlan();
       startGesture();
-      if (world) world.showHover([], 'none');
       state.mouseInside = false;
     }
   }
@@ -1135,7 +1267,7 @@ function onPointerMove(e) {
     const m = touchMidDistAngle();
     if (!m || m.dist < 4) return;
     const g = state.gesture;
-    if (g.prevDist > 4) world.desired.dist = Math.max(15, Math.min(285, world.desired.dist * (g.prevDist / m.dist)));
+    if (g.prevDist > 4) world.desired.dist = Math.max(15, Math.min(900, world.desired.dist * (g.prevDist / m.dist)));
     const dmx = m.midX - g.prevMidX, dmy = m.midY - g.prevMidY;
     if (Math.abs(dmx) + Math.abs(dmy) > 0.01) world.panPixels(dmx, dmy);
     let da = m.angle - g.prevAngle;
@@ -1151,16 +1283,7 @@ function onPointerMove(e) {
   if (!d.moved) {
     if (Math.hypot(e.clientX - d.startX, e.clientY - d.startY) <= 8) return;
     d.moved = true;
-    if (DRAG_PAINT.has(d.toolKind) && d.tile) {
-      d.painting = true;
-      beginStroke(d.tile);
-      world.showHover([], 'none');
-    }
-  }
-  if (d.painting) {
-    const tile = world.screenToTile(e.clientX, e.clientY, true);
-    if (tile) paintTile(tile);
-    return;
+    if (world) world.showHover([], 'none');
   }
   const mdx = e.clientX - d.lastX, mdy = e.clientY - d.lastY;
   d.lastX = e.clientX; d.lastY = e.clientY;
@@ -1176,26 +1299,28 @@ function onPointerUp(e) {
       if (state.touchPointers.size < 2) {
         state.gesture = null;
         state.drag = null;
-        state.stroke = null;
+        cancelPlan();
       }
     } else if (state.drag && state.drag.pointerId === e.pointerId) {
       const d = state.drag;
       state.drag = null;
-      state.stroke = null;
-      if (e.type !== 'pointercancel' && !d.moved && d.mode === 'touch-pending') clickAt(d.tile);
+      if (e.type !== 'pointercancel' && d.painting) commitPlan();
+      else if (e.type !== 'pointercancel' && !d.moved && d.mode === 'touch-pending') touchToolTap(d.tile);
+      if (!state.stroke && world) world.showHover([], 'none');
     }
     if (state.touchPointers.size === 0) state.gesture = null;
-    if (world) world.showHover([], 'none');
     return;
   }
   if (e.pointerType === 'mouse') {
     const d = state.drag;
     if (d) {
       state.drag = null;
-      state.stroke = null;
-      if (e.type !== 'pointercancel' && d.mode === 'maybe-orbit' && !d.moved && d.clickable) clickAt(d.tile);
+      if (e.type !== 'pointercancel' && d.mode === 'paint') commitPlan();
+      else if (e.type !== 'pointercancel' && d.mode === 'maybe-orbit' && !d.moved && d.clickable) clickAt(d.tile);
+      else if (state.stroke) cancelPlan();
+      if (!state.stroke && world) world.showHover([], 'none');
     } else if (state.stroke) {
-      state.stroke = null;
+      commitPlan();
     }
   }
 }
@@ -1306,7 +1431,9 @@ function handleAction(el) {
     return;
   }
   if (act === 'select') { selectItem(el.dataset.key); refreshHoverIfMouse(); return; }
+  if (act === 'cancel-plan') { cancelPlan(); return; }
   if (act === 'category') {
+    cancelPlan();
     state.category = el.dataset.cat;
     renderDock();
     updateToolUI();
@@ -1367,6 +1494,7 @@ function enterGame(game) {
   state.keys.clear();
   state.drag = null;
   state.stroke = null;
+  state.tapPlan = null;
   state.gesture = null;
   state.touchPointers.clear();
   state.pendingDelete = null;
@@ -1380,18 +1508,20 @@ function enterGame(game) {
   world.setGame(game);
   world.orbit = false;
   const mobile = window.innerWidth < 800;
-  world.desired.tx = 22; world.desired.tz = 4;
-  world.desired.dist = mobile ? 226 : 174;
+  world.desired.tx = START_VIEW.tx; world.desired.tz = START_VIEW.tz;
+  world.desired.dist = mobile ? 240 : 190;
   world.desired.az = 0.52; world.desired.el = 0.64;
   world.cur = { ...world.desired };
   world.showHover([], 'none');
+  miniBaseVers = -1;
+  miniBaseBuildings = -1;
   updateHudStats();
   updatePlanCard();
   drawMinimap();
   if (isCoarse) {
     window.setTimeout(() => {
       if (state.screen === 'game' && state.game === game && !state.paused && !state.modal) {
-        toast('Ведите пальцем по земле, чтобы строить. Два пальца — камера и масштаб.', 'info', 5200);
+        toast('Коснитесь клетки, чтобы построить. Для дороги коснитесь начала и конца — появится чертёж. Ведите пальцем — камера, два пальца — масштаб.', 'info', 6200);
       }
     }, 400);
   }
@@ -1414,9 +1544,11 @@ function goLobbyFromGame(save = true) {
   state.keys.clear();
   state.drag = null;
   state.stroke = null;
+  state.tapPlan = null;
   state.gesture = null;
   state.touchPointers.clear();
   state.mouseInside = false;
+  hidePlanChip();
   modalRoot.innerHTML = '';
   body.classList.remove('jam-active');
   if (demoGame && world) {

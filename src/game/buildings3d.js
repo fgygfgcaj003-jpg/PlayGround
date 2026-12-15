@@ -400,6 +400,175 @@ function buildPanel(variant = 0) {
   return g;
 }
 
+function buildDorm(variant = 0) {
+  const g = new THREE.Group();
+  const bodyW = 11.6, bodyD = 8.2, floors = 5, floorH = 2.78;
+  const bodyH = floors * floorH;
+  const cz = -3.0, frontZ = cz + bodyD / 2;
+  addBox(g, bodyW + 0.35, 0.42, bodyD + 0.35, M().foundation, 0, 0.21, cz);
+  // brick ground floor / communal entrance
+  addBox(g, bodyW + 0.22, 1.15, bodyD + 0.22, brickMat('#9d5542'), 0, 0.55, cz);
+  const body = facadeBox(bodyW, bodyH - 1.15, bodyD, { style: 'panel', baysX: 7, floors: 4, seed: 83 + variant * 3, doorBay: 3 });
+  body.position.set(0, 1.15 + (bodyH - 1.15) / 2, cz); g.add(body);
+  addBox(g, bodyW + 0.5, 0.28, bodyD + 0.5, concreteMat('#b9b5a9'), 0, bodyH + 0.14, cz);
+  addFlatRoofDetails(g, bodyW, bodyD, bodyH + 0.3, cz, variant);
+  // long shared balconies with washing lines
+  const wash = new THREE.MeshStandardMaterial({ color: 0xf4efe2, roughness: 0.9, side: THREE.DoubleSide });
+  const washRed = new THREE.MeshStandardMaterial({ color: 0xc45a4a, roughness: 0.85, side: THREE.DoubleSide });
+  for (let f = 1; f < floors; f++) {
+    const y = 1.15 + f * floorH - 0.55;
+    addBox(g, bodyW - 1.5, 0.13, 1.05, concreteMat('#c3c0b5'), 0, y, frontZ + 0.48);
+    addBox(g, bodyW - 1.5, 0.72, 0.06, M().metalDark, 0, y + 0.4, frontZ + 0.96, { cast: false });
+    for (let k = 0; k < 4; k++) {
+      const wx = -bodyW / 2 + 1.6 + k * 2.5 + (f % 2) * 0.4;
+      addBox(g, 1.35, 0.5, 0.03, k % 3 === 0 ? washRed : wash, wx, y + 0.55, frontZ + 1.0, { cast: false });
+    }
+  }
+  // entrance porch and community notice board
+  const doorX = 0.2;
+  addBox(g, 3.2, 0.2, 2.1, concreteMat('#b5b2a8'), doorX, 0.55, frontZ + 1.1);
+  addBox(g, 2.2, 2.3, 0.12, M().doorWood, doorX, 1.6, frontZ + 0.08, { cast: false });
+  addBox(g, 3.0, 0.18, 1.2, M().trim, doorX, 2.9, frontZ + 0.7);
+  const sign = signPlane('ОБЩЕЖИТИЕ', { bg: '#2f5f8f', fg: '#fff7e8', border: '#d8e6f2', width: 384, height: 110 }, 3.2, 0.92);
+  sign.position.set(doorX, 3.35, frontZ + 0.16); g.add(sign);
+  addBox(g, 0.1, 1.5, 0.1, M().metalDark, -6.4, 0.9, 2.9);
+  addBox(g, 1.6, 1.0, 0.08, M().trim, -6.4, 1.75, 2.9);
+  // yard: parking, bikes, bins, trees
+  addParkingLot(g, 'dorm', { pad: '#4b4e50' });
+  addDriveway(g, doorX, 1.25, 2.25, 1.7, concreteMat('#c4c1b6'));
+  for (const bx of [-5.4, -3.6]) {
+    addCyl(g, 0.04, 0.04, 1.5, M().metalDark, bx, 0.75, 6.2, { seg: 5, rz: Math.PI / 2, cast: false });
+    addCyl(g, 0.5, 0.5, 0.07, M().metalDark, bx + 0.45, 0.5, 6.2, { seg: 10, cast: false });
+  }
+  for (const bx of [4.6, 5.3]) addBox(g, 0.8, 1.2, 0.8, M().green, bx, 0.6, 6.4);
+  addTree(g, -7.0, -6.2, 0.8, variant, 0.05);
+  addTree(g, 7.0, -6.0, 0.72, variant + 1, 0.05);
+  addLampPost(g, 6.8, 6.9, 3.2);
+  return g;
+}
+
+function buildBrezhnevka(variant = 0) {
+  const g = new THREE.Group();
+  const bodyW = 11.0, bodyD = 8.5, floors = 9, floorH = 2.82;
+  const bodyH = floors * floorH;
+  const cz = -2.85, frontZ = cz + bodyD / 2;
+  addBox(g, bodyW + 0.4, 0.5, bodyD + 0.4, M().foundation, 0, 0.25, cz);
+  const body = facadeBox(bodyW, bodyH, bodyD, { style: 'panel', baysX: 6, floors, seed: 97 + variant * 7, doorBay: 2 });
+  body.position.set(0, 0.45 + bodyH / 2, cz); g.add(body);
+  addBox(g, bodyW + 0.55, 0.32, bodyD + 0.55, concreteMat('#b7b4a9'), 0, 0.45 + bodyH + 0.14, cz);
+  addFlatRoofDetails(g, bodyW, bodyD, 0.45 + bodyH + 0.32, cz, variant);
+  // lift/stair tower on the left, protruding past the facade
+  const liftW = 2.5, liftD = 3.0;
+  addBox(g, liftW, bodyH + 1.2, liftD, concreteMat('#c2beb1'), -bodyW / 2 - 0.7, (bodyH + 1.2) / 2, cz - 0.8);
+  addBox(g, liftW + 0.4, 0.3, liftD + 0.4, M().roofDark, -bodyW / 2 - 0.7, bodyH + 1.32, cz - 0.8);
+  for (let f = 0; f < floors; f++) {
+    addBox(g, 0.9, 1.0, 0.08, M().glass, -bodyW / 2 - 0.7, 1.4 + f * floorH, cz - 0.8 + liftD / 2 + 0.02, { cast: false });
+  }
+  // loggia stacks on the right side
+  for (let f = 1; f < floors; f++) {
+    const y = 0.45 + f * floorH + 0.1;
+    for (const bx of [1.8, 4.05]) {
+      addBox(g, 1.75, 0.13, 0.9, concreteMat('#c6c2b6'), bx, y, frontZ + 0.42);
+      addBox(g, 1.75, 0.82, 0.06, concreteMat('#9aa0a0'), bx, y + 0.47, frontZ + 0.9, { cast: false });
+    }
+  }
+  // ground-floor shop with awning
+  addBox(g, 4.2, 2.4, 0.12, M().glassWarm, 3.05, 1.65, frontZ + 0.05, { cast: false });
+  addBox(g, 4.4, 0.16, 1.0, M().awning, 3.05, 3.0, frontZ + 0.55);
+  const sign = signPlane('ПРОДУКТЫ', { bg: '#1f6f8f', fg: '#fff6df', sub: '24 ЧАСА', border: '#ccecf4', width: 512, height: 180 }, 4.6, 1.55);
+  sign.position.set(3.05, 3.85, frontZ + 0.08); g.add(sign);
+  // entrance
+  addBox(g, 2.5, 0.2, 1.7, concreteMat('#b9b6aa'), -0.4, 0.4, frontZ + 0.9);
+  addBox(g, 1.45, 2.2, 0.1, M().doorWood, -0.4, 1.45, frontZ + 0.06, { cast: false });
+  addBox(g, 2.4, 0.18, 1.0, M().trim, -0.4, 2.75, frontZ + 0.45);
+  // grounds
+  addParkingLot(g, 'brezhnevka', { pad: '#3c4248' });
+  addDriveway(g, -0.4, 1.3, 2.2, 1.8, concreteMat('#c4c1b6'));
+  bench(g, -6.2, 1.6, 0.3); bench(g, 6.2, 1.6, -0.3);
+  for (const x of [-7.0, 7.0]) addTree(g, x, -6.1, 0.9, variant + (x > 0 ? 1 : 0), 0.05);
+  addShrub(g, 0.6, 1.25, 1.0); addShrub(g, 5.4, 1.25, 0.9);
+  for (const x of [-6.6, 6.6]) addLampPost(g, x, 6.9, 3.6);
+  return g;
+}
+
+function buildKiosk(variant = 0) {
+  const g = new THREE.Group();
+  const bodyW = 4.4, bodyD = 2.9, bodyH = 2.75;
+  const cz = -1.0, frontZ = cz + bodyD / 2;
+  addBox(g, bodyW + 0.3, 0.18, bodyD + 0.3, concreteMat('#b9b5aa'), 0, 0.09, cz);
+  addBox(g, bodyW, bodyH, bodyD, woodMat('#8f6b45'), 0, 0.18 + bodyH / 2, cz);
+  addBox(g, bodyW + 0.35, 0.24, bodyD + 0.35, M().roofDark, 0, 0.18 + bodyH + 0.12, cz);
+  // serving window and counter
+  addBox(g, 2.6, 1.15, 0.12, M().glassWarm, -0.3, 1.85, frontZ + 0.06, { cast: false });
+  addBox(g, 2.9, 0.16, 0.45, M().trim, -0.3, 1.25, frontZ + 0.25);
+  addBox(g, 2.7, 0.72, 0.05, M().metalDark, -0.3, 1.85, frontZ + 0.13, { cast: false });
+  // striped awning
+  for (let i = 0; i < 5; i++) {
+    addBox(g, 1.02, 0.12, 1.25, i % 2 ? M().trim : M().awning, -2.06 + i * 1.03, 2.7, frontZ + 0.5, { rx: 0.28 });
+  }
+  addBox(g, 5.2, 0.1, 0.1, M().metalDark, 0, 2.55, frontZ + 1.1, { cast: false });
+  // signs
+  const sign = signPlane('ПРОДУКТЫ', { bg: '#c53a2f', fg: '#fff7e8', sub: 'ЛАРЁК · 24 ЧАСА', border: '#ffe2b0', width: 512, height: 170 }, 3.4, 1.15);
+  sign.position.set(0, 3.35, frontZ + 0.02); g.add(sign);
+  addBox(g, 3.55, 1.22, 0.12, M().metalDark, 0, 3.35, frontZ - 0.1);
+  // crates, fridge and bin
+  addBox(g, 0.75, 0.6, 0.75, M().blue, 2.55, 0.48, frontZ + 0.55);
+  for (let i = 0; i < 3; i++) addBox(g, 0.62, 0.34, 0.44, woodMat('#b08a5c'), -2.7 + i * 0.7, 0.35, 3.1);
+  addCyl(g, 0.28, 0.24, 0.85, M().metalDark, 3.2, 0.6, 3.0, { seg: 10 });
+  addTree(g, -3.1, -2.9, 0.55, variant, 0.05);
+  addParkingLot(g, 'kiosk', { pad: '#3b4147' });
+  return g;
+}
+
+function buildBath(variant = 0) {
+  const g = new THREE.Group();
+  const bodyW = 10.2, bodyD = 7.2, floorH = 3.15, floors = 2;
+  const bodyH = floorH * floors;
+  const cz = -2.55, frontZ = cz + bodyD / 2;
+  addBox(g, bodyW + 0.4, 0.45, bodyD + 0.4, M().foundation, 0, 0.225, cz);
+  addBox(g, bodyW, bodyH, bodyD, brickMat('#98513d'), 0, 0.45 + bodyH / 2, cz);
+  addBox(g, bodyW + 0.5, 0.3, bodyD + 0.5, concreteMat('#b6b1a4'), 0, 0.45 + bodyH + 0.15, cz);
+  // roof with raised vent lantern
+  addBox(g, bodyW + 0.9, 0.22, bodyD + 0.9, M().roofDark, 0, 0.45 + bodyH + 0.36, cz);
+  addBox(g, 3.4, 1.0, 2.2, concreteMat('#c0bbae'), 0, 0.45 + bodyH + 0.9, cz - 0.4);
+  addBox(g, 3.7, 0.2, 2.5, M().roofDark, 0, 0.45 + bodyH + 1.45, cz - 0.4);
+  for (let i = 0; i < 3; i++) addBox(g, 0.55, 0.8, 0.1, M().metalDark, -1.0 + i * 1.0, 0.45 + bodyH + 0.85, cz - 0.4 + 1.15, { cast: false });
+  // windows with white frames (two rows)
+  for (let f = 0; f < floors; f++) {
+    for (let i = 0; i < 4; i++) {
+      const wx = -3.8 + i * 2.5, wy = 1.75 + f * floorH;
+      addBox(g, 1.05, 1.25, 0.08, M().frame, wx, wy, frontZ + 0.03, { cast: false });
+      addBox(g, 0.88, 1.08, 0.1, M().glassWarm, wx, wy, frontZ + 0.07, { cast: false });
+      addBox(g, 0.06, 1.08, 0.12, M().frame, wx, wy, frontZ + 0.1, { cast: false });
+    }
+  }
+  // entrance portico + sign
+  addBox(g, 3.0, 0.22, 2.2, concreteMat('#c5c0b3'), 0, 0.46, frontZ + 1.0);
+  addBox(g, 1.7, 2.45, 0.12, M().doorWood, 0, 1.65, frontZ + 0.06, { cast: false });
+  addBox(g, 3.2, 0.2, 1.2, M().trim, 0, 3.0, frontZ + 0.55);
+  const sign = signPlane('БАНЯ', { bg: '#8a3f2d', fg: '#fff2da', sub: 'ПАРНАЯ · САУНА', border: '#f0d6a8', width: 512, height: 170 }, 4.0, 1.35);
+  sign.position.set(0, 3.75, frontZ + 0.08); g.add(sign);
+  addBox(g, 4.15, 1.42, 0.12, M().metalDark, 0, 3.75, frontZ - 0.02);
+  // tall brick chimney
+  addCyl(g, 0.62, 0.82, 7.4, brickMat('#8d4837'), -bodyW / 2 - 0.35, 3.9, cz - 1.1, { seg: 12 });
+  addCyl(g, 0.9, 0.78, 0.4, M().trim, -bodyW / 2 - 0.35, 7.7, cz - 1.1, { seg: 12 });
+  // wooden sauna annex
+  addBox(g, 3.2, 3.2, 4.4, woodMat('#8a623d'), bodyW / 2 + 1.2, 1.6, cz + 0.4);
+  addGable(g, 3.8, 1.1, 4.9, roofMat('dark'), bodyW / 2 + 1.2, 3.2, cz + 0.4);
+  // steam puffs
+  const steam = new THREE.MeshStandardMaterial({ color: 0xf2f7f8, transparent: true, opacity: 0.4, roughness: 1, depthWrite: false });
+  for (let i = 0; i < 4; i++) addSphere(g, 0.7 - i * 0.11, steam, -bodyW / 2 - 0.35 + i * 0.4, 8.2 + i * 0.75, cz - 1.1 - i * 0.2, { cast: false });
+  // grounds, fence and parking
+  addParkingLot(g, 'bath', { pad: '#4a4a48' });
+  addDriveway(g, 0, 1.35, 2.4, 2.0, concreteMat('#c6bfae'));
+  addTree(g, -7.0, -6.3, 0.85, variant, 0.05);
+  addTree(g, 7.0, -6.1, 0.8, variant + 1, 0.05);
+  addTree(g, 7.2, 1.2, 0.6, 2, 0.05);
+  bench(g, -5.8, 2.1, 0.3);
+  addLampPost(g, 5.2, 6.8, 3.4);
+  return g;
+}
+
 function buildStalin(variant = 0) {
   const g = new THREE.Group();
   const baseH = 0.45;
@@ -793,10 +962,14 @@ export function createBuildingMesh(type, variant = 0) {
     case 'townhouse': g = buildTownhouse(); break;
     case 'three': g = buildThree(variant); break;
     case 'panel': g = buildPanel(variant); break;
+    case 'dorm': g = buildDorm(variant); break;
     case 'stalin': g = buildStalin(variant); break;
+    case 'brezhnevka': g = buildBrezhnevka(variant); break;
     case 'metropolis': g = buildMetropolis(variant); break;
     case 'shop': g = buildShop(variant); break;
+    case 'kiosk': g = buildKiosk(variant); break;
     case 'farm': g = buildFarm(variant); break;
+    case 'bath': g = buildBath(variant); break;
     case 'factory': g = buildFactory(variant); break;
     case 'busstop': g = buildBusStop(); break;
     default: g = new THREE.Group();

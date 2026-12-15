@@ -908,6 +908,42 @@ body.jam-active #vignette {
 .tool-hint b { color: #fff; font-weight: 800; }
 .tool-hint .hint-cost { color: #ffd071; font-weight: 800; white-space: nowrap; }
 
+/* road blueprint / tap-line plan */
+.plan-chip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(780px, 100%);
+  padding: 8px 10px 8px 12px;
+  border-radius: 14px;
+  background: rgba(8, 18, 24, 0.9);
+  border: 1px solid rgba(124, 242, 164, 0.4);
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.32);
+  color: #dcecf2;
+  font-size: 12.5px;
+  line-height: 1.3;
+  pointer-events: auto;
+}
+.plan-chip.hidden { display: none; }
+.plan-chip.bad { border-color: rgba(255, 107, 94, 0.55); }
+.plan-chip b { color: #fff; }
+.plan-chip em { color: #ff9a8f; font-style: normal; font-weight: 700; }
+.plan-chip-ic { display: grid; place-items: center; color: #7cf2a4; }
+.plan-chip-ic .ic { width: 16px; height: 16px; }
+.plan-chip-cancel {
+  flex: none;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffe1dc;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.plan-chip-cancel:active { transform: scale(0.97); }
+
 .dock {
   width: 100%;
   padding: 10px 12px 12px;
@@ -1419,6 +1455,14 @@ body.jam-active #vignette {
     -webkit-box-orient: vertical;
     overflow: hidden;
   }
+  .plan-chip {
+    width: 100%;
+    font-size: 11.5px;
+    padding: 7px 8px 7px 10px;
+    border-radius: 12px;
+    gap: 7px;
+  }
+  .plan-chip-cancel { height: 28px; padding: 0 10px; font-size: 11.5px; }
   .dock {
     width: 100%;
     padding: 8px 8px calc(8px + var(--safe-b));

@@ -3,12 +3,14 @@ import { BUILDINGS } from './config.js';
 // Parking layouts are defined in "front = south (+z)" lot coordinates so the
 // simulation can reserve parking spaces without touching the renderer.
 export const PARKING_Z = {
-  cottage: 1.55, townhouse: 2.3, three: 1.95, panel: 5.25, stalin: 5.35, metropolis: 5.25,
-  shop: 4.95, farm: 4.9, factory: 4.9,
+  cottage: 1.55, townhouse: 2.3, three: 1.95, panel: 5.25, dorm: 5.15, stalin: 5.35,
+  brezhnevka: 5.2, metropolis: 5.25,
+  shop: 4.95, kiosk: 3.4, farm: 4.9, bath: 4.9, factory: 4.9,
 };
 export const SLOT_SPACING = {
-  cottage: 2.2, townhouse: 3.8, three: 2.3, panel: 2.16, stalin: 2.22, metropolis: 1.94,
-  shop: 2.3, farm: 3.0, factory: 3.0,
+  cottage: 2.2, townhouse: 3.8, three: 2.3, panel: 2.16, dorm: 2.35, stalin: 2.22,
+  brezhnevka: 1.98, metropolis: 1.94,
+  shop: 2.3, kiosk: 2.1, farm: 3.0, bath: 2.4, factory: 3.0,
 };
 
 export function slotLayout(type) {

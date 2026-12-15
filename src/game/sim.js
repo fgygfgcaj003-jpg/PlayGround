@@ -140,10 +140,30 @@ export class CityGame {
     this.rng = mulberry32(this.seed);
     this.createdAt = data.createdAt || Date.now();
     this.savedAt = data.savedAt || Date.now();
-    this.tiles = data.tiles.map(row => row.map(t => ({ ...t })));
+    // Older versions stored a 48×48 map. Centre it inside the open world so
+    // existing cities survive the enlargement, and fill the new outskirts with
+    // the matching river/grass landscape.
+    const srcTiles = Array.isArray(data.tiles) ? data.tiles : [];
+    const srcN = srcTiles.length;
+    const srcW = srcTiles[0]?.length || 0;
+    const shift = Math.round((GRID - srcN) / 2);
+    if (srcN !== GRID || srcW !== GRID) {
+      this.tiles = [];
+      for (let z = 0; z < GRID; z++) {
+        const row = [];
+        for (let x = 0; x < GRID; x++) {
+          const src = srcTiles[z - shift]?.[x - shift];
+          if (src) row.push({ ...src });
+          else row.push(Math.abs(x - riverX(z)) <= RIVER_HALF_TILES ? { k: 'water' } : { k: 'grass' });
+        }
+        this.tiles.push(row);
+      }
+    } else {
+      this.tiles = srcTiles.map(row => row.map(t => ({ ...t })));
+    }
     this.buildings = new Map();
     this.buildingOrder = [];
-    this.interchanges = (data.interchanges || []).map(i => ({ ...i }));
+    this.interchanges = (data.interchanges || []).map(i => ({ ...i, ix: i.ix + shift, iz: i.iz + shift }));
     this.stats = {
       incomeTotal: 0, moneyEarned: 0, trips: 0, busRides: 0, busTripsAvoided: 0,
       buildingsBuilt: 0, roadsBuilt: 0, jamCount: 0, busLaunched: 0, peakPop: 0,
@@ -169,10 +189,21 @@ export class CityGame {
     this.inEdges = new Map();
 
     for (const bd of (data.buildings || [])) {
-      const b = this._makeBuildingRecord(bd.id, bd.type, bd.gx, bd.gz, bd.side, bd.accessIdx, bd.seq);
-      // Mark tiles with the building id (tiles are saved too, this keeps ids consistent).
+      const cfg = BUILDINGS[bd.type];
+      if (!cfg) continue; // Drop objects from unknown/removed building types.
+      const b = this._makeBuildingRecord(bd.id, bd.type, bd.gx + shift, bd.gz + shift, bd.side, bd.accessIdx, bd.seq);
       this.buildings.set(b.id, b);
       this.buildingOrder.push(b);
+    }
+    // Occupancy is rebuilt from the authoritative building list: saved tiles can
+    // carry stale bId markers (e.g. after demolishing in an older build), which
+    // used to block free land with a phantom "Участок занят".
+    for (let z = 0; z < GRID; z++) for (let x = 0; x < GRID; x++) {
+      const t = this.tiles[z][x];
+      if (t.bId) delete t.bId;
+    }
+    for (const b of this.buildingOrder) {
+      for (const [x, z] of this._cellsForFootprint(b.gx, b.gz, b.w, b.d) || []) this.tiles[z][x].bId = b.id;
     }
     this.rebuildGraph();
     for (const b of this.buildingOrder) if (BUILDINGS[b.type].cat === 'homes') this.spawnCarsForHome(b, true);
@@ -324,19 +355,86 @@ export class CityGame {
     return best;
   }
 
+  // What blocks a single tile for a new building. Also self-heals stale
+  // occupancy markers left by older saves (bId without a real building).
+  tileBlock(x, z) {
+    if (!inGrid(x, z)) return { kind: 'outside', label: 'край карты' };
+    const t = this.tiles[z][x];
+    if (t.bId) {
+      const b = this.buildings.get(t.bId);
+      if (b) return { kind: 'building', label: BUILDINGS[b.type]?.name || 'здание', bId: t.bId };
+      delete t.bId;
+    }
+    if (t.k === 'road') return { kind: 'road', label: t.bridge ? 'мост' : 'дорога' };
+    if (t.k === 'interchange') return { kind: 'interchange', label: 'развязка' };
+    if (t.k === 'water') return { kind: 'water', label: 'вода' };
+    if (t.k !== 'grass') return { kind: 'terrain', label: 'рельеф' };
+    return null;
+  }
+
+  _placementError(blockers) {
+    const first = blockers[0];
+    if (!first) return 'Участок занят';
+    if (first.kind === 'building') return `Здесь уже стоит «${first.label}» — подвиньте объект`;
+    if (first.kind === 'road') return 'Участок задевает дорогу — отступите от проезжей части';
+    if (first.kind === 'interchange') return 'Участок задевает развязку — выберите другое место';
+    if (first.kind === 'water') return 'Участок уходит в воду — выберите берег';
+    if (first.kind === 'outside') return 'Участок выходит за край карты';
+    return 'Участок занят';
+  }
+
   findPlacement(type, gx, gz) {
     const cfg = BUILDINGS[type] || TOOLS[type];
     if (!cfg) return { ok: false, reason: 'Неизвестный объект' };
     const w = cfg.w || 1, d = cfg.d || 1;
     const cells = this._cellsForFootprint(gx, gz, w, d);
     if (!cells) return { ok: false, reason: 'За границей города' };
+    const blockers = [];
     for (const [x, z] of cells) {
-      const t = this.tiles[z][x];
-      if (t.k !== 'grass' || t.bId) return { ok: false, reason: 'Участок занят' };
+      const hit = this.tileBlock(x, z);
+      if (hit) blockers.push({ x, z, ...hit });
+    }
+    if (blockers.length) {
+      return {
+        ok: false, reason: this._placementError(blockers), w, d, cells,
+        blocked: blockers.map(b => ({ gx: b.x, gz: b.z, kind: b.kind, label: b.label })),
+      };
     }
     const acc = this.findAccess(gx, gz, w, d);
-    if (!acc) return { ok: false, reason: (w === d ? 'Нужна дорога рядом с участком' : 'Нужна дорога с севера или юга участка') };
-    return { ok: true, ...acc, w, d, cells };
+    if (!acc) return { ok: false, reason: (w === d ? 'Нужна дорога рядом с участком' : 'Нужна дорога с севера или юга участка'), w, d, cells };
+    return { ok: true, ...acc, w, d, cells, gx, gz };
+  }
+
+  // Placement anchored at the tapped tile: the footprint is centred on the tap
+  // when possible and snaps slightly so the whole building always covers the
+  // tile the player touched. This stops "Участок занят" when the tap itself is
+  // free but a corner of the footprint touches a road or a neighbouring house.
+  findPlacementNear(type, gx, gz) {
+    const cfg = BUILDINGS[type];
+    if (!cfg) return this.findPlacement(type, gx, gz);
+    const w = cfg.w || 1, d = cfg.d || 1;
+    const idealX = gx - Math.floor((w - 1) / 2);
+    const idealZ = gz - Math.floor((d - 1) / 2);
+    const cands = [];
+    for (let oz = gz - (d - 1); oz <= gz; oz++) {
+      for (let ox = gx - (w - 1); ox <= gx; ox++) {
+        cands.push({ ox, oz, score: Math.abs(ox - idealX) + Math.abs(oz - idealZ) });
+      }
+    }
+    cands.sort((a, b) => a.score - b.score || a.oz - b.oz || a.ox - b.ox);
+    let centeredMiss = null;
+    for (const c of cands) {
+      const res = this.findPlacement(type, c.ox, c.oz);
+      if (c.ox === idealX && c.oz === idealZ) centeredMiss = res;
+      if (res.ok) return { ...res, gx: c.ox, gz: c.oz, snapped: c.ox !== idealX || c.oz !== idealZ };
+    }
+    return centeredMiss || this.findPlacement(type, gx, gz);
+  }
+
+  placeBuildingNear(type, gx, gz) {
+    const res = this.findPlacementNear(type, gx, gz);
+    if (!res.ok) return res;
+    return this.placeBuilding(type, res.gx, res.gz);
   }
 
   _makeBuildingRecord(id, type, gx, gz, side, accessIdx, seq) {
@@ -368,9 +466,8 @@ export class CityGame {
 
   _placeBuildingRaw(type, gx, gz, side, idx, localX, accessNodeId, seq = null, silent = false) {
     const id = this.genId('b');
-    const cfg = BUILDINGS[type];
-    for (const [x, z] of this._cellsForFootprint(gx, gz, cfg.w, cfg.d)) this.tiles[z][x].bId = id;
     const b = this._makeBuildingRecord(id, type, gx, gz, side, idx, seq ?? this.nextId++);
+    for (const [x, z] of this._cellsForFootprint(b.gx, b.gz, b.w, b.d)) this.tiles[z][x].bId = id;
     this.buildings.set(id, b);
     this.buildingOrder.push(b);
     this.stats.buildingsBuilt = (this.stats.buildingsBuilt || 0) + 1;
@@ -413,18 +510,22 @@ export class CityGame {
     const t = this.tileAt(gx, gz);
     if (!t) return { ok: false, reason: 'За границей города' };
     if (t.bId) return { ok: false, reason: 'Здесь стоит здание' };
-    const buildable = bridge ? (t.k === 'water' || t.k === 'grass') : t.k === 'grass';
+    const isWater = t.k === 'water';
+    const asBridge = !!bridge && isWater;
+    const buildable = bridge ? (isWater || t.k === 'grass') : t.k === 'grass';
     if (!buildable) {
-      return { ok: false, reason: t.k === 'water' ? 'Через воду нужен мост' : 'Здесь нельзя проложить дорогу' };
+      return { ok: false, reason: isWater ? 'Через воду нужен мост' : 'Здесь нельзя проложить дорогу' };
     }
-    const cost = bridge ? TOOLS.bridge.cost : TOOLS.road.cost;
+    // A bridge tool dragged from the bank lays ordinary approach road on grass
+    // and raises only the water span, so the carriageway meets the bridge flush.
+    const cost = asBridge ? TOOLS.bridge.cost : TOOLS.road.cost;
     if (this.budget < cost) return { ok: false, reason: 'Недостаточно средств' };
     this.budget -= cost;
-    t.k = 'road'; t.lanes = 2; t.bridge = !!bridge; t.sign = null;
+    t.k = 'road'; t.lanes = 2; t.bridge = asBridge; t.sign = null;
     this.stats.roadsBuilt++;
     this.rebuildGraph();
     this.emit('roadChanged');
-    return { ok: true, cost };
+    return { ok: true, cost, bridge: asBridge };
   }
 
   upgradeRoad(gx, gz) {
@@ -592,7 +693,8 @@ export class CityGame {
     if (!t) return { ok: false, reason: 'За границей города' };
     let res;
     if (t.bId) {
-      res = this.bulldozeBuilding(t.bId);
+      if (this.buildings.has(t.bId)) res = this.bulldozeBuilding(t.bId);
+      else { delete t.bId; this.roadDirty = true; res = { ok: true, refund: 0 }; }
     } else if (t.k === 'interchange') {
       res = this.removeInterchange(t.ix, t.iz);
     } else if (t.k === 'road') {
@@ -1028,7 +1130,7 @@ export class CityGame {
 
   // ------------------------------------------------------------------ trip planning
   chooseDestination(home) {
-    const byType = { shop: 5.0, farm: 3.0, factory: 2.2 };
+    const byType = { shop: 5.0, kiosk: 2.4, farm: 3.0, bath: 1.6, factory: 2.8 };
     let total = 0;
     for (const b of this.buildingOrder) {
       if (!DEST_IDS.includes(b.type) || !b.accessNodeId) continue;
@@ -1036,7 +1138,7 @@ export class CityGame {
       total += byType[b.type] || 1;
     }
     if (total <= 0) return null;
-    for (let attempt = 0; attempt < 6; attempt++) {
+    for (let attempt = 0; attempt < 8; attempt++) {
       let roll = this.rng() * total, chosen = null;
       for (const b of this.buildingOrder) {
         if (!DEST_IDS.includes(b.type) || !b.accessNodeId) continue;
@@ -1193,14 +1295,13 @@ export class CityGame {
         return;
       }
     }
-    if (this.rng() < 0.28 && this.tryPlanCruise(v, home)) {
-      this.stats.trips += 1;
-      return;
-    }
+    // Every private car now has a real purpose: work, shopping or a service.
+    // If all destination parking lots are full, the resident waits at home
+    // instead of cruising around the block without a destination.
     const dest = this.chooseDestination(home);
     if (!dest) {
-      if (this.tryPlanCruise(v, home)) { this.stats.trips += 1; return; }
-      v.timer = 2.5; return;
+      v.timer = 2.2 + this.rng() * 2.4;
+      return;
     }
     const slot = dest.b.slots[dest.slotIndex];
     if (!slot || slot.by) { v.timer = 0.5; return; }

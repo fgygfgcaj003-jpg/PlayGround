@@ -1,8 +1,10 @@
 // Core tuning and catalogue for МЕГАПОЛИС.
-export const GRID = 48;
+// Open world: 160 × 160 tiles = 1280 × 1280 m with no artificial walls.
+export const GRID = 160;
 export const TILE = 8;
-export const WORLD = GRID * TILE; // 384 m playable square
+export const WORLD = GRID * TILE; // 1280 m playable square
 export const HALF = WORLD / 2;
+export const START_VIEW = { tx: 46, tz: 0 };
 export const BRIDGE_H = 2.35;
 export const HALF_EXTENT = (GRID - 1) / 2;
 export const SAVE_VERSION = 3;
@@ -24,8 +26,13 @@ export const worldToTile = (x, z) => ({
 export const inGrid = (gx, gz) => gx >= 0 && gz >= 0 && gx < GRID && gz < GRID;
 export const key = (gx, gz) => `${gx},${gz}`;
 
-// River centerline in tile coordinates as a function of row. Chosen so row 24 has 3 water tiles (30..32).
-export const riverX = (gz) => 31.15 + 1.35 * Math.sin((gz - 24) * 0.155) + 0.45 * Math.sin(gz * 0.41 + 0.7);
+// River centerline in tile coordinates as a function of row. The formula is
+// anchored to the middle of the enlarged world, so old 48×48 saves can be
+// migrated by shifting them into the centre without moving the river.
+export const RIVER_SHIFT = (GRID - 48) / 2;
+export const riverX = (gz) => 31.15 + RIVER_SHIFT
+  + 1.35 * Math.sin((gz - RIVER_SHIFT - 24) * 0.155)
+  + 0.45 * Math.sin((gz - RIVER_SHIFT) * 0.41 + 0.7);
 export const RIVER_HALF_TILES = 1.32;
 
 export const CATEGORIES = [
@@ -56,10 +63,20 @@ export const BUILDINGS = {
     cost: 132000, w: 2, d: 2, unlockPop: 130, capacity: 70, cars: 7, slots: 7, dwell: [8600, 13500],
     tax: 1500, job: 0, traffic: 7, desc: 'Пятиэтажная панельная хрущёвка с балконами, двором и парковкой на 7 машин.',
   },
+  dorm: {
+    id: 'dorm', cat: 'homes', name: 'Общежитие', sub: '5 этажей · 120 жителей',
+    cost: 168000, w: 2, d: 2, unlockPop: 190, capacity: 120, cars: 4, slots: 4, dwell: [8000, 12400],
+    tax: 950, job: 0, traffic: 4, desc: 'Кирпичная пятиэтажная общага с общими балконами, сушилками и небольшим двором. Жильё для рабочих кварталов.',
+  },
   stalin: {
     id: 'stalin', cat: 'homes', name: 'Сталинка', sub: '7 этажей · 160 жителей',
     cost: 295000, w: 3, d: 2, unlockPop: 280, capacity: 160, cars: 10, slots: 10, dwell: [9000, 14000],
     tax: 3400, job: 0, traffic: 10, desc: 'Монументальный сталинский дом с колоннами, шпилем и просторным сквером.',
+  },
+  brezhnevka: {
+    id: 'brezhnevka', cat: 'homes', name: 'Брежневка', sub: '9 этажей · 240 жителей',
+    cost: 430000, w: 2, d: 2, unlockPop: 340, capacity: 240, cars: 9, slots: 9, dwell: [8800, 13800],
+    tax: 2600, job: 0, traffic: 9, desc: 'Девятиэтажная панелька с лифтом, лоджиями и продуктовым магазином на первом этаже.',
   },
   metropolis: {
     id: 'metropolis', cat: 'homes', name: 'Мегаполис', sub: '18 этажей · 420 жителей',
@@ -71,10 +88,20 @@ export const BUILDINGS = {
     cost: 58000, w: 2, d: 2, unlockPop: 0, capacity: 0, cars: 0, slots: 6, dwell: [9000, 15000],
     income: 1100, interval: 21000, job: 0, desc: 'Супермаркет у дома: жители ездят за покупками, машины мирно паркуются на время шопинга.',
   },
+  kiosk: {
+    id: 'kiosk', cat: 'services', name: 'Ларёк', sub: 'Продукты · 2 места',
+    cost: 22000, w: 1, d: 1, unlockPop: 0, capacity: 0, cars: 0, slots: 2, dwell: [4800, 8200],
+    income: 430, interval: 18000, job: 2, desc: 'Небольшой продуктовый ларёк у остановки: быстрые поездки за хлебом и дешёвый старт для района.',
+  },
   farm: {
     id: 'farm', cat: 'services', name: 'Ферма', sub: 'Продукты · 2 машины',
     cost: 76000, w: 3, d: 2, unlockPop: 0, capacity: 0, cars: 0, slots: 3, dwell: [18000, 26000],
     income: 2600, interval: 24000, job: 16, desc: 'Амбар, силосная башня и пшеничные поля. Стабильный доход и рабочие места для пригорода.',
+  },
+  bath: {
+    id: 'bath', cat: 'services', name: 'Баня', sub: 'Сервис · 4 места',
+    cost: 74000, w: 2, d: 2, unlockPop: 90, capacity: 0, cars: 0, slots: 4, dwell: [11000, 19000],
+    income: 1250, interval: 22000, job: 7, desc: 'Городская баня с парной, кирпичной трубой и очередью из машин по субботам.',
   },
   factory: {
     id: 'factory', cat: 'services', name: 'Завод', sub: 'Производство · 4 места',
@@ -87,14 +114,14 @@ export const BUILDINGS = {
   },
 };
 
-export const HOME_IDS = ['cottage', 'townhouse', 'three', 'panel', 'stalin', 'metropolis'];
-export const SERVICE_IDS = ['shop', 'farm', 'factory', 'busstop'];
-export const DEST_IDS = ['shop', 'farm', 'factory'];
+export const HOME_IDS = ['cottage', 'townhouse', 'three', 'panel', 'dorm', 'stalin', 'brezhnevka', 'metropolis'];
+export const SERVICE_IDS = ['shop', 'kiosk', 'farm', 'bath', 'factory', 'busstop'];
+export const DEST_IDS = ['shop', 'kiosk', 'farm', 'bath', 'factory'];
 
 export const TOOLS = {
   inspect: { id: 'inspect', name: 'Обзор', kind: 'inspect', icon: 'cursor' },
-  road: { id: 'road', name: 'Дорога', kind: 'road', cost: 600, icon: 'road', tileCost: true, hint: 'Тяните по земле, чтобы проложить двухполосную дорогу' },
-  bridge: { id: 'bridge', name: 'Мост', kind: 'bridge', cost: 3200, icon: 'bridge', tileCost: true, hint: 'Тяните через реку или низину. Мост приподнят над землёй' },
+  road: { id: 'road', name: 'Дорога', kind: 'road', cost: 600, icon: 'road', tileCost: true, hint: 'Коснитесь начала и конца (или тяните) — появится чертёж, а дорога построится сразу' },
+  bridge: { id: 'bridge', name: 'Мост', kind: 'bridge', cost: 3200, icon: 'bridge', tileCost: true, hint: 'Ведите от дороги через реку: вода станет мостом, а съезды сами примкнут к дороге под уклон' },
   interchange: { id: 'interchange', name: 'Развязка', kind: 'interchange', cost: 48000, icon: 'interchange', hint: 'Кольцевая развязка 3×3. Подключите к ней дороги со всех сторон' },
   upgrade: { id: 'upgrade', name: '+ Полоса', kind: 'upgrade', cost: 1800, icon: 'lanes', tileCost: true, hint: 'Тяните по существующей дороге: 2 → 3 → 4 полосы' },
   bulldoze: { id: 'bulldoze', name: 'Снести', kind: 'bulldoze', cost: 0, icon: 'bulldoze', hint: 'Сносите здания, дороги, знаки и развязки. Часть стоимости возвращается' },

@@ -126,10 +126,10 @@ export function createEnvironment(scene) {
   group.name = 'environment';
   scene.add(group);
 
-  scene.fog = new THREE.Fog(0xdce6ea, 260, 980);
+  scene.fog = new THREE.Fog(0xdce6ea, 420, 1650);
 
   // --- sky dome
-  const sky = new THREE.Mesh(new THREE.SphereGeometry(1100, 32, 20), skyMaterial());
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(2600, 32, 20), skyMaterial());
   sky.renderOrder = -10;
   scene.add(sky);
 
@@ -149,27 +149,14 @@ export function createEnvironment(scene) {
 
   // --- ground
   const grassMat = new THREE.MeshStandardMaterial({ map: grassTexture(), roughness: 1, metalness: 0 });
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(1800, 1800), grassMat);
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(3600, 3600), grassMat);
   ground.rotation.x = -Math.PI / 2;
   ground.position.y = -0.02;
   ground.receiveShadow = true;
   group.add(ground);
 
-  // A muted darker apron around the playable square so the 48×48 buildable area reads clearly.
-  const half = HALF;
-  const apronShape = new THREE.Shape();
-  apronShape.moveTo(-half, -half); apronShape.lineTo(half, -half); apronShape.lineTo(half, half); apronShape.lineTo(-half, half); apronShape.closePath();
-  const borderMat = new THREE.MeshStandardMaterial({ color: 0x5d8550, roughness: 1 });
-  const border = new THREE.Group();
-  const bw = 390;
-  for (let i = 0; i < 4; i++) {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(i % 2 === 0 ? bw : 5, 0.04, i % 2 === 0 ? 5 : bw), borderMat);
-    const ang = i * Math.PI / 2;
-    m.position.set(Math.sin(ang) * (half + 2.5), 0.005, Math.cos(ang) * (half + 2.5));
-    m.receiveShadow = true;
-    border.add(m);
-  }
-  group.add(border);
+  // No border fence: the buildable valley continues straight into the forest
+  // and hills, so the player never hits an artificial 48×48 wall.
 
   // --- water (tile grid + river beyond the city)
   const waterTex = waterTexture();
@@ -197,11 +184,13 @@ export function createEnvironment(scene) {
     }
   }
   // river outside the playable square
+  const half = HALF;
   const edge = half + 0.2;
-  waterGeos.push(ribbon(riverWorldX, edge, 720, (RIVER_HALF_TILES * 2 + 0.1) * TILE, Y_WATER, 26));
-  waterGeos.push(ribbon(riverWorldX, -edge, -720, (RIVER_HALF_TILES * 2 + 0.1) * TILE, Y_WATER, 26));
+  const FAR = 2400;
+  waterGeos.push(ribbon(riverWorldX, edge, FAR, (RIVER_HALF_TILES * 2 + 0.1) * TILE, Y_WATER, 26));
+  waterGeos.push(ribbon(riverWorldX, -edge, -FAR, (RIVER_HALF_TILES * 2 + 0.1) * TILE, Y_WATER, 26));
   for (const dir of [1, -1]) {
-    const z0 = dir > 0 ? edge : -edge, z1 = dir > 0 ? 720 : -720;
+    const z0 = dir > 0 ? edge : -edge, z1 = dir > 0 ? FAR : -FAR;
     for (const side of [-1, 1]) {
       const off = side * ((RIVER_HALF_TILES + 0.06) * TILE + 0.35);
       bankGeos.push(ribbon((z) => riverWorldX(z) + off, z0, z1, 0.9, 0.05, 6));
@@ -219,15 +208,15 @@ export function createEnvironment(scene) {
   // --- distant hills
   const rand = (() => { let a = 20261; return () => { a = (a * 16807) % 2147483647; return a / 2147483647; }; })();
   const hillCols = [0x7f9a86, 0x8fa392, 0x748c82, 0x99ab99, 0x6f897c];
-  for (let i = 0; i < 18; i++) {
-    const ang = (i / 18) * Math.PI * 2 + rand() * 0.25;
-    const rad = 560 + rand() * 190;
-    const h = 34 + rand() * 62;
-    const r = 85 + rand() * 95;
+  for (let i = 0; i < 22; i++) {
+    const ang = (i / 22) * Math.PI * 2 + rand() * 0.25;
+    const rad = 980 + rand() * 520;
+    const h = 55 + rand() * 95;
+    const r = 110 + rand() * 130;
     const geo = new THREE.ConeGeometry(r, h, 7, 2);
     const mat = new THREE.MeshStandardMaterial({ color: hillCols[i % hillCols.length], roughness: 1, flatShading: true });
     const m = new THREE.Mesh(geo, mat);
-    m.position.set(20 + Math.cos(ang) * rad, h * 0.5 - 3, Math.sin(ang) * rad - 20);
+    m.position.set(Math.cos(ang) * rad, h * 0.5 - 3, Math.sin(ang) * rad);
     m.rotation.y = rand() * 3;
     group.add(m);
   }
@@ -252,19 +241,21 @@ export function createEnvironment(scene) {
   }
   group.add(clouds);
 
-  // --- forest outside the buildable grid (instanced)
-  const treeGoal = 320;
+  // --- forest around the open valley (instanced). Trees only start beyond the
+  // buildable square, so they never block construction inside the city.
+  const treeGoal = 760;
   const conifers = [], broadleaf = [];
+  const inside = (x, z) => Math.abs(x) < HALF + 14 && Math.abs(z) < HALF + 14;
   let guard = 0;
-  while (conifers.length + broadleaf.length < treeGoal && guard++ < 4000) {
+  while (conifers.length + broadleaf.length < treeGoal && guard++ < 16000) {
     const ang = rand() * Math.PI * 2;
-    const rad = 208 + rand() * 190;
-    const x = 20 + Math.cos(ang) * rad * 1.1;
-    const z = -10 + Math.sin(ang) * rad;
-    if (Math.abs(x) < 202 && Math.abs(z) < 202) continue;
+    const rad = HALF * 1.04 + rand() * 260;
+    const x = Math.cos(ang) * rad * 1.02;
+    const z = Math.sin(ang) * rad;
+    if (inside(x, z)) continue;
     if (Math.abs(x - riverWorldX(z)) < 20) continue;
-    const item = { x, z, s: 1.3 + rand() * 1.6, rot: rand() * 6.28, tone: rand() };
-    if (rand() < 0.42) conifers.push(item); else broadleaf.push(item);
+    const item = { x, z, s: 1.25 + rand() * 1.7, rot: rand() * 6.28, tone: rand() };
+    if (rand() < 0.46) conifers.push(item); else broadleaf.push(item);
   }
   const dummy = new THREE.Object3D();
   const trunkGeo = new THREE.CylinderGeometry(0.28, 0.42, 2.6, 6);

@@ -207,6 +207,25 @@ export function buildRoads(game, parent) {
       }
       // stone piers down to the river bed
       for (const ox of [-2.7, 2.7]) concrete.push(boxGeo(1.1, 1.7, maxW - 0.4, node.x + ox, 0.82, node.z));
+      // sloped approach walls where the raised deck meets an ordinary road:
+      // the carriageway itself is already interpolated by strip(), these walls
+      // make the connection read as a proper ramp instead of a floating slab.
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nid = game.nodeIdAt(node.gx + dx, node.gz + dz);
+        const nb = nid ? game.nodes.get(nid) : null;
+        if (!nb || nb.elev) continue;
+        const L = Math.hypot(nb.x - node.x, nb.z - node.z) || 8;
+        const slope = Math.atan2(elev, L);
+        const ry = -Math.atan2(dz, dx);
+        const mx = (node.x + nb.x) / 2, mz = (node.z + nb.z) / 2;
+        const nx = -dz, nz = dx;
+        for (const side of [-1, 1]) {
+          const off = side * (maxW / 2 + 0.18);
+          const ox = nx * off, oz = nz * off;
+          concrete.push(boxGeo(L + 0.3, 0.62, 0.24, mx + ox, elev / 2 + 0.3, mz + oz, ry, slope));
+          metal.push(boxGeo(L + 0.3, 0.11, 0.14, mx + ox, elev / 2 + 0.76, mz + oz, ry, slope));
+        }
+      }
       continue;
     }
     // zebra crossings on junction approaches

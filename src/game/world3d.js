@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { HALF, TILE, tileToWorld, worldToTile, inGrid, BRIDGE_H } from './config.js';
+import { GRID, HALF, TILE, START_VIEW, tileToWorld, worldToTile, inGrid, BRIDGE_H } from './config.js';
 import { createEnvironment } from './env3d.js';
 import { buildRoads, updateSignals } from './road3d.js';
 import { createBuildingMesh, buildingVariant } from './buildings3d.js';
@@ -21,7 +21,7 @@ export class World3D {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(42, 1, 0.5, 1800);
+    this.camera = new THREE.PerspectiveCamera(42, 1, 0.5, 3200);
     this.env = createEnvironment(this.scene);
 
     this.cityGroup = new THREE.Group();
@@ -73,9 +73,9 @@ export class World3D {
   setGame(game) {
     this.game = game;
     this.clearCity();
-    this.desired.tx = 22; this.desired.tz = 4;
-    if (window.innerWidth < 800) this.desired.dist = 226;
-    else this.desired.dist = 174;
+    this.desired.tx = START_VIEW.tx; this.desired.tz = START_VIEW.tz;
+    if (window.innerWidth < 800) this.desired.dist = 240;
+    else this.desired.dist = 190;
     this.syncRoads(true);
     this.syncBuildings(true);
   }
@@ -166,7 +166,7 @@ export class World3D {
   }
 
   zoomBy(factor) {
-    this.desired.dist = clamp(this.desired.dist * factor, 15, 285);
+    this.desired.dist = clamp(this.desired.dist * factor, 15, 900);
   }
 
   panPixels(dx, dy) {
@@ -211,7 +211,7 @@ export class World3D {
     const w = tileToWorld(gx, gz);
     this.orbit = false;
     this.desired.tx = w.x; this.desired.tz = w.z;
-    if (dist) this.desired.dist = clamp(dist, 15, 285);
+    if (dist) this.desired.dist = clamp(dist, 15, 900);
   }
 
   updateCamera(dt) {
@@ -242,7 +242,7 @@ export class World3D {
     const t = worldToTile(hit.x, hit.z);
     if (!inGrid(t.gx, t.gz)) {
       if (!clampToGrid) return null;
-      return { gx: clamp(t.gx, 0, 47), gz: clamp(t.gz, 0, 47), outside: true };
+      return { gx: clamp(t.gx, 0, GRID - 1), gz: clamp(t.gz, 0, GRID - 1), outside: true };
     }
     return { gx: t.gx, gz: t.gz, outside: false };
   }
