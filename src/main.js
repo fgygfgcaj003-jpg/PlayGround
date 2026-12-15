@@ -125,12 +125,14 @@ function startGame() {
   started = true;
   $('startScreen').classList.add('hide');
   $('hud').classList.remove('hidden-ui');
+  document.body.classList.add('playing');
   setTimeout(() => { $('startScreen').style.display = 'none'; }, 800);
   if (game) {
     game.camYaw = 0; game.camPitch = 0.18; game.syncCamera(0.016, true);
     pushFeed('<b>Добро пожаловать в Liberty Shores.</b> Вы у Центрального парка. Рядом такси — нажмите E, чтобы сесть.');
     pushFeed('<b>Патруль:</b> город на связи. P — телефон 911, G — выстрел, H — помощь.');
-    showToast('WASD — движение · E — сесть в транспорт · P — 911');
+    const coarse = window.matchMedia?.('(pointer: coarse)').matches || window.innerWidth <= 720;
+    showToast(coarse ? 'Джойстик — движение · E — сесть в транспорт · 911 — вызов' : 'WASD — движение · E — сесть в транспорт · P — 911');
   }
   try { canvas.focus(); } catch {}
 }
