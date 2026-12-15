@@ -5,27 +5,30 @@ const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 const canvas = $('game');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+
+// Software rasterizers (headless CI, VMs without GPU) get a lighter pipeline so the game stays playable.
+// Detect before creating the main renderer so MSAA can be disabled there as well.
+const SOFT_RE = /swiftshader|llvmpipe|software|basic render/i;
+let LOW_FX = new URLSearchParams(location.search).has('lowfx');
+try {
+  const probe = document.createElement('canvas');
+  const pgl = probe.getContext('webgl2') || probe.getContext('webgl');
+  if (pgl) {
+    const dbg = pgl.getExtension('WEBGL_debug_renderer_info');
+    const name = dbg ? String(pgl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : '';
+    if (SOFT_RE.test(name)) LOW_FX = true;
+    const lose = pgl.getExtension('WEBGL_lose_context'); if (lose) lose.loseContext();
+  }
+} catch {}
+
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: !LOW_FX, powerPreference: 'high-performance' });
+renderer.setPixelRatio(LOW_FX ? 1 : Math.min(window.devicePixelRatio || 1, 2));
 renderer.setSize(window.innerWidth, window.innerHeight, false);
-renderer.shadowMap.enabled = true;
+renderer.shadowMap.enabled = !LOW_FX;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.08;
-
-// Software rasterizers (headless CI, VMs without GPU) get a lighter pipeline so the game stays playable.
-let gpuName = '';
-try {
-  const gl = renderer.getContext();
-  const dbg = gl.getExtension('WEBGL_debug_renderer_info');
-  gpuName = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : '';
-} catch {}
-const LOW_FX = /swiftshader|llvmpipe|software|basic render/i.test(gpuName) || new URLSearchParams(location.search).has('lowfx');
-if (LOW_FX) {
-  renderer.shadowMap.enabled = false;
-  renderer.setPixelRatio(1);
-}
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 4200);
@@ -376,6 +379,7 @@ function drawMinimap() {
 
 // ------------------------------------------------------------------ HUD update
 let hudT = 0, lastDistrict = '', lastWanted = -1, lastPrompt = '', lastFeedClean = 0;
+let lastKmh = -1, lastVname = '', lastCash = '', lastPlateTxt = '', lastHp = -1, lastLow = null, lastAim = null, lastWantedTxt = '';
 function updateHUD(dt) {
   if (!game) return;
   const p = game.player, hud = $('hud');
@@ -386,7 +390,8 @@ function updateHUD(dt) {
   if (p.wanted !== lastWanted) {
     lastWanted = p.wanted;
     starEls.forEach((s, i) => s.classList.toggle('on', i < p.wanted));
-    $('wantedLabel').textContent = game.getWantedLabel();
+    const wl = game.getWantedLabel();
+    if (wl !== lastWantedTxt) { lastWantedTxt = wl; $('wantedLabel').textContent = wl; }
     $('vignette').classList.toggle('wanted', p.wanted > 0 && !p.dead);
   }
   // speed & vehicle
@@ -395,16 +400,23 @@ function updateHUD(dt) {
   if (veh) {
     kmh = Math.round(Math.abs(veh.speed || 0) * 3.6);
     vname = veh === game.train ? 'Локомотив LS-7' : (veh.spec?.name || 'Транспорт');
-    if (veh === game.train) { vname += ' · ' + (veh.dir > 0 ? 'вперёд' : 'реверс'); vname = 'Локомотив LS-7'; }
   }
-  $('speed').textContent = kmh;
-  $('vehicleName').textContent = vname;
-  $('cash').textContent = '$' + Math.round(p.cash).toLocaleString('en-US');
-  $('plate').textContent = veh ? p.plate : '—';
-  const hb = $('healthBar');
-  hb.style.width = clamp(p.health, 0, 100) + '%';
-  hb.classList.toggle('low', p.health < 32);
-  hud.classList.toggle('aim', p.wanted > 0 && !veh && !p.dead);
+  if (kmh !== lastKmh) { lastKmh = kmh; $('speed').textContent = kmh; }
+  if (vname !== lastVname) { lastVname = vname; $('vehicleName').textContent = vname; }
+  const cashTxt = '$' + Math.round(p.cash).toLocaleString('en-US');
+  if (cashTxt !== lastCash) { lastCash = cashTxt; $('cash').textContent = cashTxt; }
+  const plateTxt = veh ? p.plate : '—';
+  if (plateTxt !== lastPlateTxt) { lastPlateTxt = plateTxt; $('plate').textContent = plateTxt; }
+  const hp = Math.max(0, Math.min(100, Math.round(p.health)));
+  if (hp !== lastHp) {
+    lastHp = hp;
+    const hb = $('healthBar');
+    hb.style.width = hp + '%';
+    const low = hp < 32;
+    if (low !== lastLow) { lastLow = low; hb.classList.toggle('low', low); }
+  }
+  const aim = p.wanted > 0 && !veh && !p.dead;
+  if (aim !== lastAim) { lastAim = aim; hud.classList.toggle('aim', aim); }
   // prompt
   const pr = game.getPrompt();
   const prKey = pr ? pr.text : '';
@@ -437,9 +449,39 @@ function updateHUD(dt) {
 
 // ------------------------------------------------------------------ main loop
 let prev = performance.now(), acc = 0, frameT = 0;
+let mapT = 0, perfT = 0, perfFrames = 0, perfSum = 0, dprScale = 1, perfCooldown = 0;
+const DPR_CAP = () => Math.min(window.devicePixelRatio || 1, 2);
+const MIN_PR = LOW_FX ? 0.62 : 0.7;
+function adaptResolution(rawMs) {
+  // dynamic resolution: trade internal render scale for a smooth frame rate
+  perfT += rawMs / 1000; perfFrames++; perfSum += rawMs / 1000;
+  if (perfT < 0.75) return;
+  const avg = perfSum / perfFrames;
+  perfT = 0; perfFrames = 0; perfSum = 0;
+  if (perfCooldown > 0) { perfCooldown--; return; }
+  const base = LOW_FX ? 1 : DPR_CAP();
+  const minScale = MIN_PR / base;
+  let next = dprScale;
+  if (avg > 0.040) {
+    // scale down proportionally to the measured frame time (fast convergence on software GL)
+    next = Math.max(minScale, dprScale * Math.max(0.72, Math.sqrt(0.028 / avg)));
+  } else if (avg < 0.022) {
+    next = Math.min(1, dprScale + 0.06);
+  }
+  if (Math.abs(next - dprScale) < 0.01) return;
+  dprScale = next;
+  const pr = Math.max(MIN_PR, base * dprScale);
+  // only touch the canvas when the effective pixel ratio actually changes (setPixelRatio reallocates buffers)
+  if (Math.abs(renderer.getPixelRatio() - pr) > 0.005) {
+    renderer.setPixelRatio(pr);
+    perfCooldown = avg > 0.040 ? 1 : 2;
+  }
+}
 function frame(now) {
   requestAnimationFrame(frame);
-  const dtRaw = Math.min(0.1, (now - prev) / 1000); prev = now;
+  const rawMs = Math.max(0, now - prev);
+  const dtRaw = Math.min(0.1, rawMs / 1000); prev = now;
+  adaptResolution(rawMs);
   const dt = Math.min(dtRaw, 0.05);
   if (game) {
     const inp = buildInput();
@@ -450,7 +492,9 @@ function frame(now) {
       game.update(dt, {});
     }
     updateHUD(dt);
-    drawMinimap();
+    // minimap doesn't need 60 fps — refresh at 15 Hz to save CPU
+    mapT -= dtRaw;
+    if (mapT <= 0) { mapT = 1 / 15; drawMinimap(); }
     renderer.render(scene, camera);
   }
 }

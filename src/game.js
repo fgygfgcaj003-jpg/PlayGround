@@ -143,6 +143,7 @@ export class Game {
         ped.timer -= dt;
         if (ped.timer <= 0) {
           ped.state = 'walk'; ped.timer = 0; ped.panic = 4; ped.dead = false;
+          ped.panicX = null; ped.panicZ = null;
           ped.mesh.rotation.x = 0; ped.mesh.rotation.z = 0;
           ped.mesh.position.y = GROUND_Y;
           ped.mesh.position.x = ped.pos.x; ped.mesh.position.z = ped.pos.z;
@@ -155,32 +156,55 @@ export class Game {
         }
         continue;
       }
-      // look for threats: fast vehicles close by
+      // look for threats: vehicles close by
       if (ped.panic > 0) ped.panic -= dt;
+      let knocked = false;
       for (const v of this.vehicles) {
-        if (v.kind !== 'car' || v.driver === 'none' || v.pos.y < 0.5) continue;
-        const d = dist2d(v.pos, ped.pos);
+        if (v.kind !== 'car' || v.pos.y < 0.5) continue;
+        const dxc = ped.pos.x - v.pos.x, dzc = ped.pos.z - v.pos.z;
+        if (Math.abs(dxc) > 16 || Math.abs(dzc) > 16) continue;
         const sp = Math.abs(v.speed);
-        if (d < 4.4 + sp * 0.25 && sp > 5.5) {
-          // knocked down
+        const d = Math.hypot(dxc, dzc);
+        // only the player's own car can knock pedestrians down
+        if (v === pl.vehicle && v.driver !== 'none' && sp > 5.5 && d < 4.4 + sp * 0.25) {
           const impact = sp;
           ped.state = 'down'; ped.timer = 7; ped.downAt = 7; ped.dead = false;
           ped.knock = { x: v.pos.x - ped.pos.x, z: v.pos.z - ped.pos.z, sp: impact };
-          if (v === pl.vehicle) {
-            this.damagePlayer(6, 'Наезд на пешехода');
-            this.crime(1, 'наезд на пешехода');
-            this.feed(`<b>Очевидец:</b> машина ${pl.plate} сбила человека на тротуаре!`, true);
-            this.toast('Наезд на пешехода! Свидетели вызывают полицию');
-          }
+          this.damagePlayer(6, 'Наезд на пешехода');
+          this.crime(1, 'наезд на пешехода');
+          this.feed(`<b>Очевидец:</b> машина ${pl.plate} сбила человека на тротуаре!`, true);
+          this.toast('Наезд на пешехода! Свидетели вызывают полицию');
+          knocked = true;
           break;
         }
-        if (sp > 8 && d < 16 && Math.random() < dt * 2) ped.panic = 3;
+        const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
+        const ahead = dxc * fx + dzc * fz;
+        const side = dxc * fz - dzc * fx;
+        // NPC vehicles never run NPC pedestrians over: keep peds out of their footprint
+        if (v !== pl.vehicle && Math.abs(ahead) < v.halfL + 0.65 && Math.abs(side) < v.halfW + 0.5) {
+          const dir = side >= 0 ? 1 : -1;
+          const clear = (v.halfW + 0.60) - Math.abs(side);
+          ped.pos.x += fz * dir * clear; ped.pos.z += -fx * dir * clear;
+          ped.dir.set(fz * dir, 0, -fx * dir);
+          ped.panic = Math.max(ped.panic, 1.5);
+          ped.panicX = v.pos.x; ped.panicZ = v.pos.z;
+        }
+        if (sp > 2.0 && ahead > -2.0 && ahead < 6.5 + sp * 1.25 && Math.abs(side) < v.halfW + 2.2) {
+          // approaching car: alert the pedestrian so they hurry out of the lane
+          ped.panic = Math.max(ped.panic, 2.2);
+          ped.panicX = v.pos.x; ped.panicZ = v.pos.z;
+        } else if (sp > 8 && d < 16 && Math.random() < dt * 2) {
+          ped.panic = 3; ped.panicX = v.pos.x; ped.panicZ = v.pos.z;
+        }
       }
+      if (knocked) continue;
       if (pl.vehicle === null && !pl.dead && pl.pos.distanceTo(ped.pos) < 14) {
         ped.panic = Math.max(ped.panic, pl.wanted > 0 ? 2.4 : 0.4);
+        ped.panicX = pl.pos.x; ped.panicZ = pl.pos.z;
       }
       if (ped.panic > 0) {
-        const dx = ped.pos.x - pl.pos.x, dz = ped.pos.z - pl.pos.z, dl = Math.hypot(dx, dz) || 1;
+        const sx = ped.panicX ?? pl.pos.x, sz = ped.panicZ ?? pl.pos.z;
+        const dx = ped.pos.x - sx, dz = ped.pos.z - sz, dl = Math.hypot(dx, dz) || 1;
         ped.dir.set(dx / dl, 0, dz / dl); ped.speed = 3.6;
       } else {
         ped.wanderT -= dt;
@@ -207,10 +231,10 @@ export class Game {
         ped.pos.x = nx; ped.pos.z = nz;
       }
       const targetH = Math.atan2(ped.dir.x, ped.dir.z);
-      ped.heading += wrap(targetH - ped.mesh.rotation.y) * Math.min(1, dt * 8);
+      ped.heading += wrap(targetH - ped.mesh.rotation.y) * Math.min(1, dt * 10);
       ped.mesh.rotation.y = ped.heading;
       ped.mesh.position.copy(ped.pos);
-      animateHuman(ped.mesh, dt, true, ped.panic > 0, ped.speed > 2.4 ? 1.9 : 1);
+      animateHuman(ped.mesh, dt, true, ped.panic > 0, 1, { speed: ped.speed });
     }
   }
 
@@ -319,10 +343,23 @@ export class Game {
         brakeForCar = true; targetSpeed = Math.min(targetSpeed, Math.max(0, o.speed * 0.7));
       }
     }
+    // pedestrians ahead: brake early and firmly so NPC cars never plough into NPCs
+    let brakeForPed = false;
+    for (const ped of this.peds) {
+      if (ped.state === 'down') continue;
+      const dx = ped.pos.x - v.pos.x, dz = ped.pos.z - v.pos.z;
+      if (Math.abs(dx) > 22 || Math.abs(dz) > 22) continue;
+      const ahead = dx * f.x + dz * f.z;
+      const side = dx * Math.cos(v.heading) - dz * Math.sin(v.heading);
+      if (ahead > -1 && ahead < 7 + Math.abs(v.speed) * 1.7 && Math.abs(side) < 2.6) {
+        brakeForPed = true;
+        targetSpeed = Math.min(targetSpeed, Math.max(0, (ahead - 3.4) * 1.2));
+      }
+    }
     const steer = clamp(err * 2.0, -1, 1);
     // err > 0 means the lane target is to increasing heading: rotate directly toward it
     v.heading += steer * clamp(Math.abs(v.speed) / 6, 0, 1.5) * (spec.shape === 'bus' ? 1.0 : 1.4) * dt;
-    const rate = 12;
+    const rate = brakeForPed ? 26 : 12;
     v.speed += clamp(targetSpeed - v.speed, -rate * dt, rate * dt);
     if (v.ai.wait > 0) { v.ai.wait -= dt; v.speed = 0; }
     v.steer = steer * 0.5;
@@ -812,10 +849,10 @@ export class Game {
       p.heading += wrap(Math.atan2(vx, vz) - p.heading) * Math.min(1, dt * 12);
       p.mesh.rotation.y = p.heading;
       p.speed = speed;
-      animateHuman(p.mesh, dt, true, running, running ? 1.05 : 1);
+      animateHuman(p.mesh, dt, true, running, 1, { speed, air: !p.onGround });
     } else {
       p.speed = 0;
-      animateHuman(p.mesh, dt, false, false, 1);
+      animateHuman(p.mesh, dt, false, false, 1, { speed: 0, air: !p.onGround });
     }
     p.mesh.position.copy(p.pos);
     // police proximity: on-foot arrest at 1–2 stars; 3+ units shoot on sight
