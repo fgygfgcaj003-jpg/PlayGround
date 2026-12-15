@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no" />
+    <meta name="theme-color" content="#14202e" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23f2972d'/%3E%3Cpath d='M18 50V16h22v34M40 28h8v22M14 50h38M25 23h8M25 31h8M25 39h8' fill='none' stroke='%23241505' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+    <meta name="description" content="Мегаполис — 3D-игра о строительстве города, дорогах и управлении трафиком." />
+    <title>Мегаполис — город и трафик</title>
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="scene" aria-label="3D-карта города"></canvas>
+      <div class="scene-shade" aria-hidden="true"></div>
+
+      <!-- ======================= LOBBY ======================= -->
+      <section id="lobby" class="screen lobby">
+        <header class="lobby-top">
+          <div class="brand">
+            <span class="brand-mark" id="brand-mark"></span>
+            <span class="brand-text"><strong>МЕГАПОЛИС</strong><small>город · дороги · трафик</small></span>
+          </div>
+          <div class="lobby-top-actions">
+            <button class="btn ghost light" id="lobby-help-btn" type="button">Как играть</button>
+          </div>
+        </header>
+
+        <div class="lobby-grid">
+          <div class="lobby-hero card glass">
+            <p class="eyebrow">3D-симулятор города</p>
+            <h1>Постройте город,<br />который не встанет<br /><em>в пробке</em></h1>
+            <p class="lead">
+              Прокладывайте дороги, расширяйте улицы, возводите мосты и развязки. Развивайте район
+              от деревенских домиков до небоскрёбов и следите, чтобы машины не застряли намертво.
+            </p>
+
+            <div class="mode-grid" id="mode-grid"></div>
+
+            <div class="new-city">
+              <label class="sr-only" for="city-name">Название города</label>
+              <input id="city-name" type="text" maxlength="26" placeholder="Название города" autocomplete="off" />
+              <button id="start-game-btn" class="btn primary big" type="button">
+                <span class="btn-ico" id="start-ico"></span>Основать город
+              </button>
+            </div>
+
+            <ul class="feature-chips">
+              <li><span class="chip-ico" data-icon="road"></span>Дороги 2–4 полосы</li>
+              <li><span class="chip-ico" data-icon="bridge"></span>Мосты и развязки</li>
+              <li><span class="chip-ico" data-icon="megapolis"></span>6 ступеней жилья</li>
+              <li><span class="chip-ico" data-icon="bus"></span>Автобусы и остановки</li>
+            </ul>
+          </div>
+
+          <aside class="lobby-saves card glass">
+            <div class="saves-head">
+              <div>
+                <h2>Мои города</h2>
+                <p class="muted">До 6 сохранённых городов в браузере</p>
+              </div>
+              <span class="saves-count" id="saves-count">0 / 6</span>
+            </div>
+            <div id="saves-list" class="saves-list"></div>
+          </aside>
+        </div>
+        <footer class="lobby-foot">
+          <span>Управление: <kbd>ЛКМ</kbd> строить · <kbd>ПКМ</kbd> вращать · <kbd>Колесо</kbd> масштаб · <kbd>WASD</kbd> камера</span>
+        </footer>
+      </section>
+
+      <!-- ======================= HUD ======================= -->
+      <section id="hud" class="screen hud hidden">
+        <div class="hud-top">
+          <div class="hud-city card glass">
+            <span class="hud-city-icon" id="hud-city-ico"></span>
+            <div class="hud-city-text">
+              <strong id="hud-city-name">Город</strong>
+              <span class="mode-badge" id="hud-mode-badge">Испытание</span>
+            </div>
+          </div>
+
+          <div class="hud-stats card glass" id="hud-stats">
+            <div class="stat money">
+              <span class="stat-label">Бюджет</span>
+              <strong id="hud-money">0 ₽</strong>
+            </div>
+            <div class="stat income">
+              <span class="stat-label">Доход <small id="hud-budget-timer"></small></span>
+              <strong id="hud-income">+0 ₽</strong>
+            </div>
+            <div class="stat">
+              <span class="stat-label">Население</span>
+              <strong id="hud-pop">0</strong>
+            </div>
+            <div class="stat">
+              <span class="stat-label">Поток</span>
+              <strong id="hud-flow">100%</strong>
+            </div>
+            <div class="stat hide-sm">
+              <span class="stat-label">Скорость</span>
+              <strong id="hud-speed">0 км/ч</strong>
+            </div>
+            <div class="stat jam-stat" id="hud-jam">
+              <span class="stat-label">Затор <small>лимит 05:00</small></span>
+              <div class="jam-line">
+                <strong id="hud-jam-left">05:00</strong>
+                <div class="jam-bar"><i id="hud-jam-fill"></i></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="hud-actions card glass">
+            <button id="btn-pause" class="icon-btn" type="button" title="Пауза (Пробел)" aria-label="Пауза"></button>
+            <div class="speed-group" id="speed-group" role="group" aria-label="Скорость симуляции">
+              <button type="button" data-speed="1" class="speed-btn active">1×</button>
+              <button type="button" data-speed="2" class="speed-btn">2×</button>
+              <button type="button" data-speed="3" class="speed-btn">3×</button>
+            </div>
+            <button id="btn-help" class="icon-btn" type="button" title="Как играть" aria-label="Как играть"></button>
+            <button id="btn-menu" class="icon-btn" type="button" title="Меню" aria-label="Меню"></button>
+          </div>
+        </div>
+
+        <div id="jam-warning" class="jam-warning hidden">
+          <span id="jam-warning-ico"></span>
+          <span>Транспорт стоит! Расширьте улицы, поставьте светофоры-знаки или автобусы — иначе город проиграет через <b id="jam-warning-time">05:00</b>.</span>
+        </div>
+
+        <div id="inspect-panel" class="inspect-panel card glass hidden"></div>
+
+        <div class="side-cam" id="camera-controls">
+          <button type="button" class="icon-btn" data-cam="rotl" title="Повернуть камеру влево" aria-label="Повернуть камеру влево"></button>
+          <button type="button" class="icon-btn" data-cam="rotr" title="Повернуть камеру вправо" aria-label="Повернуть камеру вправо"></button>
+          <button type="button" class="icon-btn" data-cam="zoomin" title="Приблизить" aria-label="Приблизить"></button>
+          <button type="button" class="icon-btn" data-cam="zoomout" title="Отдалить" aria-label="Отдалить"></button>
+          <button type="button" class="icon-btn" data-cam="center" title="Центрировать город" aria-label="Центрировать город"></button>
+        </div>
+
+        <div class="dock-wrap">
+          <div id="tool-options" class="tool-options card glass hidden"></div>
+          <div id="dock" class="dock card glass">
+            <div class="dock-head">
+              <span class="dock-title">Постройки</span>
+              <span class="dock-hint" id="dock-hint">Выберите инструмент или здание</span>
+              <button type="button" id="dock-toggle" class="dock-toggle" aria-label="Свернуть панель"></button>
+            </div>
+            <div class="dock-row building-row" id="building-row"></div>
+            <div class="dock-row tool-row" id="tool-row"></div>
+          </div>
+        </div>
+
+        <div id="hover-tip" class="hover-tip hidden"></div>
+        <div id="toasts" class="toasts" aria-live="polite"></div>
+
+        <div id="paused-banner" class="paused-banner hidden">
+          <span id="paused-ico"></span> Пауза
+        </div>
+      </section>
+
+      <!-- ======================= MODAL ======================= -->
+      <div id="modal-root" class="modal-root hidden" role="dialog" aria-modal="true">
+        <div class="modal-backdrop" id="modal-backdrop"></div>
+        <div class="modal-card card glass" id="modal-card"></div>
+      </div>
+
+      <!-- ======================= GAME OVER ======================= -->
+      <div id="gameover" class="overlay hidden" role="dialog" aria-modal="true">
+        <div class="gameover-card card glass">
+          <div class="gameover-ico" id="gameover-ico"></div>
+          <p class="eyebrow">Испытание провалено</p>
+          <h2>Город встал в пробке</h2>
+          <p class="gameover-text">
+            Транспорт не двигался <b>5 минут подряд</b>. Сохранение этого города удалено — попробуйте спланировать улицы шире и разгрузить поток автобусами.
+          </p>
+          <div class="gameover-stats" id="gameover-stats"></div>
+          <div class="gameover-actions">
+            <button type="button" class="btn primary" id="gameover-retry">Попробовать снова</button>
+            <button type="button" class="btn ghost light" id="gameover-lobby">В лобби</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="fatal" class="fatal hidden"></div>
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
