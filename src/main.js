@@ -49,7 +49,6 @@ const FEED = [];
 let toastTimer = 0;
 
 function pushFeed(html, warn = false) {
-  if (game && game.settings && game.settings.feed === false) return;
   const el = document.createElement('div');
   el.className = 'feed-item' + (warn ? ' warn' : '');
   el.innerHTML = html;
@@ -62,19 +61,6 @@ function showToast(text) {
   toastEl.classList.add('show');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2600);
-}
-
-const SETTINGS_KEY = 'liberty.settings.v1';
-const DEFAULT_SETTINGS = { minimap: true, feed: true, shake: true, brief: true };
-let settings = { ...DEFAULT_SETTINGS };
-try { Object.assign(settings, JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}')); } catch {}
-function applySettings() {
-  if (game) game.settings = { ...settings };
-  const map = $('minimapWrap'); if (map) map.classList.toggle('hidden', !settings.minimap);
-  const radio = $('radio'); if (radio) radio.classList.toggle('hidden', !settings.feed);
-  const pairs = [['setMinimap', 'minimap'], ['setFeed', 'feed'], ['setShake', 'shake'], ['setBrief', 'brief']];
-  for (const [id, key] of pairs) { const el = $(id); if (el) el.checked = !!settings[key]; }
-  try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch {}
 }
 
 let game = null;
@@ -98,15 +84,13 @@ const hooks = {
     if (game && v && v.kind === 'car') game.player.plate = 'LS-' + Math.floor(1000 + Math.random() * 8999);
   },
   onCall911: () => { $('mapBlip').classList.remove('hidden'); },
-  onCash: () => { refreshPhone(); },
-  shake: (v) => { if (game && game.settings && game.settings.shake === false) return; if (game) { game.player.flash = Math.max(game.player.flash, Math.min(1, v)); } }
+  shake: (v) => { if (game) { game.player.flash = Math.max(game.player.flash, Math.min(1, v)); } }
 };
 
 try {
   game = new Game(scene, hooks);
   game.camera = camera;
   game.syncCamera(0.016, true);
-  applySettings();
 } catch (err) {
   console.error(err);
   const box = $('loadError');
@@ -161,12 +145,19 @@ function openModal(name) {
   modalOpen = name;
   if (name === 'phone') {
     $('phone').classList.remove('hidden');
-    refreshPhone();
-    const inp = $('phoneInput');
-    setTimeout(() => { try { inp.focus(); inp.select(); } catch {} }, 30);
+    renderShop();
+    if (activePhoneTab === 'call') {
+      const inp = $('phoneInput');
+      setTimeout(() => { try { inp.focus(); inp.select(); } catch {} }, 30);
+    }
     if (document.pointerLockElement === canvas) document.exitPointerLock?.();
   } else if (name === 'help') {
     $('helpModal').classList.remove('hidden');
+    if (document.pointerLockElement === canvas) document.exitPointerLock?.();
+  } else if (name === 'map') {
+    $('mapModal').classList.remove('hidden');
+    if (game) { mapView.x = game.player.pos.x; mapView.z = game.player.pos.z; }
+    drawBigMap();
     if (document.pointerLockElement === canvas) document.exitPointerLock?.();
   }
 }
@@ -174,9 +165,51 @@ function closeModals() {
   modalOpen = null;
   $('phone').classList.add('hidden');
   $('helpModal').classList.add('hidden');
+  $('mapModal').classList.add('hidden');
 }
 function togglePhone() { if (modalOpen === 'phone') closeModals(); else openModal('phone'); }
 function toggleHelp() { if (modalOpen === 'help') closeModals(); else openModal('help'); }
+function toggleMap() { if (modalOpen === 'map') closeModals(); else openModal('map'); }
+
+// ------------------------------------------------------------------ phone appearance & shop
+const phoneEl = $('phone');
+const PHONE_ACCENTS = { cyan: '#57d4ff', red: '#ff5567', gold: '#ffc857', green: '#7df2a4', violet: '#b28dff' };
+let phoneLook = { color: 'cyan', shape: 'rounded' };
+try { phoneLook = { ...phoneLook, ...JSON.parse(localStorage.getItem('libertyPhoneLook') || '{}') }; } catch {}
+let activePhoneTab = 'call';
+function applyPhoneLook() {
+  phoneEl.style.setProperty('--phone-accent', PHONE_ACCENTS[phoneLook.color] || PHONE_ACCENTS.cyan);
+  phoneEl.classList.toggle('shape-sharp', phoneLook.shape === 'sharp');
+  phoneEl.classList.toggle('shape-compact', phoneLook.shape === 'compact');
+  document.querySelectorAll('[data-phone-color]').forEach(b => b.classList.toggle('active', b.dataset.phoneColor === phoneLook.color));
+  document.querySelectorAll('[data-phone-shape]').forEach(b => b.classList.toggle('active', b.dataset.phoneShape === phoneLook.shape));
+  try { localStorage.setItem('libertyPhoneLook', JSON.stringify(phoneLook)); } catch {}
+}
+function setPhoneTab(name) {
+  activePhoneTab = name;
+  document.querySelectorAll('[data-phone-tab]').forEach(b => b.classList.toggle('active', b.dataset.phoneTab === name));
+  document.querySelectorAll('[data-phone-page]').forEach(p => p.classList.toggle('hidden', p.dataset.phonePage !== name));
+  if (name === 'call') setTimeout(() => { try { $('phoneInput').focus(); $('phoneInput').select(); } catch {} }, 30);
+  if (name === 'shop') renderShop();
+}
+function renderShop() {
+  const list = $('allyShop');
+  if (!list) return;
+  if (!game) { list.innerHTML = '<div class="phone-hint">Магазин недоступен.</div>'; return; }
+  const allies = game.allies.filter(a => a && !a.dead && !a.removed).length;
+  list.innerHTML = game.allyShop.map(item => {
+    const affordable = game.player.cash >= item.price && allies < 8;
+    return `<div class="shop-item"><div class="si-txt"><b>${item.name}</b><span>${item.desc} · $${item.price}</span></div><button data-ally="${item.id}" ${affordable ? '' : 'disabled'}>Вызвать</button></div>`;
+  }).join('');
+  list.querySelectorAll('[data-ally]').forEach(btn => btn.addEventListener('click', () => {
+    if (game.callAlly(btn.dataset.ally)) { renderShop(); updateHUD(0); }
+  }));
+}
+document.querySelectorAll('[data-phone-tab]').forEach(b => b.addEventListener('click', () => setPhoneTab(b.dataset.phoneTab)));
+document.querySelectorAll('[data-phone-color]').forEach(b => b.addEventListener('click', () => { phoneLook.color = b.dataset.phoneColor; applyPhoneLook(); }));
+document.querySelectorAll('[data-phone-shape]').forEach(b => b.addEventListener('click', () => { phoneLook.shape = b.dataset.phoneShape; applyPhoneLook(); }));
+applyPhoneLook();
+setPhoneTab('call');
 function callFromPhone() {
   if (!game) return;
   const val = $('phoneInput').value;
@@ -184,61 +217,11 @@ function callFromPhone() {
   if (ok) closeModals();
 }
 
-function setPhoneTab(name) {
-  document.querySelectorAll('#phone .phone-tab').forEach(t => t.classList.toggle('active', t.dataset.tab === name));
-  document.querySelectorAll('#phone .phone-page').forEach(p => p.classList.toggle('active', p.dataset.page === name));
-  refreshPhone();
-}
-function refreshPhone() {
-  if (!game) return;
-  const cash = '$' + Math.round(game.player.cash).toLocaleString('en-US');
-  const a = $('shopCash'); if (a) a.textContent = cash;
-  const b = $('guardCash'); if (b) b.textContent = cash;
-  const t = $('phoneTime'); if (t) {
-    const mins = Math.floor((14 * 60 + 20 + game.time * 1.2) % 1440);
-    t.textContent = `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
-  }
-}
-function buyItem(kind) {
-  if (!game) return;
-  game.buyItem(kind);
-  refreshPhone();
-}
-function hireService(kind) {
-  if (!game) return;
-  if (kind === 'guards') game.callGuard();
-  else game.callArmySupport(kind);
-  refreshPhone();
-}
-
 // ------------------------------------------------------------------ UI events
 $('startBtn').addEventListener('click', startGame);
 $('callBtn').addEventListener('click', callFromPhone);
 $('closePhone').addEventListener('click', closeModals);
 $('closeHelp').addEventListener('click', closeModals);
-for (const id of ['closeShop', 'closeGuard', 'closeSettings']) {
-  const el = $(id); if (el) el.addEventListener('click', closeModals);
-}
-document.querySelectorAll('#phone .phone-tab').forEach(tab => {
-  tab.addEventListener('click', () => setPhoneTab(tab.dataset.tab));
-});
-document.querySelectorAll('.shop-item[data-buy]').forEach(btn => {
-  btn.addEventListener('click', () => buyItem(btn.dataset.buy));
-});
-document.querySelectorAll('.shop-item[data-hire]').forEach(btn => {
-  btn.addEventListener('click', () => hireService(btn.dataset.hire));
-});
-for (const [id, key] of [['setMinimap', 'minimap'], ['setFeed', 'feed'], ['setShake', 'shake'], ['setBrief', 'brief']]) {
-  const el = $(id); if (!el) continue;
-  el.checked = !!settings[key];
-  el.addEventListener('change', () => { settings[key] = el.checked; applySettings(); });
-}
-const resetSettingsBtn = $('resetSettings');
-if (resetSettingsBtn) resetSettingsBtn.addEventListener('click', () => {
-  settings = { ...DEFAULT_SETTINGS };
-  applySettings(); refreshPhone();
-  if (game) game.toast('Настройки сброшены');
-});
 $('phoneInput').addEventListener('keydown', (e) => {
   e.stopPropagation();
   if (e.key === 'Enter') callFromPhone();
@@ -259,12 +242,14 @@ window.addEventListener('keydown', (e) => {
   if (modalOpen) {
     if (code === 'Escape') { closeModals(); return; }
     if (modalOpen === 'help' && (code === 'KeyH' || code === 'Enter')) { closeModals(); return; }
-    if (modalOpen === 'phone') return;
+    if (modalOpen === 'map' && code === 'KeyM') { closeModals(); return; }
+    if (modalOpen === 'phone' || modalOpen === 'map') return;
   }
   if (code === 'Escape') { if (document.pointerLockElement === canvas) document.exitPointerLock?.(); closeModals(); return; }
   if (code === 'KeyE') { if (game) game.interact(); }
   else if (code === 'KeyG') { if (game) game.shoot(); }
   else if (code === 'KeyP') { togglePhone(); }
+  else if (code === 'KeyM') { toggleMap(); }
   else if (code === 'KeyH') { toggleHelp(); }
   else if (/^Digit[1-6]$/.test(code)) {
     const n = Number(code.slice(5));
@@ -325,6 +310,7 @@ document.querySelectorAll('#touchBtns button').forEach(btn => {
     else if (act === 'brake') touch.brake = true;
     else if (act === 'shoot') game.shoot();
     else if (act === 'phone') togglePhone();
+    else if (act === 'map') toggleMap();
     else if (act === 'interact') game.interact();
   };
   const up = (e) => {
@@ -400,6 +386,14 @@ function drawMinimap() {
     if (!startedPath) { mctx.moveTo(x, z); startedPath = true; } else mctx.lineTo(x, z);
   }
   mctx.stroke();
+  // police search circle around the last known position
+  if (p.wanted > 0 && p.lastKnown) {
+    const sx = mx(p.lastKnown.x), sz = mz(p.lastKnown.z), sr = Math.max(8, (p.searchRadius || 40) * s);
+    mctx.fillStyle = 'rgba(255,77,95,.13)';
+    mctx.beginPath(); mctx.arc(sx, sz, sr, 0, Math.PI * 2); mctx.fill();
+    mctx.strokeStyle = 'rgba(255,120,135,.75)'; mctx.lineWidth = 1.6; mctx.setLineDash([5, 5]);
+    mctx.beginPath(); mctx.arc(sx, sz, sr, 0, Math.PI * 2); mctx.stroke(); mctx.setLineDash([]);
+  }
   // helipad
   mctx.fillStyle = '#f0c341'; mctx.beginPath(); mctx.arc(mx(game.world.helipad.x), mz(game.world.helipad.z), 5.5, 0, Math.PI * 2); mctx.fill();
   mctx.fillStyle = '#0e303c'; mctx.font = 'bold 9px Arial'; mctx.textAlign = 'center'; mctx.fillText('H', mx(game.world.helipad.x), mz(game.world.helipad.z) + 3.2);
@@ -408,34 +402,6 @@ function drawMinimap() {
     const lp = game.train.cars[0].mesh.position;
     mctx.fillStyle = '#ffe08a'; mctx.fillRect(mx(lp.x) - 4, mz(lp.z) - 4, 8, 8);
     mctx.strokeStyle = '#1d1d1d'; mctx.lineWidth = 1; mctx.strokeRect(mx(lp.x) - 4, mz(lp.z) - 4, 8, 8);
-  }
-  // police search area: the wanted suspect is somewhere inside this circle
-  const search = game.policeSearch;
-  if (search && game.player.wanted > 0) {
-    const sx = mx(search.center.x), sz = mz(search.center.z), sr = search.radius * s;
-    mctx.save();
-    mctx.strokeStyle = game.player.identified ? 'rgba(255,90,110,.75)' : 'rgba(255,170,90,.55)';
-    mctx.lineWidth = 2; mctx.setLineDash([7, 7]);
-    mctx.beginPath(); mctx.arc(sx, sz, sr, 0, Math.PI * 2); mctx.stroke();
-    mctx.setLineDash([]);
-    mctx.fillStyle = game.player.identified ? 'rgba(255,60,80,.12)' : 'rgba(255,160,80,.08)';
-    mctx.beginPath(); mctx.arc(sx, sz, sr, 0, Math.PI * 2); mctx.fill();
-    mctx.restore();
-  }
-  // roadblocks
-  for (const b of game.barricades || []) {
-    const x = mx(b.x), z = mz(b.z);
-    if (x < -20 || z < -20 || x > W + 20 || z > H + 20) continue;
-    mctx.save(); mctx.translate(x, z); mctx.rotate(b.axis === 'z' ? Math.PI / 2 : 0);
-    mctx.fillStyle = 'rgba(255,110,60,.9)'; mctx.fillRect(-7, -2, 14, 4);
-    mctx.restore();
-  }
-  // private guards
-  for (const g of game.guards || []) {
-    if (!g || g.dead) continue;
-    const x = mx(g.pos.x), z = mz(g.pos.z);
-    if (x < 0 || z < 0 || x > W || z > H) continue;
-    mctx.fillStyle = '#8df3b0'; mctx.beginPath(); mctx.arc(x, z, 3.5, 0, Math.PI * 2); mctx.fill();
   }
   // police units
   for (const u of game.policeUnits) {
@@ -446,6 +412,24 @@ function drawMinimap() {
     mctx.fillStyle = blink ? '#ff4d5f' : '#3d8bff';
     mctx.beginPath(); mctx.arc(x, z, u.kind === 'policeHeli' ? 7 : 5.5, 0, Math.PI * 2); mctx.fill();
     mctx.strokeStyle = '#fff'; mctx.lineWidth = 1.5; mctx.stroke();
+  }
+  // allied units
+  for (const a of game.allies) {
+    if (!a || a.dead || a.removed || !a.pos) continue;
+    const x = mx(a.pos.x), z = mz(a.pos.z);
+    if (x < 0 || z < 0 || x > W || z > H) continue;
+    mctx.fillStyle = '#7df2a4';
+    mctx.beginPath(); mctx.arc(x, z, 5, 0, Math.PI * 2); mctx.fill();
+    mctx.strokeStyle = '#08301c'; mctx.lineWidth = 1.5; mctx.stroke();
+  }
+  // barricades
+  for (const b of game.barricades) {
+    const x = mx(b.x), z = mz(b.z);
+    if (x < 0 || z < 0 || x > W || z > H) continue;
+    mctx.save(); mctx.translate(x, z); mctx.rotate(-b.rot);
+    mctx.fillStyle = '#ffc857'; mctx.fillRect(-7, -2, 14, 4);
+    mctx.strokeStyle = '#4a2d00'; mctx.lineWidth = 1; mctx.strokeRect(-7, -2, 14, 4);
+    mctx.restore();
   }
   // viewed direction cone / player arrow
   const heading = p.vehicle && p.vehicle !== game.train ? p.vehicle.heading : p.heading;
@@ -472,9 +456,136 @@ function drawMinimap() {
   mctx.fillStyle = '#fff'; mctx.font = 'bold 12px Arial'; mctx.textAlign = 'center'; mctx.fillText('N', cx, 28);
 }
 
+// ------------------------------------------------------------------ full map
+const bigCanvas = $('bigmap'), bctx = bigCanvas.getContext('2d');
+const mapView = { x: 0, z: 0, zoom: 1 };
+let mapDragging = false, mapLastX = 0, mapLastY = 0;
+function mapScale() { return 900 / ((760 / mapView.zoom) * 2); }
+function drawBigMap() {
+  if (!game) return;
+  const W = 900, H = 900, s = mapScale();
+  const px = mapView.x, pz = mapView.z;
+  const mx = (x) => (x - px) * s + W / 2, mz = (z) => (z - pz) * s + H / 2;
+  bctx.clearRect(0, 0, W, H);
+  bctx.fillStyle = '#0b2a35'; bctx.fillRect(0, 0, W, H);
+  // land masses
+  for (const l of game.world.land) {
+    const x = mx(l.x1), z = mz(l.z1), w = (l.x2 - l.x1) * s, d = (l.z2 - l.z1) * s;
+    bctx.fillStyle = l.name === 'airport' ? '#7e8a8c' : '#6f7f7a';
+    bctx.fillRect(x, z, w, d);
+    bctx.strokeStyle = 'rgba(15,30,36,.75)'; bctx.lineWidth = 2; bctx.strokeRect(x, z, w, d);
+    if (l.label) {
+      bctx.fillStyle = 'rgba(235,245,250,.65)'; bctx.font = 'bold 12px Arial'; bctx.textAlign = 'center';
+      bctx.fillText(l.label, mx((l.x1 + l.x2) / 2), mz((l.z1 + l.z2) / 2));
+    }
+  }
+  // bridges
+  for (const b of game.world.bridges) {
+    bctx.fillStyle = '#7b898d'; bctx.fillRect(mx(b.x1), mz(b.z1), (b.x2 - b.x1) * s, (b.z2 - b.z1) * s);
+  }
+  // park & runway
+  const pk = game.world.park;
+  bctx.fillStyle = '#5f8a5d'; bctx.fillRect(mx(pk.x - 22), mz(pk.z - 22), 44 * s, 44 * s);
+  const ap = game.world.airport;
+  bctx.fillStyle = '#3a4044'; bctx.fillRect(mx(ap.runwayX1), mz(ap.runwayZ - 15), (ap.runwayX2 - ap.runwayX1) * s, 30 * s);
+  bctx.strokeStyle = 'rgba(255,255,255,.6)'; bctx.lineWidth = 2; bctx.setLineDash([7, 8]);
+  bctx.beginPath(); bctx.moveTo(mx(ap.runwayX1 + 8), mz(ap.runwayZ)); bctx.lineTo(mx(ap.runwayX2 - 8), mz(ap.runwayZ)); bctx.stroke(); bctx.setLineDash([]);
+  // roads
+  bctx.fillStyle = '#474f55';
+  for (const r of game.world.roads) bctx.fillRect(mx(r.cx - r.w / 2), mz(r.cz - r.d / 2), r.w * s, r.d * s);
+  // railway
+  const pts = game.world.track.samples;
+  bctx.strokeStyle = '#d8c27c'; bctx.lineWidth = 3; bctx.beginPath();
+  for (let i = 0; i < pts.length; i += 3) { const x = mx(pts[i].x), z = mz(pts[i].z); if (i === 0) bctx.moveTo(x, z); else bctx.lineTo(x, z); }
+  bctx.stroke();
+  // helipad
+  bctx.fillStyle = '#f0c341'; bctx.beginPath(); bctx.arc(mx(game.world.helipad.x), mz(game.world.helipad.z), 8, 0, Math.PI * 2); bctx.fill();
+  bctx.fillStyle = '#0e303c'; bctx.font = 'bold 11px Arial'; bctx.textAlign = 'center'; bctx.fillText('H', mx(game.world.helipad.x), mz(game.world.helipad.z) + 4);
+  const p = game.player;
+  // search circle
+  if (p.wanted > 0 && p.lastKnown) {
+    const sx = mx(p.lastKnown.x), sz = mz(p.lastKnown.z), sr = Math.max(12, (p.searchRadius || 40) * s);
+    bctx.fillStyle = 'rgba(255,77,95,.14)';
+    bctx.beginPath(); bctx.arc(sx, sz, sr, 0, Math.PI * 2); bctx.fill();
+    bctx.strokeStyle = 'rgba(255,120,135,.85)'; bctx.lineWidth = 2.4; bctx.setLineDash([9, 8]);
+    bctx.beginPath(); bctx.arc(sx, sz, sr, 0, Math.PI * 2); bctx.stroke(); bctx.setLineDash([]);
+    bctx.fillStyle = 'rgba(255,190,198,.9)'; bctx.font = 'bold 12px Arial';
+    bctx.fillText(`ЗОНА ПОИСКА ~${Math.round(p.searchRadius || 0)} М`, sx, sz - sr - 8);
+  }
+  // barricades
+  for (const b of game.barricades) {
+    bctx.save(); bctx.translate(mx(b.x), mz(b.z)); bctx.rotate(-b.rot);
+    bctx.fillStyle = '#ffc857'; bctx.fillRect(-9, -3, 18, 6);
+    bctx.strokeStyle = '#4a2d00'; bctx.lineWidth = 1.5; bctx.strokeRect(-9, -3, 18, 6);
+    bctx.restore();
+  }
+  // train
+  if (game.train && !game.train.derailed) {
+    const lp = game.train.cars[0].mesh.position;
+    bctx.fillStyle = '#ffe08a'; bctx.fillRect(mx(lp.x) - 6, mz(lp.z) - 6, 12, 12);
+    bctx.strokeStyle = '#1d1d1d'; bctx.lineWidth = 2; bctx.strokeRect(mx(lp.x) - 6, mz(lp.z) - 6, 12, 12);
+  }
+  // police
+  for (const u of game.policeUnits) {
+    if (!u || u.removed || !u.pos) continue;
+    const blink = Math.sin(game.time * 12 + (u.sirenT || 0)) > 0;
+    bctx.fillStyle = blink ? '#ff4d5f' : '#3d8bff';
+    bctx.beginPath(); bctx.arc(mx(u.pos.x), mz(u.pos.z), u.kind === 'policeHeli' ? 7 : 5.5, 0, Math.PI * 2); bctx.fill();
+    bctx.strokeStyle = '#fff'; bctx.lineWidth = 1.6; bctx.stroke();
+  }
+  // allies
+  for (const a of game.allies) {
+    if (!a || a.dead || a.removed || !a.pos) continue;
+    bctx.fillStyle = '#7df2a4';
+    bctx.beginPath(); bctx.arc(mx(a.pos.x), mz(a.pos.z), 5.5, 0, Math.PI * 2); bctx.fill();
+    bctx.strokeStyle = '#08301c'; bctx.lineWidth = 1.6; bctx.stroke();
+  }
+  // player
+  const heading = p.vehicle && p.vehicle !== game.train ? p.vehicle.heading : p.heading;
+  bctx.save(); bctx.translate(mx(p.pos.x), mz(p.pos.z)); bctx.rotate(Math.PI - heading);
+  bctx.fillStyle = '#fff'; bctx.strokeStyle = '#0b1a24'; bctx.lineWidth = 3;
+  bctx.beginPath(); bctx.moveTo(0, -13); bctx.lineTo(9, 9); bctx.lineTo(0, 5); bctx.lineTo(-9, 9); bctx.closePath(); bctx.fill(); bctx.stroke();
+  bctx.restore();
+  // north
+  bctx.fillStyle = 'rgba(5,12,18,.75)'; bctx.fillRect(W - 44, 14, 28, 24);
+  bctx.fillStyle = '#fff'; bctx.font = 'bold 14px Arial'; bctx.textAlign = 'center'; bctx.fillText('N', W - 30, 32);
+  const info = p.wanted > 0
+    ? `розыск ${'★'.repeat(p.wanted)} · зона поиска ~${Math.round(p.searchRadius || 0)} м · ${game.getAgencyFor(p.wanted)}`
+    : 'розыск не ведётся';
+  $('mapSearchInfo').textContent = info;
+  $('mapSub').textContent = `${game.world.getDistrict(p.pos.x, p.pos.z)} · масштаб ${Math.round(mapView.zoom * 100)}% · M — закрыть`;
+}
+function mapPointerPos(e) {
+  const r = bigCanvas.getBoundingClientRect();
+  return { x: (e.clientX - r.left) * (900 / r.width), y: (e.clientY - r.top) * (900 / r.height) };
+}
+bigCanvas.addEventListener('pointerdown', (e) => {
+  mapDragging = true; const p = mapPointerPos(e); mapLastX = p.x; mapLastY = p.y;
+  bigCanvas.setPointerCapture(e.pointerId);
+});
+bigCanvas.addEventListener('pointermove', (e) => {
+  if (!mapDragging) return;
+  const p = mapPointerPos(e), s = mapScale();
+  mapView.x -= (p.x - mapLastX) / s; mapView.z -= (p.y - mapLastY) / s;
+  mapLastX = p.x; mapLastY = p.y; drawBigMap();
+});
+const endMapDrag = () => { mapDragging = false; };
+bigCanvas.addEventListener('pointerup', endMapDrag);
+bigCanvas.addEventListener('pointercancel', endMapDrag);
+bigCanvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  mapView.zoom = clamp(mapView.zoom * Math.exp(-e.deltaY * 0.0012), 0.35, 4);
+  drawBigMap();
+}, { passive: false });
+$('mapZoomIn').addEventListener('click', () => { mapView.zoom = clamp(mapView.zoom * 1.3, 0.35, 4); drawBigMap(); });
+$('mapZoomOut').addEventListener('click', () => { mapView.zoom = clamp(mapView.zoom / 1.3, 0.35, 4); drawBigMap(); });
+$('mapCenter').addEventListener('click', () => { if (game) { mapView.x = game.player.pos.x; mapView.z = game.player.pos.z; mapView.zoom = 1; drawBigMap(); } });
+$('mapClose').addEventListener('click', closeModals);
+$('mapFromPhone').addEventListener('click', () => { closeModals(); openModal('map'); });
+
 // ------------------------------------------------------------------ HUD update
 let hudT = 0, lastDistrict = '', lastWanted = -1, lastPrompt = '', lastFeedClean = 0;
-let lastKmh = -1, lastVname = '', lastCash = '', lastPlateTxt = '', lastHp = -1, lastArmor = -1, lastLow = null, lastAim = null, lastWantedTxt = '';
+let lastKmh = -1, lastVname = '', lastCash = '', lastPlateTxt = '', lastHp = -1, lastLow = null, lastAim = null, lastWantedTxt = '';
 function updateHUD(dt) {
   if (!game) return;
   const p = game.player, hud = $('hud');
@@ -510,13 +621,6 @@ function updateHUD(dt) {
     const low = hp < 32;
     if (low !== lastLow) { lastLow = low; hb.classList.toggle('low', low); }
   }
-  const armor = Math.max(0, Math.min(100, Math.round(p.armor || 0)));
-  if (armor !== lastArmor) {
-    lastArmor = armor;
-    const ab = $('armorBar');
-    ab.style.width = armor + '%';
-    ab.classList.toggle('on', armor > 0);
-  }
   const aim = p.wanted > 0 && !veh && !p.dead;
   if (aim !== lastAim) { lastAim = aim; hud.classList.toggle('aim', aim); }
   // prompt
@@ -541,18 +645,16 @@ function updateHUD(dt) {
     $('weather').textContent = `☀ 18°C · Ясно · ${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
     const label = game.getWantedLabel();
     $('wantedLabel').textContent = label;
-    refreshPhone();
-    if (p.wanted <= 0) $('reportText').textContent = 'Патруль на связи. Город живёт своей жизнью.';
-    else {
+    if (p.wanted <= 0) {
+      $('reportText').textContent = p.reportPending
+        ? 'Свидетели ещё не дозвонились в 911. Полиция пока не знает о происшествии.'
+        : 'Патруль на связи. Город живёт своей жизнью.';
+    } else {
       const units = game.policeUnits.filter(u => u && !u.removed).length;
-      const d = p.policeDesc || {};
-      const vehicle = d.vehicle ? `${d.vehicle}${d.plate ? ', номер ' + d.plate : ''}` : 'подозреваемый пешком';
-      const where = p.identified ? 'местоположение подтверждено' : (game.policeSearch ? 'поиск в квадрате, точное место неизвестно' : 'ориентировка принята');
-      const agency = game.getAgencyFor(p.wanted);
-      const head = `${agency} · ${units} экипаж${units === 1 ? '' : units < 5 ? 'а' : 'ей'}.`;
-      $('reportText').textContent = settings.brief
-        ? `${head} ${where}. Ориентировка: ${vehicle}; одежда — ${d.outfit || game.playerOutfit()}.`
-        : `${head} ${where}.`;
+      const radius = Math.round(p.searchRadius || 0);
+      const outfit = p.knownOutfit || game.playerOutfit();
+      const vehicle = p.knownVehicle || game.playerVehicleDesc();
+      $('reportText').textContent = `${game.getAgencyFor(p.wanted)} · ${units} экипаж${units === 1 ? '' : units < 5 ? 'а' : 'ей'} в операции. Ориентировка: ${p.lastCrime}. Разыскивается: ${outfit}; ${vehicle}. Зона поиска ~${radius} м.`;
     }
   }
 }
@@ -604,7 +706,7 @@ function frame(now) {
     updateHUD(dt);
     // minimap doesn't need 60 fps — refresh at 15 Hz to save CPU
     mapT -= dtRaw;
-    if (mapT <= 0) { mapT = 1 / 15; drawMinimap(); }
+    if (mapT <= 0) { mapT = 1 / 15; if (modalOpen === 'map') drawBigMap(); else drawMinimap(); }
     renderer.render(scene, camera);
   }
 }
