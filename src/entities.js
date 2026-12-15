@@ -298,7 +298,10 @@ export function animateHuman(root, dt, moving, running = false, speedFactor = 1,
 export const VEHICLE_SPECS = {
   sedan: { name: 'Dinka Marbelle', shape: 'sedan', w: 2.05, l: 4.62, h: 1.46, color: 0x8d98a2, maxSpeed: 38, accel: 13.5, mass: 1.0, wheelR: 0.36 },
   taxi: { name: 'Такси Liberty Cab', shape: 'sedan', w: 2.05, l: 4.62, h: 1.52, color: 0xf0b51d, maxSpeed: 36, accel: 12.5, mass: 1.0, wheelR: 0.36 },
-  compact: { name: 'Karin Dilettante', shape: 'compact', w: 1.9, l: 4.15, h: 1.4, color: 0x6b8f71, maxSpeed: 34, accel: 12, mass: 0.9, wheelR: 0.34 },
+  compact: { name: 'Karin Dilettante', shape: 'hatch', w: 1.9, l: 4.15, h: 1.42, color: 0x6b8f71, maxSpeed: 34, accel: 12, mass: 0.9, wheelR: 0.34 },
+  muscle: { name: 'Bravado Gauntlet', shape: 'muscle', w: 2.12, l: 4.86, h: 1.36, color: 0x2f4f7a, maxSpeed: 44, accel: 17.5, mass: 1.12, wheelR: 0.37 },
+  wagon: { name: 'Obey Stratum', shape: 'wagon', w: 2.02, l: 4.92, h: 1.5, color: 0x3f5a48, maxSpeed: 36, accel: 12.8, mass: 1.15, wheelR: 0.36 },
+  jeep: { name: 'Canis Mesa', shape: 'jeep', w: 2.08, l: 4.42, h: 1.88, color: 0x6b6a52, maxSpeed: 32, accel: 11.5, mass: 1.38, wheelR: 0.44 },
   sports: { name: 'Banshee GT', shape: 'sports', w: 2.12, l: 4.45, h: 1.22, color: 0xb3212a, maxSpeed: 47, accel: 18.5, mass: 0.9, wheelR: 0.35 },
   van: { name: 'Speedo Cargo', shape: 'van', w: 2.25, l: 5.3, h: 2.2, color: 0xdde1e2, maxSpeed: 31, accel: 10.5, mass: 1.5, wheelR: 0.42 },
   suv: { name: 'Gallivanter Baller', shape: 'suv', w: 2.2, l: 5.0, h: 1.88, color: 0x2c3e50, maxSpeed: 39, accel: 14, mass: 1.5, wheelR: 0.42 },
@@ -309,7 +312,7 @@ export const VEHICLE_SPECS = {
   swat: { name: 'СБР · Броневик', shape: 'van', w: 2.5, l: 6.3, h: 2.58, color: 0x263540, maxSpeed: 30, accel: 8.5, mass: 2.3, wheelR: 0.46, lightbar: 'police', stripe: 0x0f151b, armored: true, police: true },
   fbi: { name: 'ФБР · Tahoe', shape: 'suv', w: 2.2, l: 5.0, h: 1.84, color: 0x11151a, maxSpeed: 44, accel: 16.5, mass: 1.55, wheelR: 0.42, lightbar: 'police', stripe: 0xcfd5da, police: true },
   humvee: { name: 'Нацгвардия · Humvee', shape: 'suv', w: 2.35, l: 5.2, h: 1.98, color: 0x55613f, maxSpeed: 36, accel: 12.5, mass: 2.2, wheelR: 0.46, lightbar: 'police', stripe: 0x2f3624, armored: true, military: true },
-  gazTiger: { name: 'ГАЗ Тигр', shape: 'suv', w: 2.3, l: 5.05, h: 1.95, color: 0x59613e, maxSpeed: 37, accel: 13.5, mass: 2.1, wheelR: 0.45, stripe: 0x2f3624, armored: true, military: true },
+  gazTiger: { name: 'ГАЗ Тигр', shape: 'jeep', w: 2.3, l: 5.05, h: 1.95, color: 0x59613e, maxSpeed: 37, accel: 13.5, mass: 2.1, wheelR: 0.45, stripe: 0x2f3624, armored: true, military: true },
   army: { name: 'M1A2 Abrams', shape: 'tank', w: 3.4, l: 7.2, h: 2.55, color: 0x6c6a4f, maxSpeed: 19, accel: 6.2, mass: 5.4, wheelR: 0.54, tankStyle: 'abrams' },
   t90: { name: 'Т-90М «Прорыв»', shape: 'tank', w: 3.3, l: 6.9, h: 2.45, color: 0x4d5a3a, maxSpeed: 20, accel: 6.5, mass: 5.0, wheelR: 0.52, tankStyle: 't90' },
   bmd2: { name: 'БМД-2', shape: 'bmd', w: 2.9, l: 5.9, h: 2.15, color: 0x59613e, maxSpeed: 24, accel: 8.5, mass: 3.2, wheelR: 0.42, tankStyle: 'bmd' }
@@ -517,93 +520,182 @@ function buildBus(root, spec, color) {
 
 function buildCar(root, spec, color, type) {
   const { w, l } = spec, L = l / 2, shape = spec.shape;
-  const isSports = shape === 'sports', isSuv = shape === 'suv', isVan = shape === 'van', isPickup = shape === 'pickup';
+  const isSports = shape === 'sports', isMuscle = shape === 'muscle';
+  const isHatch = shape === 'hatch', isSuv = shape === 'suv', isVan = shape === 'van';
+  const isPickup = shape === 'pickup', isWagon = shape === 'wagon', isJeep = shape === 'jeep';
   const r = spec.wheelR;
-  const paint = std(color, isSports ? 0.23 : 0.3, 0.46);
+  const paint = std(color, isSports || isMuscle ? 0.23 : 0.32, 0.46);
   const trim = darkMat();
   const glass = glassMat();
+  const chrome = chromeMat();
   const headMat = new THREE.MeshStandardMaterial({ color: 0xfff6dd, emissive: 0xfff0c0, emissiveIntensity: 1.15, roughness: 0.22 });
   const tailMat = new THREE.MeshStandardMaterial({ color: 0xc91c27, emissive: 0xff1d2c, emissiveIntensity: 0.95, roughness: 0.28 });
   const wheels = [], frontWheels = [];
   const P = {
-    sedan:   { belt: 0.94, roof: 1.43, nose: 0.58, tail: 0.84, bottom: 0.31, wsB: -0.42, wsT: -0.17, rr: 0.2, rwB: 0.4 },
-    compact: { belt: 0.9,  roof: 1.38, nose: 0.54, tail: 0.8,  bottom: 0.3,  wsB: -0.4,  wsT: -0.15, rr: 0.19, rwB: 0.4 },
-    sports:  { belt: 0.78, roof: 1.2,  nose: 0.36, tail: 0.7,  bottom: 0.27, wsB: -0.36, wsT: -0.1,  rr: 0.16, rwB: 0.37 },
-    suv:     { belt: 1.12, roof: 1.88, nose: 0.72, tail: 1.02, bottom: 0.36, wsB: -0.4,  wsT: -0.14, rr: 0.36, rwB: 0.47 },
-    pickup:  { belt: 1.03, roof: 1.72, nose: 0.66, tail: 1.0,  bottom: 0.36, wsB: -0.34, wsT: -0.11, rr: 0.02, rwB: 0.13 },
-    van:     { belt: 1.22, roof: 2.18, nose: 0.82, tail: 1.12, bottom: 0.36, wsB: -0.44, wsT: -0.2,  rr: 0.1,  rwB: 0.2 }
+    sedan:  { belt: 0.94, roof: 1.43, nose: 0.58, tail: 0.84, bottom: 0.31, wsB: -0.42, wsT: -0.17, rr: 0.2,  rwB: 0.4 },
+    hatch:  { belt: 0.9,  roof: 1.42, nose: 0.56, tail: 0.92, bottom: 0.3,  wsB: -0.4,  wsT: -0.14, rr: 0.32, rwB: 0.44 },
+    sports: { belt: 0.78, roof: 1.2,  nose: 0.36, tail: 0.7,  bottom: 0.27, wsB: -0.36, wsT: -0.1,  rr: 0.16, rwB: 0.37 },
+    muscle: { belt: 0.86, roof: 1.27, nose: 0.6,  tail: 0.84, bottom: 0.29, wsB: -0.3,  wsT: -0.03, rr: 0.17, rwB: 0.35 },
+    suv:    { belt: 1.12, roof: 1.88, nose: 0.72, tail: 1.02, bottom: 0.36, wsB: -0.4,  wsT: -0.14, rr: 0.36, rwB: 0.47 },
+    wagon:  { belt: 0.96, roof: 1.5,  nose: 0.62, tail: 0.94, bottom: 0.32, wsB: -0.4,  wsT: -0.13, rr: 0.44, rwB: 0.48 },
+    pickup: { belt: 1.03, roof: 1.72, nose: 0.66, tail: 1.0,  bottom: 0.36, wsB: -0.34, wsT: -0.11, rr: 0.02, rwB: 0.13 },
+    van:    { belt: 1.22, roof: 2.18, nose: 0.82, tail: 1.12, bottom: 0.36, wsB: -0.44, wsT: -0.2,  rr: 0.1,  rwB: 0.2 },
+    jeep:   { belt: 1.06, roof: 1.86, nose: 0.7,  tail: 0.98, bottom: 0.46, wsB: -0.34, wsT: -0.27, rr: 0.34, rwB: 0.38 }
   }[shape] || { belt: 0.94, roof: 1.43, nose: 0.58, tail: 0.84, bottom: 0.31, wsB: -0.42, wsT: -0.17, rr: 0.2, rwB: 0.4 };
 
-  const lowerPts = [
+  const lowerPts = isJeep ? [
+    [-L, P.bottom + 0.05], [-L + 0.04, P.nose], [-L * 0.9, P.nose + 0.06], [-L * 0.8, P.belt - 0.03],
+    [L * 0.96, P.belt - 0.02], [L - 0.02, P.tail], [L - 0.05, P.bottom],
+    [L * 0.82, P.bottom - 0.03], [-L * 0.82, P.bottom - 0.03], [-L + 0.05, P.bottom + 0.02]
+  ] : [
     [-L, P.bottom + 0.1], [-L + 0.05, P.nose], [-L * 0.78, P.nose + (P.belt - P.nose) * 0.42],
     [-L * 0.4, P.belt - 0.025], [L * 0.36, P.belt + 0.01], [L * 0.76, P.tail],
     [L - 0.03, P.tail - 0.06], [L - 0.1, P.bottom], [L * 0.62, P.bottom - 0.04],
     [-L * 0.62, P.bottom - 0.04], [-L + 0.1, P.bottom + 0.02]
   ];
-  root.add(sideProfileMesh(lowerPts, w, paint, 0.065));
+  root.add(sideProfileMesh(lowerPts, w, paint, isJeep ? 0.045 : 0.065));
 
   // greenhouse / cabin
   if (!isPickup) {
     const wsB = L * P.wsB, wsT = L * P.wsT, rr = L * P.rr, rwB = L * P.rwB;
     const ghPts = [[wsB, P.belt - 0.03], [wsT, P.roof], [rr, P.roof], [rwB, P.belt - 0.03]];
-    root.add(sideProfileMesh(ghPts, w * 0.88, glass, 0.035, false));
+    root.add(sideProfileMesh(ghPts, w * 0.88, glass, isJeep ? 0.02 : 0.035, false));
     // roof panel
     const roofLen = Math.max(0.6, rr - wsT);
     addBox(root, w * 0.82, 0.07, roofLen + 0.12, paint, 0, P.roof + 0.015, (wsT + rr) / 2);
-    // A/B/C pillars
+    // A/B/C pillars (estates, SUVs, off-roaders and vans get an extra D pillar)
+    const dPillar = isWagon || isSuv || isJeep || isVan;
     for (const sx of [-1, 1]) {
       addBox(root, 0.075, P.roof - P.belt + 0.1, 0.09, paint, sx * w * 0.435, (P.belt + P.roof) / 2, wsT - 0.03);
       addBox(root, 0.07, P.roof - P.belt + 0.1, 0.08, paint, sx * w * 0.435, (P.belt + P.roof) / 2, (wsT + rr) * 0.5);
-      addBox(root, 0.075, P.roof - P.belt + 0.1, 0.09, paint, sx * w * 0.435, (P.belt + P.roof) / 2, rr + 0.03);
+      addBox(root, 0.075, P.roof - P.belt + 0.1, 0.09, paint, sx * w * 0.435, (P.belt + P.roof) / 2, rr - 0.02);
+      if (dPillar) addBox(root, 0.075, P.roof - P.belt + 0.1, 0.09, paint, sx * w * 0.435, (P.belt + P.roof) / 2, rwB - 0.04);
       // window trim
-      addBox(root, 0.025, 0.035, Math.max(0.4, rwB - wsB), chromeMat(), sx * (w * 0.442), P.belt + 0.005, (wsB + rwB) / 2, 0, 0, 0, false);
+      addBox(root, 0.025, 0.035, Math.max(0.4, rwB - wsB), chrome, sx * (w * 0.442), P.belt + 0.005, (wsB + rwB) / 2, 0, 0, 0, false);
       // door seam + handle
       addBox(root, 0.02, P.belt - P.bottom - 0.1, 0.02, trim, sx * (w / 2 + 0.005), (P.bottom + P.belt) / 2 + 0.04, -L * 0.06, 0, 0, 0, false);
-      addBox(root, 0.035, 0.035, 0.17, chromeMat(), sx * (w / 2 + 0.025), P.belt - 0.12, -L * 0.02, 0, 0, 0, false);
-      addBox(root, 0.035, 0.035, 0.17, chromeMat(), sx * (w / 2 + 0.025), P.belt - 0.12, L * 0.23, 0, 0, 0, false);
+      addBox(root, 0.035, 0.035, 0.17, chrome, sx * (w / 2 + 0.025), P.belt - 0.12, -L * 0.02, 0, 0, 0, false);
+      addBox(root, 0.035, 0.035, 0.17, chrome, sx * (w / 2 + 0.025), P.belt - 0.12, L * 0.23, 0, 0, 0, false);
     }
     // windshield / rear glass frames
     addBox(root, w * 0.8, 0.035, 0.06, trim, 0, P.belt + 0.01, wsB - 0.02, 0, 0, 0, false);
     addBox(root, w * 0.8, 0.035, 0.06, trim, 0, P.roof - 0.02, rr + 0.02, 0, 0, 0, false);
+    // hatchback / estate rear wiper and roof lip
+    if (isHatch) {
+      addBox(root, w * 0.78, 0.07, 0.28, paint, 0, P.roof - 0.01, rr + 0.12);
+      addBox(root, 0.025, 0.05, 0.3, trim, 0.18, P.roof - 0.15, rr + 0.15, -0.35, 0, 0, false);
+    }
+    if (isWagon) {
+      addBox(root, w * 0.8, 0.055, 0.2, paint, 0, P.roof + 0.035, rr + 0.05);
+      for (const sx of [-1, 1]) addBox(root, 0.055, 0.06, l * 0.62, chrome, sx * w * 0.36, P.roof + 0.1, L * 0.04);
+      for (const zz of [-0.16, 0.08, 0.3]) addBox(root, w * 0.72, 0.04, 0.05, trim, 0, P.roof + 0.14, L * zz);
+    }
   } else {
     // pickup cab: front half glasshouse, open bed behind
-    const wsB = -L * 0.34, wsT = -L * 0.1, rr = L * 0.04, rwB = L * 0.16;
+    const wsB = -L * 0.34, wsT = -L * 0.11, rr = L * 0.04, rwB = L * 0.16;
     root.add(sideProfileMesh([[wsB, P.belt - 0.03], [wsT, P.roof], [rr, P.roof], [rwB, P.belt - 0.03]], w * 0.9, glass, 0.03, false));
-    addBox(root, w * 0.84, 0.08, (rr - wsT) + 0.14, paint, 0, P.roof + 0.02, (wsT + rr) / 2);
+    addBox(root, w * 0.84, 0.08, (rr - wsT) + 0.16, paint, 0, P.roof + 0.02, (wsT + rr) / 2);
     for (const sx of [-1, 1]) {
       addBox(root, 0.08, P.roof - P.belt + 0.1, 0.09, paint, sx * w * 0.44, (P.belt + P.roof) / 2, wsT - 0.02);
+      addBox(root, 0.07, P.roof - P.belt + 0.1, 0.08, paint, sx * w * 0.44, (P.belt + P.roof) / 2, (wsT + rr) * 0.5);
       addBox(root, 0.08, P.roof - P.belt + 0.1, 0.09, paint, sx * w * 0.44, (P.belt + P.roof) / 2, rr + 0.02);
     }
+    // rear cab glass
+    addBox(root, w * 0.72, P.roof - P.belt - 0.18, 0.04, glass, 0, (P.belt + P.roof) / 2, rwB + 0.02, 0, 0, 0, false);
     // bed walls, tailgate and floor
     addBox(root, w * 0.94, 0.12, l * 0.46, std(0x1b2024, 0.8), 0, P.belt - 0.02, L * 0.28);
     for (const sx of [-1, 1]) addBox(root, 0.08, 0.5, l * 0.46, paint, sx * w * 0.47, P.belt + 0.2, L * 0.28);
     addBox(root, w * 0.94, 0.5, 0.08, paint, 0, P.belt + 0.2, L * 0.5);
     addBox(root, 0.12, 0.5, l * 0.46, paint, -L * 0.06, P.belt + 0.2, L * 0.28);
+    // roll bar, bed toolbox and tailgate handle
+    const rbZ = L * 0.17;
+    for (const sx of [-1, 1]) addBox(root, 0.08, 0.62, 0.1, trim, sx * w * 0.4, P.belt + 0.26, rbZ);
+    addBox(root, w * 0.86, 0.08, 0.12, trim, 0, P.belt + 0.58, rbZ);
+    addBox(root, w * 0.72, 0.2, l * 0.11, std(0x2b3034, 0.72, 0.25), 0, P.belt + 0.17, L * 0.27);
+    addBox(root, 0.26, 0.04, 0.05, chrome, 0, P.belt + 0.22, L * 0.545, 0, 0, 0, false);
+    for (const sx of [-1, 1]) addBox(root, 0.16, 0.07, l * 0.36, trim, sx * (w / 2 + 0.07), P.bottom + 0.03, 0);
   }
 
-  // van cargo box
+  // van cargo box: tall panel van with sliding door, roof vent and rear barn doors
   if (isVan) {
     const boxPts = [[-L * 0.18, P.belt - 0.04], [-L * 0.1, P.roof], [L * 0.94, P.roof], [L * 0.97, P.belt - 0.04]];
     root.add(sideProfileMesh(boxPts, w, paint, 0.055));
     addBox(root, w * 0.9, 0.07, l * 0.82, std(0xd8dde0, 0.5, 0.25), 0, P.roof + 0.02, L * 0.36);
-    addBox(root, w + 0.02, 0.8, l * 0.5, std(0x3f4a53, 0.78), 0, P.belt + 0.5, L * 0.28, 0, 0, 0, false);
-    addBox(root, w + 0.03, 0.05, 0.05, trim, 0, P.belt + 0.9, L * 0.03);
-    for (const sx of [-1, 1]) for (const pz of [-0.12, 0.18, 0.44]) addBox(root, 0.07, P.roof - P.belt - 0.1, 0.09, paint, sx * (w / 2 + 0.015), (P.belt + P.roof) / 2, l * pz);
+    addBox(root, 0.72, 0.18, 0.9, std(0x8f979d, 0.55, 0.25), 0, P.roof + 0.13, -L * 0.12);
+    addBox(root, w * 0.72, 0.1, 0.5, std(0x2e353a, 0.6, 0.2), 0, P.roof + 0.1, L * 0.38);
+    for (const sx of [-1, 1]) {
+      // sliding door seam and panel crease
+      addBox(root, 0.03, P.roof - P.belt - 0.12, 0.05, trim, sx * (w / 2 + 0.02), (P.belt + P.roof) / 2, L * 0.08, 0, 0, 0, false);
+      addBox(root, 0.03, P.roof - P.belt - 0.12, 0.05, trim, sx * (w / 2 + 0.02), (P.belt + P.roof) / 2, L * 0.46, 0, 0, 0, false);
+      addBox(root, 0.04, 0.1, 0.26, trim, sx * (w / 2 + 0.03), P.belt + 0.22, L * 0.1, 0, 0, 0, false);
+      for (const pz of [-0.12, 0.2, 0.48]) addBox(root, 0.07, P.roof - P.belt - 0.1, 0.09, paint, sx * (w / 2 + 0.015), (P.belt + P.roof) / 2, l * pz);
+      // cargo rub strip
+      addBox(root, 0.06, 0.08, l * 0.72, std(0x2f363c, 0.72, 0.2), sx * (w / 2 + 0.025), P.belt + 0.02, L * 0.28, 0, 0, 0, false);
+    }
+    // rear barn door seam and handle
+    addBox(root, 0.04, P.roof - P.belt - 0.07, 0.04, trim, 0, (P.belt + P.roof) / 2, L * 0.955, 0, 0, 0, false);
+    addBox(root, 0.16, 0.05, 0.04, chrome, 0.28, P.belt + 0.36, L * 0.965, 0, 0, 0, false);
   }
 
   // hood/trunk crease lines
-  if (!isVan) {
+  if (!isVan && !isJeep) {
     addBox(root, w * 0.55, 0.02, 0.025, std(0xe9ecec, 0.4, 0.5), 0, P.nose + 0.015, -L * 0.62, 0, 0, 0, false);
-    addBox(root, w * 0.55, 0.02, 0.025, std(0xe9ecec, 0.4, 0.5), 0, P.tail - 0.01, L * 0.62, 0, 0, 0, false);
+    if (!isMuscle) addBox(root, w * 0.55, 0.02, 0.025, std(0xe9ecec, 0.4, 0.5), 0, P.tail - 0.01, L * 0.62, 0, 0, 0, false);
   }
   if (isSports) {
-    addBox(root, 0.3, 0.025, l * 0.26, std(0xf0ede4, 0.35, 0.35), 0, P.nose + 0.08, -L * 0.62);
-    addBox(root, w * 0.9, 0.06, 0.34, trim, 0, P.belt + 0.08, L * 0.46);
-    for (const sx of [-1, 1]) addBox(root, 0.08, 0.22, 0.3, trim, sx * w * 0.3, P.belt - 0.02, L * 0.42);
+    // low wedge supercar: splitter, hood vents, side intakes, rear wing and centre exhaust
+    addBox(root, 0.3, 0.025, l * 0.24, std(0xf0ede4, 0.35, 0.35), 0, P.nose + 0.07, -L * 0.6);
+    addBox(root, w * 0.96, 0.06, 0.3, trim, 0, P.bottom - 0.04, -L - 0.08);
+    addBox(root, w * 0.86, 0.055, 0.36, paint, 0, P.belt + 0.25, L * 0.47);
+    for (const sx of [-1, 1]) {
+      addBox(root, 0.07, 0.22, 0.16, trim, sx * w * 0.34, P.belt + 0.12, L * 0.44);
+      addBox(root, 0.035, 0.22, 0.44, trim, sx * (w / 2 + 0.012), P.belt - 0.24, L * 0.2, 0, 0, 0, false);
+    }
+    addCyl(root, 0.06, 0.06, 0.22, chrome, 0, P.bottom + 0.06, L + 0.12, Math.PI / 2, 0, 0, 8);
+  }
+  if (isMuscle) {
+    // muscle car: scoop, twin stripes, side vents, ducktail lip and twin exhausts
+    addBox(root, w * 0.34, 0.13, l * 0.24, trim, 0, P.nose + 0.12, -L * 0.52, -0.04, 0, 0);
+    addBox(root, w * 0.22, 0.025, 0.06, std(0x111418, 0.5), 0, P.nose + 0.19, -L * 0.72, 0, 0, 0, false);
+    const stripe = std(0xf1eee4, 0.38, 0.25);
+    for (const sx of [-0.115, 0.115]) {
+      addBox(root, 0.13, 0.016, l * 0.34, stripe, sx * w, P.nose + 0.105, -L * 0.5, 0, 0, 0, false);
+      addBox(root, 0.13, 0.016, Math.max(0.5, (P.rr - P.wsT) * L), stripe, sx * w, P.roof + 0.045, (P.wsT + P.rr) * L * 0.5, 0, 0, 0, false);
+    }
+    addBox(root, w * 0.9, 0.055, 0.2, trim, 0, P.tail + 0.04, L * 0.92);
+    for (const sx of [-1, 1]) {
+      for (let i = 0; i < 3; i++) addBox(root, 0.035, 0.065, 0.28, trim, sx * (w / 2 + 0.012), P.belt - 0.28, -L * 0.28 + i * 0.1, 0, 0, 0, false);
+      addCyl(root, 0.06, 0.065, 0.26, chrome, sx * w * 0.26, P.bottom + 0.04, L + 0.13, Math.PI / 2, 0, 0, 8);
+    }
+  }
+  if (isSuv) {
+    addBox(root, w * 0.84, 0.06, 0.24, paint, 0, P.roof + 0.06, L * P.rwB + 0.13);
+    for (const sx of [-1, 1]) addBox(root, 0.16, 0.08, l * 0.42, trim, sx * (w / 2 + 0.035), P.bottom + 0.04, 0);
+  }
+  if (isJeep) {
+    // off-roader: round lamps, grille slats, bull bar, wide flares, side steps,
+    // roof rack, rear spare wheel and a snorkel up the windscreen pillar
+    for (const sx of [-1, 1]) {
+      addBox(root, 0.34, 0.07, l * 0.5, trim, sx * (w / 2 + 0.09), P.bottom - 0.04, 0);
+      addBox(root, 0.06, 0.58, 0.08, trim, sx * w * 0.3, P.nose + 0.08, -L - 0.16);
+    }
+    addBox(root, w * 0.7, 0.08, 0.09, trim, 0, P.nose + 0.2, -L - 0.16);
+    addBox(root, w * 0.7, 0.08, 0.09, trim, 0, P.nose - 0.08, -L - 0.16);
+    for (let i = -2; i <= 2; i++) addBox(root, 0.045, 0.25, 0.06, trim, i * w * 0.07, P.nose - 0.1, -L - 0.055, 0, 0, 0, false);
+    // roof rack basket
+    for (const sx of [-1, 1]) addBox(root, 0.06, 0.09, l * 0.5, trim, sx * w * 0.37, P.roof + 0.16, L * 0.03);
+    for (const zz of [-0.18, 0.02, 0.22]) addBox(root, w * 0.78, 0.05, 0.05, trim, 0, P.roof + 0.2, L * zz);
+    // snorkel
+    addBox(root, 0.1, P.roof - P.belt, 0.1, trim, w * 0.43, (P.belt + P.roof) / 2 + 0.1, L * P.wsT - 0.08);
+    addBox(root, 0.16, 0.14, 0.24, trim, w * 0.43, P.roof + 0.13, L * P.wsT - 0.05);
+    // spare wheel on tailgate
+    const spare = new THREE.Mesh(makeWheelGeometry(r * 0.96, 0.24), wheelMat());
+    spare.castShadow = true; spare.rotation.y = Math.PI / 2;
+    spare.position.set(0, P.belt + 0.2, L + 0.2); root.add(spare);
   }
   if (isSuv || isPickup) {
-    for (const sx of [-1, 1]) addBox(root, 0.06, 0.06, l * 0.44, chromeMat(), sx * w * 0.36, P.roof + 0.08, 0);
-    addBox(root, w * 0.7, 0.1, l * 0.2, std(0x1b2024, 0.8), 0, P.roof + 0.08, L * 0.05); // roof rack
+    for (const sx of [-1, 1]) addBox(root, 0.06, 0.06, l * 0.44, chrome, sx * w * 0.36, P.roof + 0.08, 0);
+    addBox(root, w * 0.7, 0.1, l * 0.2, std(0x1b2024, 0.8), 0, P.roof + 0.08, L * 0.05);
   }
 
   // bumpers, grille, lights
@@ -611,26 +703,30 @@ function buildCar(root, spec, color, type) {
   addBox(root, w * 0.96, 0.2, 0.25, trim, 0, P.bottom + 0.12, L + 0.05);
   addBox(root, w * 0.42, 0.17, 0.07, trim, 0, P.nose - 0.05, -L - 0.06, 0, 0, 0, false);
   for (const sx of [-1, 1]) {
-    addBox(root, w * 0.24, 0.14, 0.07, headMat, sx * w * 0.32, P.nose - 0.02, -L - 0.055, 0, 0, 0, false);
+    if (isJeep) {
+      addCyl(root, 0.16, 0.16, 0.09, headMat, sx * w * 0.3, P.nose - 0.02, -L - 0.085, Math.PI / 2, 0, 0, 14, false);
+    } else {
+      addBox(root, w * 0.24, 0.14, 0.07, headMat, sx * w * 0.32, P.nose - 0.02, -L - 0.055, 0, 0, 0, false);
+    }
     addBox(root, w * 0.23, 0.16, 0.07, tailMat, sx * w * 0.32, P.tail - 0.02, L + 0.05, 0, 0, 0, false);
-    addBox(root, 0.045, 0.055, l * 0.8, chromeMat(), sx * (w / 2 + 0.008), P.belt - 0.2, 0, 0, 0, 0, false);
-    addBox(root, 0.18, 0.1, 0.2, paint, sx * (w / 2 + 0.09), P.belt - 0.03, isVan ? -L * 0.42 : -L * 0.19); // mirror
+    addBox(root, 0.045, 0.055, l * 0.8, chrome, sx * (w / 2 + 0.008), P.belt - 0.2, 0, 0, 0, 0, false);
+    addBox(root, 0.18, 0.1, 0.2, paint, sx * (w / 2 + 0.09), P.belt - 0.03, isVan ? -L * 0.42 : isPickup ? -L * 0.3 : -L * 0.19); // mirror
   }
   addBox(root, 0.5, 0.12, 0.035, std(0xe8e8e0, 0.6), 0, P.bottom + 0.12, -L - 0.19);
   addBox(root, 0.5, 0.12, 0.035, std(0xe8e8e0, 0.6), 0, P.bottom + 0.22, L + 0.19);
 
   // wheels and fender lips
-  const axle = isPickup ? 0.3 : isSuv ? 0.31 : 0.31;
+  const axle = isPickup ? 0.3 : isJeep ? 0.325 : isWagon ? 0.32 : 0.31;
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
     const wz = sz * l * axle;
-    const wh = makeWheel(root, sx * (w / 2 - 0.045), r, wz, r, isSports ? 0.27 : 0.25);
+    const wh = makeWheel(root, sx * (w / 2 - 0.045), r, wz, r, (isSports || isMuscle) ? 0.28 : isJeep ? 0.29 : 0.25);
     wheels.push(wh); if (sz < 0) frontWheels.push(wh);
-    addBox(root, 0.055, r * 1.35, r * 2.25, trim, sx * (w / 2 + 0.005), r * 1.15, wz, 0, 0, 0, false);
+    const flareW = isJeep ? 0.13 : 0.055;
+    addBox(root, flareW, r * (isJeep ? 1.5 : 1.35), r * (isJeep ? 2.5 : 2.25), trim, sx * (w / 2 + 0.005 + (isJeep ? 0.03 : 0)), r * (isJeep ? 1.08 : 1.15), wz, 0, 0, 0, false);
   }
   root.userData.wheels = wheels; root.userData.frontWheels = frontWheels;
   return { paint, trim, headMat, tailMat };
 }
-
 export function createVehicleMesh(type, opts = {}) {
   const spec = VEHICLE_SPECS[type] || VEHICLE_SPECS.sedan;
   const color = opts.color ?? spec.color;
@@ -658,7 +754,7 @@ export function createVehicleMesh(type, opts = {}) {
   }
 
   mats = buildCar(root, spec, color, type);
-  const P = { sedan: 1.43, compact: 1.38, sports: 1.2, suv: 1.88, pickup: 1.72, van: 2.18 }[shape] || 1.43;
+  const P = { sedan: 1.43, hatch: 1.42, sports: 1.2, muscle: 1.27, suv: 1.88, wagon: 1.5, pickup: 1.72, van: 2.18, jeep: 1.86 }[shape] || 1.43;
   roofLocal = P;
 
   // paint stripe / livery

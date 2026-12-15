@@ -323,10 +323,11 @@ export class Game {
     const spec = mesh.userData.spec;
     const v = {
       kind: 'car', type, mesh, spec,
-      pos: new THREE.Vector3(x, opts.y ?? 1.085, z), heading, speed: 0, steer: 4,
+      pos: new THREE.Vector3(x, opts.y ?? 1.085, z), heading, speed: 0, steer: 0,
       roll: 0, rollV: 0, pitch: 0, driver: opts.driver || 'none',
       ai: opts.ai || null, health: spec.armored ? 300 : 100, maxHealth: spec.armored ? 300 : 100,
       mass: spec.mass || 1, radius: Math.max(spec.w, spec.l) * 0.42, halfL: spec.l * 0.5, halfW: spec.w * 0.5,
+      vx: 0, vz: 0, yawV: 0,
       sirenT: Math.random() * 5, wrecked: false, honkT: 0, lastHitByPlayer: 0,
       color: opts.color ?? spec.color, wheelSpin: 0, lastDmgT: -99, lastPairHit: -99, wreckT: 0
     };
@@ -349,8 +350,12 @@ export class Game {
 
   _spawnTrafficCar(forceType) {
     const r = Math.random();
-    const type = forceType || (r < 0.44 ? 'sedan' : r < 0.62 ? 'taxi' : r < 0.76 ? 'van' : r < 0.9 ? 'sports' : 'sedan');
+    // mixed city fleet: saloons, taxis, hatchbacks, vans, SUVs, pickups, estates, coupes and jeeps
+    const type = forceType || (r < 0.18 ? 'sedan' : r < 0.29 ? 'taxi' : r < 0.38 ? 'compact' : r < 0.46 ? 'van'
+      : r < 0.55 ? 'suv' : r < 0.63 ? 'pickup' : r < 0.72 ? 'wagon' : r < 0.81 ? 'sports'
+      : r < 0.89 ? 'muscle' : r < 0.95 ? 'jeep' : 'sedan');
     const spec = VEHICLE_SPECS[type];
+    if (!spec) return null;
     let ix, iz, dx = 0, dz = 0, guard = 0, tx, tz;
     do {
       if (Math.random() < 0.5) {
@@ -511,7 +516,16 @@ export class Game {
       [379, 20, 0, 'taxi', 0xf0b51d], [30, -300, Math.PI / 2, 'sedan', 0x8d98a2],
       [-44, -300, Math.PI / 2, 'van', 0x6b8f71], [300, -22, 0, 'sedan', 0x2c3e50],
       [-320, 390, Math.PI / 2, 'van', 0x7a1f24], [-262, 372, 0, 'sedan', 0xb9b3a6],
-      [380, 300, 0, 'sedan', 0xdcdfe1]
+      [380, 300, 0, 'sedan', 0xdcdfe1],
+      // new residential districts: parked cars along the new town grids
+      [-332, 540, Math.PI / 2, 'muscle', 0x7a1f24], [-236, 534, -Math.PI / 2, 'wagon', 0x4c5a66],
+      [-144, 540, Math.PI / 2, 'compact', 0x6b8f71], [-236, 604, Math.PI / 2, 'jeep', 0x6b6a52],
+      [-144, 674, -Math.PI / 2, 'pickup', 0x365c7a], [-338, 675, Math.PI / 2, 'suv', 0x2c3e50],
+      [590, -60, Math.PI / 2, 'wagon', 0xdcdfe1], [676, -70, -Math.PI / 2, 'muscle', 0x1f2a24],
+      [756, -60, Math.PI / 2, 'compact', 0xb3212a], [676, 55, Math.PI / 2, 'jeep', 0x55613f],
+      [756, 110, -Math.PI / 2, 'pickup', 0x8d98a2], [596, 95, Math.PI / 2, 'suv', 0xe8ecee],
+      [-592, 70, Math.PI / 2, 'sedan', 0xdcdfe1], [-672, -45, -Math.PI / 2, 'wagon', 0x3f5a48],
+      [-742, 70, Math.PI / 2, 'muscle', 0x2f4f7a], [-672, 122, Math.PI / 2, 'compact', 0xc48a2a]
     ]) this.addVehicle(t, x, z, h, { driver: 'none', color: c });
 
     // plane on the runway
@@ -716,6 +730,7 @@ export class Game {
     v.heading -= wheelAngle * turnScale * speedFactor * turnRate * dt * (v.speed >= 0 ? 1 : -1);
     const f = { x: Math.sin(v.heading), z: Math.cos(v.heading) };
     v.pos.x += f.x * v.speed * dt; v.pos.z += f.z * v.speed * dt;
+    this._integrateShove(v, dt);
     // body roll from cornering and impacts
     const targetRoll = -wheelAngle * clamp(Math.abs(v.speed) / maxSpeed, 0, 1) * 0.085 * (shape === 'bus' || shape === 'van' ? 1.9 : 1.2);
     v.rollV += (targetRoll - v.roll) * 22 * dt; v.rollV *= Math.pow(0.06, dt); v.roll += v.rollV * dt;
@@ -801,6 +816,7 @@ export class Game {
         if (v.wrecked) continue;
         if (v.driver === 'police') continue;
         if (v.driver === 'player') continue;
+        if (v.isBarricadeCar) continue;
         const nm = v.spec.name;
         consider(v, 'car', v.pos.x, v.pos.z, 5.2, v.driver === 'ai' ? `Угнать ${nm}` : `Сесть в ${nm}`);
       } else if (v.kind === 'plane') {
@@ -1139,9 +1155,43 @@ export class Game {
   }
 
   // ------------------------------------------------------------------ vehicles loop
+  // World-space shove / yaw applied by collisions, explosions and heavy impacts.
+  // Cars keep most of their drive velocity along their heading, while sideways
+  // momentum bleeds away through tyre friction instead of bouncing back.
+  _integrateShove(v, dt) {
+    const vx = v.vx || 0, vz = v.vz || 0;
+    if (Math.abs(vx) + Math.abs(vz) > 0.01) {
+      v.pos.x += vx * dt; v.pos.z += vz * dt;
+      const k = Math.pow(0.22, dt);
+      v.vx = vx * k; v.vz = vz * k;
+      if (Math.abs(v.vx) + Math.abs(v.vz) < 0.06) { v.vx = 0; v.vz = 0; }
+    }
+    const yw = v.yawV || 0;
+    if (Math.abs(yw) > 0.002) {
+      v.heading += yw * dt;
+      v.yawV = yw * Math.pow(0.16, dt);
+      if (Math.abs(v.yawV) < 0.01) v.yawV = 0;
+    }
+  }
+
+  _applyVehicleDeltaVel(v, dvx, dvz) {
+    if (!v || v.removed) return;
+    const h = v.heading, fx = Math.sin(h), fz = Math.cos(h);
+    const dvLong = dvx * fx + dvz * fz;
+    const dvLat = dvx * Math.cos(h) - dvz * Math.sin(h);
+    v.speed += dvLong;
+    const maxSp = (v.spec?.maxSpeed || 30) * 1.4;
+    v.speed = clamp(v.speed, -maxSp * 0.55, maxSp);
+    if (Math.abs(dvLat) > 0.001) {
+      v.vx = (v.vx || 0) + Math.cos(h) * dvLat;
+      v.vz = (v.vz || 0) - Math.sin(h) * dvLat;
+    }
+  }
+
   _integrateCar(v, dt) {
     const f = { x: Math.sin(v.heading), z: Math.cos(v.heading) };
     v.pos.x += f.x * v.speed * dt; v.pos.z += f.z * v.speed * dt;
+    this._integrateShove(v, dt);
     v.rollV = (v.rollV || 0) * Math.pow(0.22, dt);
     v.roll = clamp((v.roll || 0) + v.rollV * dt, -1.55, 1.55);
     if (!v.overturned && Math.abs(v.roll) > 1.1 && Math.abs(v.speed) > 6.5) {
@@ -1167,7 +1217,8 @@ export class Game {
       }
       if (!ok) { v.pos.x -= f.x * 2; v.pos.z -= f.z * 2; }
       const impact = Math.abs(v.speed);
-      v.speed *= -0.2; v.rollV += (Math.random() - 0.5) * 1.5; v.rollV = clamp(v.rollV, -2.2, 2.2);
+      v.speed *= -0.05; v.vx = 0; v.vz = 0;
+      v.rollV += (Math.random() - 0.5) * 1.1; v.rollV = clamp(v.rollV, -2.0, 2.0);
       if (v === p.vehicle && impact > 10) { this.damagePlayer(Math.min(16, impact * 0.4), 'Столкновение с ограждением'); }
     }
     // buildings (only low altitude road vehicles)
@@ -1186,41 +1237,28 @@ export class Game {
         const push = r - d; v.pos.x += dx / d * push; v.pos.z += dz / d * push;
       }
       const f = { x: Math.sin(v.heading), z: Math.cos(v.heading) };
-      const into = -(f.x * (dx / d) + f.z * (dz / d)) * Math.sign(v.speed || 1) + 1;
+      const intoWall = f.x * dx + f.z * dz; // pointing away from wall
       const impact = Math.abs(v.speed);
       if (impact > 1.5) {
-        v.speed *= -0.18;
+        // cancel motion into the wall and let the car settle instead of rebounding
+        if (intoWall * v.speed < 0) v.speed *= -0.035;
+        const sn = (v.vx || 0) * (dx / d) + (v.vz || 0) * (dz / d);
+        if (sn < 0) { v.vx -= dx / d * sn; v.vz -= dz / d * sn; }
+        v.vx *= 0.55; v.vz *= 0.55;
         // one impact per contact, not every frame of it
         if (this.time - (v.lastDmgT || -99) > 0.5) {
           v.lastDmgT = this.time;
           const isPlayer = v === p.vehicle;
-          v.rollV += (Math.random() - 0.5) * Math.min(3.2, impact * 0.16);
-          if (isPlayer && impact > 9 && dt > 0) { this.damagePlayer(Math.min(14, impact * 0.3), 'Столкновение со зданием'); v.rollV += 1.4; }
+          v.rollV += (Math.random() - 0.5) * Math.min(2.0, impact * 0.1);
+          if (isPlayer && impact > 9 && dt > 0) { this.damagePlayer(Math.min(14, impact * 0.3), 'Столкновение со зданием'); v.rollV += 0.9; }
           const scale = isPlayer ? 1 : 0.45;
           v.health -= impact * (v.spec.armored ? 0.6 : 1.1) * scale;
         }
       }
       break;
     }
-    // police barricades (and other dynamic obstacles)
-    for (const c of this.dynamicColliders) {
-      if (v.pos.x < c.minX - r || v.pos.x > c.maxX + r || v.pos.z < c.minZ - r || v.pos.z > c.maxZ + r) continue;
-      const qx = clamp(v.pos.x, c.minX, c.maxX), qz = clamp(v.pos.z, c.minZ, c.maxZ);
-      let dx = v.pos.x - qx, dz = v.pos.z - qz, d = Math.hypot(dx, dz);
-      if (d < 0.0001) { dx = 0; dz = 1; d = 1; v.pos.x = qx; v.pos.z = qz + r; }
-      else { const push = r - d; v.pos.x += dx / d * push; v.pos.z += dz / d * push; }
-      const impact = Math.abs(v.speed);
-      if (impact > 2) {
-        v.speed *= -0.16;
-        v.rollV += clamp((Math.random() - 0.5) * impact * 0.11, -2.2, 2.2);
-        if (this.time - (v.lastDmgT || -99) > 0.5) {
-          v.lastDmgT = this.time;
-          v.health -= impact * (v.spec.armored ? 0.5 : 1.0) * (v === p.vehicle ? 1 : 0.4);
-          if (v === p.vehicle && impact > 8) this.damagePlayer(Math.min(15, impact * 0.3), 'Столкновение с баррикадой');
-        }
-      }
-      break;
-    }
+    // Police barricades are physical police cars, so they collide through the
+    // regular car-to-car solver (_vehiclePairs) and can be shoved out of the way.
     if (v.health <= 0 && !v.wrecked) this._wreckCar(v);
   }
 
@@ -1278,8 +1316,10 @@ export class Game {
         } else if (v.driver === 'ally') {
           this._updateAllyGround(v, dt, t);
         } else if (v.driver === 'none') {
-          v.speed *= Math.pow(0.03, dt);
-          if (Math.abs(v.speed) > 0.02) this._integrateCar(v, dt); else v.speed = 0;
+          v.speed *= Math.pow(0.16, dt);
+          if (Math.abs(v.speed) < 0.06) v.speed = 0;
+          const sliding = Math.hypot(v.vx || 0, v.vz || 0) > 0.02 || Math.abs(v.yawV || 0) > 0.005;
+          if (Math.abs(v.speed) > 0.02 || sliding) this._integrateCar(v, dt);
           const tgtRoll = 0; v.roll += (tgtRoll - v.roll) * Math.min(1, dt * 5);
           v.steer *= Math.pow(0.05, dt);
         }
@@ -1335,8 +1375,9 @@ export class Game {
         const vn = (f.x * v.speed) * nx + (f.z * v.speed) * nz;
         const closing = -vn + Math.abs(tr.speed) * 0.25;
         if (vn < -2) {
-          v.speed *= -0.3;
-          v.rollV += clamp(clamp((Math.random() - 0.5) * 2, -1, 1) * closing * 0.12, -3, 3);
+          this._applyVehicleDeltaVel(v, nx * closing * 0.35, nz * closing * 0.35);
+          v.speed *= 0.15;
+          v.rollV += clamp(clamp((Math.random() - 0.5) * 2, -1, 1) * closing * 0.08, -1.6, 1.6);
           const mass = v.mass || 1;
           if (v === this.player.vehicle) this.damagePlayer(clamp(closing * 0.6 * (mass > 1.5 ? 0.5 : 1), 2, 24), 'Столкновение с поездом');
           if (v.health !== undefined && !v.spec.armored) v.health -= closing * mass * 0.8;
@@ -1361,54 +1402,88 @@ export class Game {
   }
 
   _vehiclePairs(dt) {
-    const cars = this.vehicles.filter(v => v && !v.removed && v.kind === 'car');
+    const cars = this.vehicles.filter(v => v && !v.removed && v.kind === 'car' && v.pos.y <= 7);
     const p = this.player;
     for (let i = 0; i < cars.length; i++) {
       const a = cars[i];
       for (let j = i + 1; j < cars.length; j++) {
         const b = cars[j];
         const dx = b.pos.x - a.pos.x, dz = b.pos.z - a.pos.z;
-        if (Math.abs(dx) > 10 || Math.abs(dz) > 10) continue;
-        const d = Math.hypot(dx, dz);
-        const ra = a.halfL * 0.62 + a.halfW * 0.34, rb = b.halfL * 0.62 + b.halfW * 0.34;
-        const minD = ra + rb;
-        if (d >= minD || d < 0.001) continue;
-        const nx = dx / d, nz = dz / d, overlap = minD - d;
-        const wa = a.wrecked ? 0 : 1 / a.mass, wb = b.wrecked ? 0 : 1 / b.mass;
-        const ws = wa + wb || 1;
-        if (wa) { a.pos.x -= nx * overlap * (wa / ws); a.pos.z -= nz * overlap * (wa / ws); }
-        if (wb) { b.pos.x += nx * overlap * (wb / ws); b.pos.z += nz * overlap * (wb / ws); }
-        const fa = { x: Math.sin(a.heading), z: Math.cos(a.heading) }, fb = { x: Math.sin(b.heading), z: Math.cos(b.heading) };
-        const vax = fa.x * a.speed, vaz = fa.z * a.speed, vbx = fb.x * b.speed, vbz = fb.z * b.speed;
-        const rel = (vax - vbx) * nx + (vaz - vbz) * nz;
-        if (rel < 0) {
-          // approaching: exchange normal momentum softly
-          const jimp = -(1.35 * rel) / ws;
-          if (wa) { a.speed += (jimp * nx * fa.x + jimp * nz * fa.z) * 0.55 * -1; a.speed *= 0.88; }
-          if (wb) { b.speed += (jimp * nx * fb.x + jimp * nz * fb.z) * 0.55; b.speed *= 0.88; }
-          const impact = -rel;
-          const freshHit = this.time - (a.lastPairHit || -99) > 0.5 || this.time - (b.lastPairHit || -99) > 0.5;
-          if (impact > 3 && freshHit) {
-            a.lastPairHit = b.lastPairHit = this.time;
-            if (wa) a.rollV += clamp(-impact * 0.19 * (Math.random() * 0.6 + 0.4), -3.4, 3.4);
-            if (wb) b.rollV += clamp(impact * 0.19 * (Math.random() * 0.6 + 0.4), -3.4, 3.4);
-            if (p.vehicle === a || p.vehicle === b) {
-              const other = p.vehicle === a ? b : a;
-              const hvy = other.mass || 1;
-              this.damagePlayer(clamp(impact * 0.32 * (hvy > 1.5 ? 1.3 : 0.8), 1, 22), 'Дорожно-транспортное происшествие');
-              if (impact > 7) this.toast('Столкновение!');
-              p.flash = 0.8;
-            }
-            if (!a.spec.armored) a.health -= impact * 0.6 * (a.driver === 'player' ? 1 : 0.5);
-            if (!b.spec.armored) b.health -= impact * 0.6 * (b.driver === 'player' ? 1 : 0.5);
-            if (a.health <= 0 && !a.wrecked) this._wreckCar(a);
-            if (b.health <= 0 && !b.wrecked) this._wreckCar(b);
+        const broad = (a.halfL || 2.5) + (b.halfL || 2.5) + 1;
+        if (Math.abs(dx) > broad || Math.abs(dz) > broad) continue;
+        // separating-axis test between the two oriented car footprints
+        const af = { x: Math.sin(a.heading), z: Math.cos(a.heading) };
+        const ar = { x: af.z, z: -af.x };
+        const bf = { x: Math.sin(b.heading), z: Math.cos(b.heading) };
+        const br = { x: bf.z, z: -bf.x };
+        const axes = [af, ar, bf, br];
+        let minOverlap = Infinity, nx = 0, nz = 0, separating = false;
+        for (const ax of axes) {
+          const ra = Math.abs(af.x * ax.x + af.z * ax.z) * a.halfL + Math.abs(ar.x * ax.x + ar.z * ax.z) * a.halfW;
+          const rb = Math.abs(bf.x * ax.x + bf.z * ax.z) * b.halfL + Math.abs(br.x * ax.x + br.z * ax.z) * b.halfW;
+          const dist = dx * ax.x + dz * ax.z;
+          const ov = ra + rb - Math.abs(dist);
+          if (ov <= 0) { separating = true; break; }
+          if (ov < minOverlap) {
+            minOverlap = ov;
+            const sgn = dist >= 0 ? 1 : -1;
+            nx = ax.x * sgn; nz = ax.z * sgn;
           }
+        }
+        if (separating || !isFinite(minOverlap)) continue;
+        const overlap = Math.min(minOverlap, 1.8);
+        const ma = (a.mass || 1) * (a.wrecked ? 2.6 : 1);
+        const mb = (b.mass || 1) * (b.wrecked ? 2.6 : 1);
+        const invA = 1 / ma, invB = 1 / mb, invSum = invA + invB;
+        // Resolve overlap by mass: a heavy vehicle shoulders a light one aside.
+        a.pos.x -= nx * overlap * (invA / invSum); a.pos.z -= nz * overlap * (invA / invSum);
+        b.pos.x += nx * overlap * (invB / invSum); b.pos.z += nz * overlap * (invB / invSum);
+        // Approach speed along the contact normal (including sideways shove).
+        const vax = af.x * a.speed + (a.vx || 0), vaz = af.z * a.speed + (a.vz || 0);
+        const vbx = bf.x * b.speed + (b.vx || 0), vbz = bf.z * b.speed + (b.vz || 0);
+        const closing = (vax - vbx) * nx + (vaz - vbz) * nz;
+        if (closing <= 0) continue;
+        // Low restitution: sheet metal crumples and absorbs the impact instead of
+        // springing back, which keeps multi-car pile-ups calm and readable.
+        const e = 0.05;
+        const jimp = (1 + e) * closing / invSum;
+        const jx = nx * jimp, jz = nz * jimp;
+        this._applyVehicleDeltaVel(a, -jx * invA, -jz * invA);
+        this._applyVehicleDeltaVel(b, jx * invB, jz * invB);
+        // Off-centre hits nudge the cars into a slight yaw instead of a rigid bounce.
+        const raX = dx * 0.5, raZ = dz * 0.5;
+        const rbX = -dx * 0.5, rbZ = -dz * 0.5;
+        const tqA = raZ * (-jx) - raX * (-jz);
+        const tqB = rbZ * jx - rbX * jz;
+        const inertiaA = Math.max(0.7, ma * 2.6), inertiaB = Math.max(0.7, mb * 2.6);
+        a.yawV = clamp((a.yawV || 0) + tqA * invA * 0.5 / inertiaA * 2.2, -1.8, 1.8);
+        b.yawV = clamp((b.yawV || 0) + tqB * invB * 0.5 / inertiaB * 2.2, -1.8, 1.8);
+        // Impact effects / damage, once per contact rather than every frame.
+        const impact = closing;
+        const freshHit = this.time - (a.lastPairHit ?? -99) > 0.35 || this.time - (b.lastPairHit ?? -99) > 0.35;
+        if (impact > 2.4 && freshHit) {
+          a.lastPairHit = b.lastPairHit = this.time;
+          const rollA = clamp((Math.random() - 0.5) * impact * 0.07, -1.1, 1.1);
+          const rollB = clamp((Math.random() - 0.5) * impact * 0.07, -1.1, 1.1);
+          if (!a.wrecked) a.rollV += rollA / Math.max(0.8, a.mass || 1);
+          if (!b.wrecked) b.rollV += rollB / Math.max(0.8, b.mass || 1);
+          const otherForPlayer = p.vehicle === a ? b : p.vehicle === b ? a : null;
+          if (otherForPlayer) {
+            const hvy = otherForPlayer.mass || 1;
+            const scale = hvy > 3 ? 0.5 : hvy > 1.5 ? 0.75 : 1;
+            this.damagePlayer(clamp(impact * 0.34 * scale, 1.2, 20), 'Дорожно-транспортное происшествие');
+            if (impact > 8) this.toast('Столкновение!');
+            p.flash = Math.max(0.3, Math.min(0.85, impact * 0.05));
+          }
+          const dmgBase = impact * 0.65;
+          if (!a.spec.armored) a.health -= dmgBase * (a.driver === 'player' ? 0.9 : 0.45);
+          if (!b.spec.armored) b.health -= dmgBase * (b.driver === 'player' ? 0.9 : 0.45);
+          if (a.health <= 0 && !a.wrecked) this._wreckCar(a);
+          if (b.health <= 0 && !b.wrecked) this._wreckCar(b);
         }
       }
     }
   }
-
   _cleanupTraffic() {
     const p = this.player;
     // burned-out wrecks eventually get towed away
@@ -1706,55 +1781,54 @@ export class Game {
     let x = 0, z = 0, ok = false;
     for (const off of [0, 0.5, -0.5, 1.0, -1.0]) {
       const h = heading + off;
-      const dist = 40 + rand(0, 28);
+      const dist = 42 + rand(0, 26);
       x = p.pos.x + Math.sin(h) * dist; z = p.pos.z + Math.cos(h) * dist;
-      if (this._spotClear(x, z) && !this._insideDynamic(x, z, 8)) { ok = true; break; }
+      if (this._spotClear(x, z) && !this._insideDynamic(x, z, 11) && dist2d({ x, z }, p.pos) > 30) { ok = true; break; }
     }
     if (!ok) return;
-    const rot = heading;
-    const g = new THREE.Group(); g.position.set(x, 1.08, z); g.rotation.y = rot;
-    const concrete = new THREE.MeshStandardMaterial({ color: 0xb9b6ac, roughness: 0.82, metalness: 0.05 });
-    const red = new THREE.MeshStandardMaterial({ color: 0xb32a32, roughness: 0.55, metalness: 0.12 });
-    const white = new THREE.MeshStandardMaterial({ color: 0xe8e6dd, roughness: 0.6, metalness: 0.08 });
-    const dark = new THREE.MeshStandardMaterial({ color: 0x1b2024, roughness: 0.7, metalness: 0.2 });
-    for (const sx of [-3.1, 0, 3.1]) {
-      const block = new THREE.Mesh(new THREE.BoxGeometry(2.7, 0.95, 0.62), concrete);
-      block.position.set(sx, 0.48, 0); block.castShadow = true; block.receiveShadow = true; g.add(block);
-      for (let i = 0; i < 3; i++) {
-        const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.7, 0.64), i % 2 ? red : white);
-        stripe.position.set(sx - 0.9 + i * 0.9, 0.5, 0.01); g.add(stripe);
-      }
+    const lateralX = Math.cos(heading), lateralZ = -Math.sin(heading);
+    const group = { cars: [], colliders: [], x, z, rot: heading + Math.PI / 2, expires: this.time + 95 };
+    // three police cruisers parked broadside across the carriageway; each is a
+    // real physical vehicle with its own mass, so impacts push and spin them.
+    const offsets = [-4.85, 0, 4.85];
+    for (let i = 0; i < offsets.length; i++) {
+      const lx = x + lateralX * offsets[i], lz = z + lateralZ * offsets[i];
+      if (!this._spotClear(lx, lz)) continue;
+      const carHeading = heading + Math.PI / 2 + (i - 1) * 0.04;
+      const v = this.addVehicle(i === 1 ? 'police' : (Math.random() < 0.4 ? 'sheriff' : 'police'), lx, lz, carHeading, { driver: 'none' });
+      if (!v) continue;
+      v.isBarricadeCar = true; v.unitRole = 'barricade'; v.barricadeGroup = group;
+      v.sirenOn = true; v.health = v.maxHealth = 260;
+      const c = { minX: lx - 3, maxX: lx + 3, minZ: lz - 3, maxZ: lz + 3, barricade: true, car: v };
+      this.dynamicColliders.push(c);
+      group.cars.push(v); group.colliders.push(c);
     }
-    for (const sx of [-4.6, 4.6]) {
-      const cone = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.75, 10), new THREE.MeshStandardMaterial({ color: 0xe8752c, roughness: 0.7 }));
-      cone.position.set(sx, 0.38, 0); cone.castShadow = true; g.add(cone);
-      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.24, 0.14, 10), white);
-      band.position.set(sx, 0.42, 0); g.add(band);
+    if (!group.cars.length) return;
+    const mid = group.cars[Math.floor(group.cars.length / 2)];
+    group.x = mid.pos.x; group.z = mid.pos.z; group.rot = mid.heading;
+    this.barricades.push(group);
+    this.feed('<b>Патруль:</b> перекрывает улицу патрульными машинами. Заслон можно объехать или столкнуть с дороги.', true);
+    this.toast('Полиция выставила заслон из машин');
+  }
+
+  _removeBarricade(b) {
+    if (!b) return;
+    for (const c of b.colliders || []) {
+      const i = this.dynamicColliders.indexOf(c);
+      if (i >= 0) this.dynamicColliders.splice(i, 1);
     }
-    const redL = new THREE.MeshStandardMaterial({ color: 0x42060a, emissive: 0xff1b2b, emissiveIntensity: 1.6, roughness: 0.3 });
-    const blueL = new THREE.MeshStandardMaterial({ color: 0x061a44, emissive: 0x2a6cff, emissiveIntensity: 1.6, roughness: 0.3 });
-    for (const [sx, mat] of [[-4.9, redL], [4.9, blueL]]) {
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 1.1, 6), dark);
-      post.position.set(sx, 0.55, 0); g.add(post);
-      const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.18, 0.18), mat);
-      lamp.position.set(sx, 1.16, 0); g.add(lamp);
+    for (const v of b.cars || []) {
+      if (!v) continue;
+      if (v.mesh) this.scene.remove(v.mesh);
+      v.removed = true;
+      const vi = this.vehicles.indexOf(v);
+      if (vi >= 0) this.vehicles.splice(vi, 1);
     }
-    this.scene.add(g);
-    const halfW = 5.1, halfD = 1.15, c = Math.abs(Math.cos(rot)), s = Math.abs(Math.sin(rot));
-    const ex = c * halfW + s * halfD, ez = s * halfW + c * halfD;
-    const collider = { minX: x - ex, maxX: x + ex, minZ: z - ez, maxZ: z + ez, barricade: true };
-    this.dynamicColliders.push(collider);
-    this.barricades.push({ mesh: g, x, z, rot, collider, expires: this.time + 95 });
-    this.feed('<b>Патруль:</b> перекрывает улицу бетонными блоками. Объезд по параллельной полосе.', true);
-    this.toast('Полиция выставила баррикаду');
+    b.colliders = []; b.cars = [];
   }
 
   _clearBarricades() {
-    for (const b of this.barricades) {
-      if (b.mesh) this.scene.remove(b.mesh);
-      const i = this.dynamicColliders.indexOf(b.collider);
-      if (i >= 0) this.dynamicColliders.splice(i, 1);
-    }
+    for (const b of this.barricades) this._removeBarricade(b);
     this.barricades.length = 0;
   }
 
@@ -1762,18 +1836,43 @@ export class Game {
     const p = this.player;
     if (p.wanted <= 0) { if (this.barricades.length) this._clearBarricades(); return; }
     this.barricadeCd -= dt;
-    if (this.barricadeCd <= 0 && this.barricades.length < 3 && p.wanted >= 2 && !p.dead) {
-      this.barricadeCd = rand(15, 26);
+    if (this.barricadeCd <= 0 && this.barricades.length < 2 && p.wanted >= 2 && !p.dead) {
+      this.barricadeCd = rand(18, 30);
       this._spawnBarricade();
     }
     for (let i = this.barricades.length - 1; i >= 0; i--) {
       const b = this.barricades[i];
-      if (this.time > b.expires) {
-        this.scene.remove(b.mesh);
-        const ci = this.dynamicColliders.indexOf(b.collider);
-        if (ci >= 0) this.dynamicColliders.splice(ci, 1);
+      const dead = this.time > b.expires;
+      // drop references to cruisers that were wrecked and towed away
+      if (dead) {
+        this._removeBarricade(b);
         this.barricades.splice(i, 1);
+        continue;
       }
+      const alive = [];
+      for (const v of b.cars) {
+        if (!v || v.removed) {
+          const c = b.colliders.find(c => !c.car || c.car === v || c.car.removed);
+          if (c) { const ci = this.dynamicColliders.indexOf(c); if (ci >= 0) this.dynamicColliders.splice(ci, 1); b.colliders.splice(b.colliders.indexOf(c), 1); }
+          continue;
+        }
+        alive.push(v);
+        const c = b.colliders.find(c => c.car === v);
+        if (c) {
+          const ch = Math.cos(v.heading), sh = Math.sin(v.heading);
+          const ex = Math.abs(sh) * v.halfL + Math.abs(ch) * v.halfW;
+          const ez = Math.abs(ch) * v.halfL + Math.abs(sh) * v.halfW;
+          c.minX = v.pos.x - ex; c.maxX = v.pos.x + ex; c.minZ = v.pos.z - ez; c.maxZ = v.pos.z + ez;
+        }
+      }
+      b.cars = alive;
+      if (!b.cars.length) {
+        this._removeBarricade(b);
+        this.barricades.splice(i, 1);
+        continue;
+      }
+      const mid = b.cars[Math.floor(b.cars.length / 2)];
+      b.x = mid.pos.x; b.z = mid.pos.z; b.rot = mid.heading;
     }
   }
 
@@ -2031,6 +2130,14 @@ export class Game {
   _policeDrive(v, dt, t) {
     const p = this.player;
     const ai = v.ai || (v.ai = { shootT: 1, stuckT: 0, unstickT: 0, unstickSteer: 1, blockT: 0, searchTarget: null, searchAge: 0 });
+    if (v.parkedT > 0) {
+      // crew is dismounting: hold the cruiser on the handbrake with lights going
+      v.parkedT -= dt;
+      this._driveCar(v, dt, 0, 0, true);
+      v.sirenOn = true;
+      this._blinkLightbar(v, dt);
+      return;
+    }
     if (p.dead && !this.allies.some(a => a && !a.dead && !a.removed)) { this._driveCar(v, dt, 0, 0, true); this._blinkLightbar(v, dt); return; }
     // target selection: only chase what the crew can actually see; otherwise search the circle
     let target = null;
@@ -2148,7 +2255,11 @@ export class Game {
     }
     if (!hit) for (const b of this.barricades) {
       if (!b || b.removed) continue;
-      if (Math.abs(y - 1.4) < 2.5 && dist2d(v.pos, { x: b.x, z: b.z }) < rad + 3) { hit = 'barricade'; break; }
+      for (const c of (b.cars || [])) {
+        if (!c || c.removed) continue;
+        if (Math.abs(y - 1.4) < 2.5 && dist2d(v.pos, c.pos) < rad + c.halfL * 0.72) { hit = 'barricade'; break; }
+      }
+      if (hit) break;
     }
     if (!hit) {
       const ground = this.world.isLand(v.pos.x, v.pos.z) ? 1.1 : 0.3;
@@ -2270,9 +2381,22 @@ export class Game {
     brim.position.set(0, 1.65, 0.17); mesh.add(brim);
     const badge = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.13, 0.03), new THREE.MeshStandardMaterial({ color: 0xd9b84a, roughness: 0.35, metalness: 0.8 }));
     badge.position.set(0.19, 1.28, 0.17); mesh.add(badge);
-    const side = (Math.random() < 0.5 ? -1 : 1);
     const fx = Math.sin(car.heading), fz = Math.cos(car.heading);
-    const x = car.pos.x + fz * side * 1.9, z = car.pos.z - fx * side * 1.9;
+    const sides = Math.random() < 0.5 ? [1, -1] : [-1, 1];
+    let x = car.pos.x + fz * sides[0] * 1.9, z = car.pos.z - fx * sides[0] * 1.9;
+    const badSpot = (px, pz) => !this.world.isLand(px, pz) || this._insideBuilding(px, pz, 0.65) || this._insideDynamic(px, pz, 0.35);
+    if (badSpot(x, z)) {
+      let found = false;
+      for (const sd of sides) {
+        const px = car.pos.x + fz * sd * 1.9, pz = car.pos.z - fx * sd * 1.9;
+        if (!badSpot(px, pz)) { x = px; z = pz; found = true; break; }
+      }
+      if (!found) {
+        const px = car.pos.x - fx * (car.halfL + 1.2), pz = car.pos.z - fz * (car.halfL + 1.2);
+        if (!badSpot(px, pz)) { x = px; z = pz; }
+      }
+    }
+    car.parkedT = Math.max(car.parkedT || 0, 2.6);
     const o = {
       mesh, kind: 'officer', car, pos: new THREE.Vector3(x, GROUND_Y, z),
       heading: car.heading, speed: 0, spawnT: this.time, noticeT: 0, removed: false, nearT: 0
@@ -2297,18 +2421,21 @@ export class Game {
     }
     if (p.dead || p.wanted <= 0) { p.arrestT = 0; p.arrestBy = null; return; }
 
-    // dispatch officers out of cruisers that have stopped near the suspect
-    if (!p.vehicle) {
+    // dispatch officers out of cruisers that have stopped near the suspect.
+    // They also dismount when the player is sitting in a parked/slow car, so the
+    // crew is visibly on foot during normal play as well as on-foot standoffs.
+    const canDismount = !p.vehicle || Math.abs(p.vehicle.speed || 0) < 2.2;
+    if (canDismount) {
       for (const u of this.policeUnits) {
         if (!u || u.removed || u.wrecked || u.kind !== 'car' || u.faction === 'ally') continue;
-        if (u.unitRole !== 'police' && u.unitRole !== 'swat') continue;
+        if (u.unitRole !== 'police' && u.unitRole !== 'swat' && u.unitRole !== 'fbi') continue;
         if (u.officersOut >= 2) continue;
         const d = dist2d(u.pos, p.pos);
-        if (d > 46 || d < 1.5) continue;
-        if (Math.abs(u.speed) > 5.2) continue;
+        if (d > 48 || d < 1.5) continue;
+        if (Math.abs(u.speed) > 5.4) continue;
         u.officerCd = (u.officerCd ?? rand(0.6, 1.4)) - dt;
         if (u.officerCd <= 0) {
-          u.officerCd = rand(2.4, 3.6);
+          u.officerCd = rand(2.6, 3.8);
           const o = this._spawnOfficer(u);
           if (o && this.time > (this._lastCuffToast || 0)) {
             this._lastCuffToast = this.time + 12;
@@ -2354,9 +2481,10 @@ export class Game {
       if (d < closestD) { closestD = d; closest = o; }
     }
 
-    // 10 continuous seconds next to an officer on foot = BUSTED
+    // 10 continuous seconds standing still next to an officer on foot = BUSTED
     const onFoot = !p.vehicle;
-    if (onFoot && closest && closestD < 4.2) {
+    const standingStill = onFoot && (p.speed || 0) < 0.65;
+    if (standingStill && closest && closestD < 4.2) {
       p.arrestT = (p.arrestT || 0) + dt;
       p.arrestBy = closest;
       if (p.arrestT >= 10) {
@@ -2364,9 +2492,9 @@ export class Game {
         return;
       }
     } else if (p.arrestT > 0) {
-      // breaking away resets the countdown; a short grace buffer avoids flicker at the edge
-      if (closest && closestD < 5.4 && onFoot) p.arrestT = Math.max(0, p.arrestT - dt * 0.5);
-      else p.arrestT = Math.max(0, p.arrestT - dt * 2.5);
+      // breaking away or simply walking off resets the countdown; a short grace buffer avoids flicker at the edge
+      if (onFoot && closest && closestD < 5.4) p.arrestT = Math.max(0, p.arrestT - dt * 1.6);
+      else p.arrestT = Math.max(0, p.arrestT - dt * 2.8);
       if (p.arrestT <= 0) p.arrestBy = null;
     }
   }
@@ -2531,6 +2659,18 @@ export class Game {
     mesh.position.copy(pos); this.scene.add(mesh);
     this.fx.push({ mesh, life: 0.55, max: 0.55, type: 'boom', baseScale: 1 });
     this.hooks.shake?.(0.6);
+    // blast wave shoves nearby vehicles (including police barricade cars)
+    for (const v of this.vehicles) {
+      if (!v || v.removed || v.kind !== 'car' || v.wrecked || !v.pos) continue;
+      const dx = v.pos.x - pos.x, dz = v.pos.z - pos.z;
+      const d = Math.hypot(dx, dz);
+      if (d > 18 || d < 0.05) continue;
+      const falloff = 1 - d / 18;
+      const dv = (9.5 * falloff * falloff) / Math.max(0.7, v.mass || 1);
+      this._applyVehicleDeltaVel(v, dx / d * dv, dz / d * dv);
+      v.yawV = (v.yawV || 0) + clamp((Math.random() - 0.5) * falloff * 1.6, -0.9, 0.9);
+      v.rollV += clamp((Math.random() - 0.5) * falloff * 1.5, -0.8, 0.8);
+    }
   }
 
   smokePuff(pos) {
