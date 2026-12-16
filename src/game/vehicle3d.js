@@ -216,19 +216,10 @@ const SPEC = {
     wheelR: 0.36, clear: 0.3, belt: 0.44, box: true, boxy: true,
     axleF: 0.33, axleR: -0.3,
   },
-  uaz: { // УАЗ (старый стиль): брутальный рамный вездеход с запаской
+  uaz: { // УАЗ: брутальный рамный вездеход с запаской
     wheelR: 0.4, clear: 0.39, belt: 0.56, cabLen: 0.62, cabX: -0.08,
     frontSlope: 0.1, rearSlope: 0.04, axleF: 0.32, axleR: -0.32,
     cladding: true, roofRails: true, boxy: true, roundLights: true, spare: true,
-  },
-  uaz469: { // УАЗ-469: короткий открытый вездеход с брезентовым тентом
-    wheelR: 0.41, clear: 0.42, belt: 0.57, cabLen: 0.6, cabX: -0.07,
-    frontSlope: 0.08, rearSlope: 0.04, axleF: 0.325, axleR: -0.325,
-    boxy: true, roundLights: true, spare: true, canvas: true, cladding: true,
-  },
-  bukhanka: { // УАЗ-452 «Буханка»: высокий узкий фургон с коротким капотом
-    wheelR: 0.37, clear: 0.36, belt: 0.46, box: true, loaf: true,
-    boxy: true, roundLights: true, axleF: 0.335, axleR: -0.315,
   },
   // ---- Chinese brands ----------------------------------------------------
   chery: { // Chery: городской кроссовер
@@ -304,46 +295,25 @@ function buildCarGeos(model, len, wid, hgt) {
   let mirrorX = len * s.cabX + len * s.cabLen / 2 - 0.1;
 
   if (s.box) {
-    // Van / minibus: tall cargo box with a raked windscreen. The «Буханка»
-    // variant (s.loaf) gets a short raised hood in front of the windscreen.
-    const loaf = !!s.loaf;
-    const boxLen = len * (loaf ? 0.82 : 0.99);
-    const boxCx = loaf ? -len * 0.09 : 0;
+    // Van / minibus: tall cargo box with a raked windscreen and a short nose.
+    const boxLen = len * 0.99;
     const boxWid = wid * 0.985;
     const boxH = Math.max(0.5, roofY - belt);
     const fs = Math.min(len * 0.22, boxH * 0.62);
-    const bx = (x) => x + boxCx;
-    part(body, cabinGeo(boxLen, boxH, boxWid, fs, 0.06), boxCx, belt, 0);
-
-    if (loaf) {
-      // Short rounded hood sitting ahead of the cabin, plus fender shoulders.
-      const hoodLen = len - boxLen + boxCx - 0.02;
-      part(body, rbox(hoodLen, Math.max(0.2, boxH * 0.3), boxWid * 0.9, 0.11, 2),
-        len / 2 - hoodLen / 2 - 0.02, belt + boxH * 0.16, 0);
-      for (const sz of [-1, 1]) {
-        part(body, rbox(hoodLen * 0.86, Math.max(0.16, boxH * 0.22), 0.12, 0.05),
-          len / 2 - hoodLen / 2 - 0.06, belt + boxH * 0.1, sz * (boxWid * 0.46));
-      }
-      // Ribbed roof panel across the cargo box.
-      const capLen0 = Math.max(0.4, boxLen - fs - 0.06);
-      for (const dz of [-0.28, 0, 0.28]) {
-        part(body, rbox(capLen0 * 0.84, 0.045, boxWid * 0.07, 0.015),
-          bx(-(fs - 0.06) / 2), roofY + 0.05, dz * boxWid);
-      }
-    }
+    part(body, cabinGeo(boxLen, boxH, boxWid, fs, 0.06), 0, belt, 0);
 
     // Windscreen lying flat on the raked nose.
     const wsLen = Math.hypot(fs, boxH);
     const wsAng = Math.atan2(fs, boxH);
     part(glass, rbox(0.05, wsLen * 0.94, boxWid * 0.86, 0.02),
-      bx(boxLen / 2 - fs / 2), belt + boxH * 0.505, 0, 0, 0, wsAng);
+      boxLen / 2 - fs / 2, belt + boxH * 0.505, 0, 0, 0, wsAng);
     // A-pillars follow the screen.
     for (const sz of [-1, 1]) {
       part(body, rbox(0.07, wsLen * 0.98, 0.075, 0.022),
-        bx(boxLen / 2 - fs / 2), belt + boxH * 0.505, sz * (boxWid * 0.445), 0, 0, wsAng);
+        boxLen / 2 - fs / 2, belt + boxH * 0.505, sz * (boxWid * 0.445), 0, 0, wsAng);
     }
 
-    const cabWinX = bx(boxLen / 2 - fs - len * 0.21);
+    const cabWinX = boxLen / 2 - fs - len * 0.21;
     for (const sz of [-1, 1]) {
       // Cab door window, seam and handle.
       part(glass, rbox(len * 0.2, boxH * 0.4, 0.05, 0.02),
@@ -355,27 +325,27 @@ function buildCarGeos(model, len, wid, hgt) {
       // Sliding cargo door seams.
       for (const dx of [-boxLen * 0.02, -boxLen * 0.34]) {
         part(dark, rbox(0.028, boxH * 0.84, 0.024, 0.008),
-          bx(dx), belt + boxH * 0.45, sz * (boxWid / 2 + 0.004));
+          dx, belt + boxH * 0.45, sz * (boxWid / 2 + 0.004));
       }
       // Rear cargo door outer seams.
       part(dark, rbox(0.03, boxH * 0.86, 0.028, 0.01),
-        bx(-boxLen / 2 - 0.005), belt + boxH * 0.45, sz * boxWid * 0.44);
+        -boxLen / 2 - 0.005, belt + boxH * 0.45, sz * boxWid * 0.44);
       // Waist trim strip.
       part(chrome, rbox(boxLen * 0.94, 0.035, 0.026, 0.01),
-        boxCx, belt + 0.05, sz * (boxWid / 2 + 0.004));
+        0, belt + 0.05, sz * (boxWid / 2 + 0.004));
     }
     // Rear window pair, centre door split and a low rear step.
     for (const sz of [-1, 1]) {
       part(glass, rbox(0.05, boxH * 0.26, boxWid * 0.36, 0.02),
-        bx(-boxLen / 2 - 0.008), belt + boxH * 0.7, sz * boxWid * 0.21);
+        -boxLen / 2 - 0.008, belt + boxH * 0.7, sz * boxWid * 0.21);
     }
-    part(dark, rbox(0.03, boxH * 0.86, 0.028, 0.01), bx(-boxLen / 2 - 0.005), belt + boxH * 0.45, 0);
-    part(body, rbox(0.05, 0.06, boxWid * 0.88, 0.02), bx(-boxLen / 2 - 0.01), belt + boxH * 0.32, 0);
+    part(dark, rbox(0.03, boxH * 0.86, 0.028, 0.01), -boxLen / 2 - 0.005, belt + boxH * 0.45, 0);
+    part(body, rbox(0.05, 0.06, boxWid * 0.88, 0.02), -boxLen / 2 - 0.01, belt + boxH * 0.32, 0);
     // Roof cap sits only over the part that actually has a roof.
     const capLen = Math.max(0.4, boxLen - fs - 0.06);
-    part(body, rbox(capLen, 0.07, boxWid * 0.985, 0.03), bx(-(fs - 0.06) / 2), roofY, 0);
+    part(body, rbox(capLen, 0.07, boxWid * 0.985, 0.03), -(fs - 0.06) / 2, roofY, 0);
 
-    mirrorX = bx(boxLen / 2 - fs - 0.16);
+    mirrorX = boxLen / 2 - fs - 0.16;
   } else {
     const cabLen = len * s.cabLen;
     const cabX = len * s.cabX;
@@ -385,13 +355,7 @@ function buildCarGeos(model, len, wid, hgt) {
 
     const roofLen = Math.max(0.2, cabLen - fSlope - rSlope);
     const roofX = cabX + (fSlope - rSlope) / 2;
-    part(s.canvas ? dark : body, rbox(roofLen, 0.07, cabW * 1.01, s.boxy ? 0.02 : 0.03), roofX, roofY, 0);
-    if (s.canvas) {
-      // Soft-top frame ribs over the canvas roof.
-      for (const dx of [-roofLen * 0.26, 0, roofLen * 0.26]) {
-        part(dark, rbox(0.045, 0.05, cabW * 0.96, 0.04), roofX + dx, roofY + 0.045, 0);
-      }
-    }
+    part(body, rbox(roofLen, 0.07, cabW * 1.01, s.boxy ? 0.02 : 0.03), roofX, roofY, 0);
 
     const aAng = Math.atan2(cabH, fSlope);
     const cAng = Math.atan2(cabH, rSlope);
@@ -666,6 +630,15 @@ function buildBusGeos(len, wid, hgt) {
   const axleR = -len * 0.29;
   const wheelW = 0.34;
   const zWheel = wid / 2 - wheelW * 0.35;
+  // Rear-mounted spare wheel for the UAZ-style off-roader.
+  if (s.spare) {
+    const spareGeo = new THREE.CylinderGeometry(wheelR * 0.92, wheelR * 0.92, wheelW * 0.9, 14);
+    spareGeo.rotateX(Math.PI / 2);
+    part(dark, spareGeo, -len / 2 - 0.13, clear + bodyH * 0.55, 0);
+    const hubGeo = new THREE.CylinderGeometry(wheelR * 0.42, wheelR * 0.42, wheelW * 0.95, 12);
+    hubGeo.rotateX(Math.PI / 2);
+    part(chrome, hubGeo, -len / 2 - 0.14, clear + bodyH * 0.55, 0);
+  }
 
   return {
     body: mergeParts(body), glass: mergeParts(glass), dark: mergeParts(dark),

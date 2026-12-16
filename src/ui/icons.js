@@ -61,7 +61,6 @@ const signDisc = (label, opts = {}) => P(
   `<circle cx="12" cy="12" r="9" fill="none"/>${label}` +
   (opts.slash ? '<path d="M5.6 18.4L18.4 5.6"/>' : '')
 );
-ICONS.rotate = P('<path d="M20 12a8 8 0 10-2.4 5.7"/><path d="M20 5v5h-5"/><path d="M12 8v4l2.8 1.8"/>');
 ICONS.rail = P('<path d="M6 21L9 3M18 21L15 3"/><path d="M5.5 8h13M4.5 14h15"/><path d="M7.8 18h8.4M8.5 4.5h7"/>');
 ICONS.train = P('<path d="M6 15V5.5A2.5 2.5 0 018.5 3h7A2.5 2.5 0 0118 5.5V15a3 3 0 01-3 3H9a3 3 0 01-3-3z"/><path d="M6 10h12"/><circle cx="9.2" cy="13.2" r="1" fill="currentColor"/><circle cx="14.8" cy="13.2" r="1" fill="currentColor"/><path d="M8.5 20L6.5 22M15.5 20l2 2"/>');
 ICONS.noentry = P('<circle cx="12" cy="12" r="9"/><rect x="6.2" y="10.4" width="11.6" height="3.2" rx="0.5" fill="currentColor" stroke="none"/>');

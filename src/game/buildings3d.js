@@ -114,9 +114,7 @@ function addGable(group, w, h, d, mat, x, y, z, ry = 0) {
 // Asphalt pad with painted stall lines matching the simulation slot layout.
 function addParkingLot(group, type, { pad = '#3b4147', lines = true, curb = true } = {}) {
   const cfg = BUILDINGS[type];
-  const layout = slotLayout(type);
-  const { slots } = layout;
-  const rowDepth = layout.rowDepth || 4.15;
+  const { slots } = slotLayout(type);
   if (!slots.length) return;
   const lotMat = textured(`lot:${pad}`, () => makeCanvasTexture(256, 256, (ctx, W, H) => {
     ctx.fillStyle = pad; ctx.fillRect(0, 0, W, H);
@@ -141,7 +139,7 @@ function addParkingLot(group, type, { pad = '#3b4147', lines = true, curb = true
     const spacing = xs.length > 1 ? (maxLx - minLx) / (xs.length - 1) : 2.6;
     const lotW = cfg.w * 8;
     const w = Math.min(lotW - 1.0, (maxLx - minLx) + spacing + 0.5);
-    const d = rowDepth;
+    const d = 4.15;
     addBox(group, w, 0.09, d, lotMat, 0, 0.045, lz, { cast: false });
     if (curb) {
       addBox(group, w + 0.24, 0.13, 0.18, M().sidewalk, 0, 0.065, lz - d / 2 - 0.06, { cast: false });
@@ -150,14 +148,14 @@ function addParkingLot(group, type, { pad = '#3b4147', lines = true, curb = true
       addBox(group, 0.18, 0.13, d, M().sidewalk, w / 2 + 0.06, 0.065, lz, { cast: false });
     }
     if (lines) {
-      const lineLen = Math.max(1.5, Math.min(4.0, d - 0.25));
+      const lineLen = 4.0;
       for (let i = 0; i <= xs.length; i++) {
         const lx = (minLx - spacing / 2) + i * spacing;
         if (Math.abs(lx) > w / 2 - 0.1) continue;
         addBox(group, 0.11, 0.025, lineLen, paint, lx, 0.105, lz, { cast: false });
       }
       // front stop ticks
-      addBox(group, w - 0.9, 0.025, 0.1, paint, 0, 0.105, lz - d / 2 + 0.14, { cast: false });
+      addBox(group, w - 0.9, 0.025, 0.1, paint, 0, 0.105, lz - 2.02, { cast: false });
     }
   }
 }
@@ -1265,11 +1263,9 @@ function buildStation(variant = 0) {
   addBox(g, 2.3, 2.6, 0.18, M().glassWarm, 2.6, 0.48 + 1.65, frontZ + 0.08, { cast: false });
   const sign = signPlane('ВОКЗАЛ', { bg: '#e9d6a8', fg: '#3d2a1c', border: '#8c6a3d', sub: 'ЖЕЛЕЗНОДОРОЖНЫЙ УЗЕЛ', width: 640, height: 190 }, 7.8, 2.35);
   sign.position.set(0, 0.48 + 7.15, pZ + 2.55); g.add(sign);
-  // platform behind the station, facing the tracks, extending to the rail tile
+  // platform behind the station, facing the tracks
   addBox(g, 24.5, 0.32, 1.45, concreteMat('#b8b3a7'), 0, 0.16, -11.25);
-  addBox(g, 24.5, 0.32, 2.15, concreteMat('#b3aea2'), 0, 0.16, -13.02);
   addBox(g, 24.5, 0.12, 0.25, M().yellow, 0, 0.37, -10.72, { cast: false });
-  addBox(g, 24.5, 0.12, 0.22, M().yellow, 0, 0.37, -13.86, { cast: false });
   addBox(g, 22.0, 0.22, 2.2, M().metalDark, 0, 4.35, -11.15);
   for (const sx of [-9.5, -4.75, 0, 4.75, 9.5]) addBox(g, 0.18, 4.1, 0.18, M().metal, sx, 2.2, -11.15);
   for (const sx of [-7.2, -2.4, 2.4, 7.2]) bench(g, sx, -11.1, Math.PI);

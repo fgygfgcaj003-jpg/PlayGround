@@ -528,7 +528,6 @@ body.jam-active #vignette {
 .saves-empty b { font-size: 14px; color: #e7f0f4; }
 .saves-empty span { font-size: 12px; line-height: 1.5; max-width: 280px; }
 
-.lobby-foot .credit { font-size: 10.5px; color: #6f838d; }
 .lobby-foot {
   display: flex;
   align-items: center;
@@ -1328,8 +1327,6 @@ body.jam-active #vignette {
 .help-block li b { color: #eaf3f6; }
 .help-block p { font-size: 11.5px; line-height: 1.5; color: #a9bdc6; }
 .help-block p b { color: #f2f8fa; }
-.help-credit { margin: 12px 2px 0; font-size: 10.5px; line-height: 1.45; color: #7f949e; }
-.help-credit a { color: #ffcf73; }
 
 .gameover-card .go-badge {
   width: 68px;

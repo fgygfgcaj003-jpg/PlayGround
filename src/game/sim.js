@@ -1,20 +1,16 @@
 import {
   GRID, TILE, BRIDGE_H, HALF_EXTENT, JAM_LIMIT, JAM_FLOW_THRESHOLD, JAM_MIN_CARS,
   SIGNAL_CYCLE, SIGNAL_GREEN, SIGNAL_YELLOW, BUILDINGS, HOME_IDS, SERVICE_IDS, DEST_IDS, TOOLS,
-  CAR_MODELS, CAR_COLORS, CAR_COLORS_CIS, CAR_COLORS_CN, BUS_COLORS, START_ROADS, START_BUILDINGS, riverX, RIVER_HALF_TILES,
-  key, inGrid, tileToWorld, worldToTile, SAVE_VERSION, MODES, speedLimitFor,
-  BOT_TOWNS, BOT_BUILD_INTERVAL, BOT_HUB, DEST_WEIGHTS, TRAIN, trainConsistLength, trainCapacity,
+  CAR_MODELS, CAR_COLORS, BUS_COLORS, START_ROADS, START_BUILDINGS, riverX, RIVER_HALF_TILES,
+  key, inGrid, tileToWorld, SAVE_VERSION, MODES, speedLimitFor,
 } from './config.js';
-import {
-  DIRS, DIR, rotForSide, rotateLocal, slotLayout, SIDE_VEC,
-  railDockLocal, buildingLocalToWorld,
-} from './layouts.js';
+import { DIRS, DIR, rotForSide, rotateLocal, slotLayout, SIDE_VEC } from './layouts.js';
 
 export const R_RING = 7.05;
 export const edgeWidthForLanes = (lanes) => (lanes <= 2 ? 4.8 : lanes === 3 ? 6.3 : 7.4);
 export const ringRadius = R_RING;
 
-const PACK_FIELDS = ['lanes', 'bridge', 'sign', 'signRot', 'ix', 'iz', 'role', 'side', 'bot'];
+const PACK_FIELDS = ['lanes', 'bridge', 'sign', 'ix', 'iz', 'role', 'side'];
 
 // Sparse RLE for the 320×320 tile map: empty grass/water runs collapse to a
 // few bytes, so even a fully built city fits comfortably into localStorage.
@@ -108,14 +104,6 @@ export class CityGame {
     this.out = new Map();
     this.inEdges = new Map();
     this._clearT = 0;
-    this.pedestrians = [];
-    this._pedId = 1;
-    this._pedAcc = 0;
-    this._honkGap = 0;
-    this.train = null;
-    this.rail = null;
-    this.bots = {};
-    this.botConnections = {};
     if (load) this.loadState(load);
     else this.initNew();
   }
@@ -147,20 +135,12 @@ export class CityGame {
     this.stats = {
       incomeTotal: 0, moneyEarned: 0, trips: 0, busRides: 0, busTripsAvoided: 0,
       buildingsBuilt: 0, roadsBuilt: 0, jamCount: 0, busLaunched: 0, peakPop: 0,
-      railRides: 0, railIncome: 0, railsBuilt: 0, honks: 0, wagonsBought: 0,
     };
     this.incomeWindow = [];
     this.busStops = [];
     this.busRouteValid = false;
     this.busSystemActive = false;
     this._busKey = '';
-    this.rail = { wagons: 0, rides: 0, income: 0, routeValid: false, shortReason: '' };
-    this.train = null;
-    this.pedestrians = [];
-    this._pedAcc = 0;
-    this._honkGap = 0;
-    this.bots = {};
-    this.botConnections = {};
     this.jamSec = 0;
     this.jamActive = false;
     this.flow = 1;
@@ -179,12 +159,9 @@ export class CityGame {
       if (!res.ok) { console.warn('Start building not placed', b, res.reason); continue; }
       this._placeBuildingRaw(b.type, b.gx, b.gz, res.side, res.idx, res.localX, res.accessNodeId, null, true);
     }
-    this._initBotTowns();
     this.rebuildGraph();
     for (const b of this.buildingOrder) if (BUILDINGS[b.type].cat === 'homes') this.spawnCarsForHome(b, true);
     this.syncBusSystem(true);
-    this.syncRailSystem(true, true);
-    this._updateBotConnections(true);
     this.recalcPopulation();
     this.budget = 300000;
     this.stats.incomeTotal = 0;
@@ -232,23 +209,8 @@ export class CityGame {
     this.stats = {
       incomeTotal: 0, moneyEarned: 0, trips: 0, busRides: 0, busTripsAvoided: 0,
       buildingsBuilt: 0, roadsBuilt: 0, jamCount: 0, busLaunched: 0, peakPop: 0,
-      railRides: 0, railIncome: 0, railsBuilt: 0, honks: 0, wagonsBought: 0,
       ...(data.stats || {}),
     };
-    this.rail = {
-      wagons: Math.max(0, Math.min(TRAIN.maxWagons, data.rail?.wagons || 0)),
-      rides: data.rail?.rides || this.stats.railRides || 0,
-      income: data.rail?.income || this.stats.railIncome || 0,
-      routeValid: false,
-      shortReason: '',
-    };
-    this.train = null;
-    this.pedestrians = [];
-    this._pedId = 1;
-    this._pedAcc = 0;
-    this._honkGap = 0;
-    this.bots = {};
-    this.botConnections = {};
     this.incomeWindow = [];
     this.busStops = [];
     this.busRouteValid = false;
@@ -272,8 +234,6 @@ export class CityGame {
       const cfg = BUILDINGS[bd.type];
       if (!cfg) continue; // Drop objects from unknown/removed building types.
       const b = this._makeBuildingRecord(bd.id, bd.type, bd.gx + shift, bd.gz + shift, bd.side, bd.accessIdx, bd.seq);
-      b.bot = bd.bot || null;
-      b.waiting = bd.waiting || 0;
       this.buildings.set(b.id, b);
       this.buildingOrder.push(b);
     }
@@ -287,27 +247,9 @@ export class CityGame {
     for (const b of this.buildingOrder) {
       for (const [x, z] of this._cellsForFootprint(b.gx, b.gz, b.w, b.d) || []) this.tiles[z][x].bId = b.id;
     }
-    // Restore bot-town metadata; older saves (without bot settlements) get
-    // their neighbouring towns generated around the existing city.
-    if (Array.isArray(data.bots) && data.bots.length) {
-      for (const bs of data.bots) {
-        if (!BOT_TOWNS.some(t => t.id === bs.id)) continue;
-        this.bots[bs.id] = {
-          id: bs.id, built: bs.built || 0, next: bs.next || bs.built || 0,
-          timer: Number.isFinite(bs.timer) ? bs.timer : 18,
-        };
-      }
-      for (const def of BOT_TOWNS) {
-        if (!this.bots[def.id]) this.bots[def.id] = { id: def.id, built: 0, next: 0, timer: 12 + this.rng() * 12 };
-      }
-    } else {
-      this._initBotTowns();
-    }
     this.rebuildGraph();
     for (const b of this.buildingOrder) if (BUILDINGS[b.type].cat === 'homes') this.spawnCarsForHome(b, true);
     this.syncBusSystem(true, true);
-    this.syncRailSystem(true, true);
-    this._updateBotConnections(true);
     this.recalcPopulation(true);
     this.roadDirty = true;
     this.buildingDirty = true;
@@ -319,15 +261,9 @@ export class CityGame {
       seed: this.seed, createdAt: this.createdAt, savedAt: Date.now(), time: this.time,
       budget: this.budget, nextId: this.nextId, pop: this.pop || 0, stats: { ...this.stats }, jamSec: this.jamSec,
       interchanges: this.interchanges.map(i => ({ ...i })),
-      rail: { wagons: this.rail?.wagons || 0, rides: this.rail?.rides || 0, income: this.rail?.income || 0 },
-      bots: BOT_TOWNS.map(def => {
-        const st = this.bots[def.id] || {};
-        return { id: def.id, built: st.built || 0, next: st.next || 0, timer: st.timer ?? 20 };
-      }),
       tiles: this.tiles.map(row => packRow(row)),
       buildings: this.buildingOrder.map(b => ({
         id: b.id, type: b.type, gx: b.gx, gz: b.gz, side: b.side, accessIdx: b.accessIdx, seq: b.seq,
-        bot: b.bot || undefined, waiting: b.type === 'station' || b.type === 'busstop' ? b.waiting || 0 : undefined,
       })),
     };
   }
@@ -335,7 +271,7 @@ export class CityGame {
   // ------------------------------------------------------------------ economy
   recalcPopulation(silent = false) {
     let pop = 0;
-    for (const b of this.buildingOrder) if (!b.bot) pop += BUILDINGS[b.type].capacity || 0;
+    for (const b of this.buildingOrder) pop += BUILDINGS[b.type].capacity || 0;
     const prev = this.pop || 0;
     this.pop = pop;
     this.stats.peakPop = Math.max(this.stats.peakPop || 0, pop);
@@ -369,7 +305,6 @@ export class CityGame {
 
   _tickEconomy(dt) {
     for (const b of this.buildingOrder) {
-      if (b.bot) continue; // Bot towns run their own budgets.
       const cfg = BUILDINGS[b.type];
       if (cfg.cat === 'homes') {
         b.taxT -= dt;
@@ -468,7 +403,6 @@ export class CityGame {
     }
     if (t.k === 'road') return { kind: 'road', label: t.bridge ? 'мост' : 'дорога' };
     if (t.k === 'interchange') return { kind: 'interchange', label: 'развязка' };
-    if (t.k === 'rail') return { kind: 'rail', label: 'железная дорога' };
     if (t.k === 'water') return { kind: 'water', label: 'вода' };
     if (t.k !== 'grass') return { kind: 'terrain', label: 'рельеф' };
     return null;
@@ -480,7 +414,6 @@ export class CityGame {
     if (first.kind === 'building') return `Здесь уже стоит «${first.label}» — подвиньте объект`;
     if (first.kind === 'road') return 'Участок задевает дорогу — отступите от проезжей части';
     if (first.kind === 'interchange') return 'Участок задевает развязку — выберите другое место';
-    if (first.kind === 'rail') return 'Участок задевает железную дорогу — отступите от путей';
     if (first.kind === 'water') return 'Участок уходит в воду — выберите берег';
     if (first.kind === 'outside') return 'Участок выходит за край карты';
     return 'Участок занят';
@@ -567,16 +500,15 @@ export class CityGame {
     };
   }
 
-  _placeBuildingRaw(type, gx, gz, side, idx, localX, accessNodeId, seq = null, silent = false, bot = null) {
+  _placeBuildingRaw(type, gx, gz, side, idx, localX, accessNodeId, seq = null, silent = false) {
     const id = this.genId('b');
     const b = this._makeBuildingRecord(id, type, gx, gz, side, idx, seq ?? this.nextId++);
-    if (bot) b.bot = bot;
     for (const [x, z] of this._cellsForFootprint(b.gx, b.gz, b.w, b.d)) this.tiles[z][x].bId = id;
     this.buildings.set(id, b);
     this.buildingOrder.push(b);
-    if (!bot) this.stats.buildingsBuilt = (this.stats.buildingsBuilt || 0) + 1;
+    this.stats.buildingsBuilt = (this.stats.buildingsBuilt || 0) + 1;
     this.buildingDirty = true;
-    if (!silent && !bot) this.recalcPopulation();
+    if (!silent) this.recalcPopulation();
     return b;
   }
 
@@ -594,7 +526,6 @@ export class CityGame {
     this.rebuildGraph();
     if (cfg.cat === 'homes') this.spawnCarsForHome(b);
     if (type === 'busstop') this.syncBusSystem(true);
-    if (type === 'station' || type === 'depot') this.syncRailSystem(false);
     this.recalcPopulation();
     // Unlock notifications are based on population before this building.
     for (const id of HOME_IDS) {
@@ -626,556 +557,11 @@ export class CityGame {
     const cost = asBridge ? TOOLS.bridge.cost : TOOLS.road.cost;
     if (this.budget < cost) return { ok: false, reason: 'Недостаточно средств' };
     this.budget -= cost;
-    t.k = 'road'; t.lanes = 2; t.bridge = asBridge; t.sign = null; delete t.bot;
+    t.k = 'road'; t.lanes = 2; t.bridge = asBridge; t.sign = null;
     this.stats.roadsBuilt++;
     this.rebuildGraph();
-    this._updateBotConnections(false);
     this.emit('roadChanged');
     return { ok: true, cost, bridge: asBridge };
-  }
-
-  // ------------------------------------------------------------------ railway
-  placeRail(gx, gz) {
-    const t = this.tileAt(gx, gz);
-    if (!t) return { ok: false, reason: 'За границей города' };
-    if (t.bId) return { ok: false, reason: 'Здесь стоит здание' };
-    if (t.k !== 'grass') {
-      return { ok: false, reason: t.k === 'water' ? 'Через воду железную дорогу не проложить' : t.k === 'road' ? 'Участок занят дорогой' : 'Нужна свободная земля' };
-    }
-    if (this.budget < TOOLS.rail.cost) return { ok: false, reason: 'Недостаточно средств' };
-    this.budget -= TOOLS.rail.cost;
-    t.k = 'rail';
-    delete t.lanes; delete t.bridge; delete t.sign; delete t.bot;
-    this.stats.railsBuilt = (this.stats.railsBuilt || 0) + 1;
-    this.roadDirty = true;
-    this.syncRailSystem(false);
-    this.emit('roadChanged');
-    this.emit('railChanged');
-    return { ok: true, cost: TOOLS.rail.cost };
-  }
-
-  removeRailTile(gx, gz, silent = false) {
-    const t = this.tileAt(gx, gz);
-    if (!t || t.k !== 'rail') return { ok: false, reason: 'Здесь нет железной дороги' };
-    const refund = Math.round(TOOLS.rail.cost * 0.4);
-    t.k = 'grass';
-    if (!silent) {
-      this._refund(refund);
-      this.roadDirty = true;
-      this.syncRailSystem(false);
-      this.emit('roadChanged');
-      this.emit('railChanged');
-    }
-    return { ok: true, refund };
-  }
-
-  // ------------------------------------------------------------------ railway: route, consist, passengers
-  _railDock(b) {
-    const cfg = BUILDINGS[b.type];
-    const dock = railDockLocal(b.type, cfg.w, cfg.d);
-    if (!dock) return null;
-    const anchor = buildingLocalToWorld(b, dock.lx, dock.tileZ);
-    const pt = buildingLocalToWorld(b, dock.lx, dock.dockZ);
-    const cell = worldToTile(anchor.x, anchor.z);
-    return { anchor, pt, gx: cell.gx, gz: cell.gz };
-  }
-
-  _findRailPath(from, to) {
-    const startK = key(from.gx, from.gz), goalK = key(to.gx, to.gz);
-    if (startK === goalK) return [from];
-    const prev = new Map([[startK, null]]);
-    const queue = [from];
-    let head = 0;
-    while (head < queue.length) {
-      const c = queue[head++];
-      for (const d of DIRS) {
-        const nx = c.gx + d.dx, nz = c.gz + d.dz;
-        if (!inGrid(nx, nz)) continue;
-        const k = key(nx, nz);
-        if (prev.has(k)) continue;
-        const t = this.tiles[nz][nx];
-        if (t.k !== 'rail') continue;
-        prev.set(k, c);
-        if (k === goalK) {
-          const path = [];
-          let cur = { gx: nx, gz: nz };
-          while (cur) { path.push(cur); cur = prev.get(key(cur.gx, cur.gz)); }
-          path.reverse();
-          return path;
-        }
-        queue.push({ gx: nx, gz: nz });
-      }
-    }
-    return null;
-  }
-
-  _makeRailRoute(depDock, staDock, tilePath) {
-    const pts = [{ x: depDock.pt.x, z: depDock.pt.z }];
-    for (const c of tilePath) { const w = tileToWorld(c.gx, c.gz); pts.push({ x: w.x, z: w.z }); }
-    pts.push({ x: staDock.pt.x, z: staDock.pt.z });
-    const segs = [];
-    let total = 0;
-    for (let i = 0; i < pts.length - 1; i++) {
-      const a = pts[i], b = pts[i + 1];
-      const dx = b.x - a.x, dz = b.z - a.z;
-      const len = Math.hypot(dx, dz);
-      if (len <= 0.05) continue;
-      segs.push({ x0: a.x, z0: a.z, x1: b.x, z1: b.z, len, start: total, yaw: Math.atan2(dz, dx) });
-      total += len;
-    }
-    return { segs, totalLen: total };
-  }
-
-  syncRailSystem(force = false, initial = false) {
-    if (!this.rail) this.rail = { wagons: 0, rides: 0, income: 0, routeValid: false, shortReason: '' };
-    const stations = this.buildingOrder.filter(b => b.type === 'station');
-    const depots = this.buildingOrder.filter(b => b.type === 'depot');
-    let reason = '';
-    let found = null;
-    if (!stations.length && !depots.length) reason = 'Постройте вокзал и локомотивное депо';
-    else if (!stations.length) reason = 'Постройте вокзал для пассажиров';
-    else if (!depots.length) reason = 'Постройте локомотивное депо';
-    else {
-      let anyConnected = false, shortMsg = '';
-      outer:
-      for (const dep of depots) {
-        const dd = this._railDock(dep);
-        if (!dd) continue;
-        const dtile = this.tileAt(dd.gx, dd.gz);
-        if (!dtile || dtile.k !== 'rail') continue;
-        for (const st of stations) {
-          const sd = this._railDock(st);
-          if (!sd) continue;
-          const stile = this.tileAt(sd.gx, sd.gz);
-          if (!stile || stile.k !== 'rail') continue;
-          const tilePath = this._findRailPath(dd, sd);
-          if (!tilePath) continue;
-          anyConnected = true;
-          const route = this._makeRailRoute(dd, sd, tilePath);
-          if (route.totalLen < TRAIN.minRouteLen) {
-            shortMsg = `Путь ${Math.round(route.totalLen)} м — нужно не менее ${TRAIN.minRouteLen} м`;
-            continue;
-          }
-          found = { dep, st, dd, sd, tilePath, route };
-          break outer;
-        }
-      }
-      if (!found) reason = anyConnected ? shortMsg : 'Соедините вокзал и депо непрерывным путём';
-    }
-    const wagons = Math.max(0, Math.min(TRAIN.maxWagons, this.rail.wagons || 0));
-    if (found) {
-      const consistLen = trainConsistLength(wagons);
-      if (found.route.totalLen < consistLen + 6) {
-        reason = `Путь короткий для состава с ${wagons} ваг. (нужно ${Math.ceil(consistLen + 6)} м)`;
-        found = null;
-      }
-    }
-    const wasValid = !!this.rail.routeValid;
-    const prevTrain = this.train;
-    this.rail.routeValid = !!found;
-    this.rail.connected = !!found;
-    this.rail.shortReason = found ? '' : (reason || 'Маршрут не готов');
-    if (!found) {
-      this.train = null;
-      this._railSig = '';
-      if (!initial && wasValid) this.emit('railChanged');
-      return;
-    }
-    const sig = `${found.dep.id}|${found.st.id}|${found.tilePath.map(c => c.gx + ',' + c.gz).join(';')}`;
-    if (!force && this.train && this._railSig === sig) {
-      if (this.train.wagons !== wagons) this._resizeTrain(wagons);
-      return;
-    }
-    const t = {
-      routeSig: sig, depotId: found.dep.id, stationId: found.st.id,
-      segs: found.route.segs, totalLen: found.route.totalLen,
-      wagons, capacity: trainCapacity(wagons), consistLen: trainConsistLength(wagons),
-      mode: 'dwell', location: 'depot', dir: 1, lead: trainConsistLength(wagons), speed: 0,
-      timer: TRAIN.dwellDepot + (initial ? 0 : 0.6), passengers: 0, cars: [],
-    };
-    if (prevTrain && prevTrain.routeSig === sig) {
-      t.mode = prevTrain.mode; t.location = prevTrain.location; t.dir = prevTrain.dir;
-      t.speed = prevTrain.speed; t.timer = prevTrain.timer; t.passengers = prevTrain.passengers;
-      let lead = prevTrain.lead;
-      if (t.mode === 'dwell') {
-        if (t.location === 'depot') lead = t.dir > 0 ? t.consistLen : 0;
-        else lead = t.dir > 0 ? t.totalLen : t.totalLen - t.consistLen;
-      } else if (t.dir > 0) lead = Math.max(t.consistLen, Math.min(t.totalLen, lead));
-      else lead = Math.max(0, Math.min(t.totalLen - t.consistLen, lead));
-      t.lead = lead;
-    }
-    this.train = t;
-    this._railSig = sig;
-    if (!Number.isFinite(found.st.waiting)) found.st.waiting = 0;
-    this._updateTrainCars();
-    if (!initial && !wasValid && !prevTrain) this.emit('railLaunched', { capacity: t.capacity });
-  }
-
-  _resizeTrain(wagons) {
-    const t = this.train;
-    if (!t) return;
-    t.wagons = wagons;
-    t.capacity = trainCapacity(wagons);
-    t.consistLen = trainConsistLength(wagons);
-    if (t.mode === 'dwell') {
-      if (t.location === 'depot') t.lead = t.dir > 0 ? t.consistLen : 0;
-      else t.lead = t.dir > 0 ? t.totalLen : t.totalLen - t.consistLen;
-    } else if (t.dir > 0) t.lead = Math.max(t.consistLen, Math.min(t.totalLen, t.lead));
-    else t.lead = Math.max(0, Math.min(t.totalLen - t.consistLen, t.lead));
-    this._updateTrainCars();
-  }
-
-  _sampleTrainPath(segs, totalLen, u) {
-    const d = Math.max(0, Math.min(totalLen, u));
-    let seg = segs[segs.length - 1], local = d - seg.start;
-    for (let i = 0; i < segs.length; i++) {
-      const s = segs[i];
-      if (d <= s.start + s.len + 1e-6) { seg = s; local = d - s.start; break; }
-    }
-    const f = seg.len > 0 ? Math.max(0, Math.min(1, local / seg.len)) : 0;
-    return { x: seg.x0 + (seg.x1 - seg.x0) * f, z: seg.z0 + (seg.z1 - seg.z0) * f, yaw: seg.yaw };
-  }
-
-  _updateTrainCars() {
-    const t = this.train;
-    if (!t) return;
-    const lo = t.dir > 0 ? t.lead - t.consistLen : t.lead;
-    let u = Math.max(0, lo);
-    const list = [];
-    const add = (key, kind, len) => {
-      const p = this._sampleTrainPath(t.segs, t.totalLen, u + len / 2);
-      let yaw = p.yaw;
-      if (t.dir < 0) yaw += Math.PI;
-      list.push({ key, kind, x: p.x, y: 0.33, z: p.z, yaw });
-      u += len + TRAIN.gap;
-    };
-    add('control', 'control', TRAIN.controlLen);
-    for (let i = 0; i < t.wagons; i++) add('wagon' + i, 'wagon', TRAIN.wagonLen);
-    add('loco', 'loco', TRAIN.locoLen);
-    t.cars = list;
-  }
-
-  _stepTrain(dt) {
-    // Waiting passengers accumulate at every station, even while the train is away.
-    for (const b of this.buildingOrder) {
-      if (b.type !== 'station') continue;
-      const cap = Math.max(80, trainCapacity(this.rail?.wagons || 0) * 2.5);
-      const rate = 0.25 + Math.min(2.6, (this.pop || 0) / 200) + this.buildingOrder.length * 0.006;
-      if (!Number.isFinite(b.waiting)) b.waiting = 0;
-      b.waiting = Math.min(cap, b.waiting + dt * rate);
-    }
-    const t = this.train;
-    if (!t || !this.rail?.routeValid) return;
-    const st = this.buildings.get(t.stationId);
-    if (t.mode === 'dwell') {
-      t.timer -= dt;
-      if (t.timer <= 0) {
-        if (t.location === 'depot') { t.dir = 1; t.lead = t.consistLen; t.mode = 'move'; t.speed = 0; }
-        else { t.dir = -1; t.lead = Math.max(0, t.totalLen - t.consistLen); t.mode = 'move'; t.speed = 0; }
-      }
-    } else if (t.mode === 'move') {
-      const target = t.dir > 0 ? t.totalLen : 0;
-      const remain = Math.abs(target - t.lead);
-      const vBrake = Math.sqrt(Math.max(0, 2 * TRAIN.brake * Math.max(0, remain - 0.02)));
-      let v = Math.min(TRAIN.cruise, (t.speed || 0) + TRAIN.accel * dt);
-      if (v > vBrake) v = Math.max(vBrake, (t.speed || 0) - TRAIN.brake * dt);
-      v = Math.max(0, v);
-      const step = v * dt;
-      if (step >= remain || remain <= 0.02) {
-        t.lead = target; t.speed = 0;
-        if (t.dir > 0) {
-          t.location = 'station'; t.mode = 'dwell'; t.timer = TRAIN.dwellStation;
-          if (st) {
-            const free = Math.max(0, t.capacity - t.passengers);
-            const board = Math.min(Math.floor(st.waiting || 0), free);
-            if (board > 0) {
-              st.waiting = Math.max(0, (st.waiting || 0) - board);
-              t.passengers += board;
-              this.stats.railRides = (this.stats.railRides || 0) + board;
-              const fare = board * TRAIN.fare;
-              this.stats.railIncome = (this.stats.railIncome || 0) + fare;
-              this.rail.rides = (this.rail.rides || 0) + board;
-              this.rail.income = (this.rail.income || 0) + fare;
-              this.addBudget(fare, 'income');
-            }
-          }
-        } else {
-          t.location = 'depot'; t.mode = 'dwell'; t.timer = TRAIN.dwellDepot;
-          t.passengers = 0;
-        }
-      } else {
-        t.lead += t.dir * step; t.speed = v;
-      }
-    }
-    this._updateTrainCars();
-  }
-
-  buyWagon() {
-    if (!this.rail) this.rail = { wagons: 0, rides: 0, income: 0, routeValid: false, shortReason: '' };
-    if (!this.buildingOrder.some(b => b.type === 'depot')) return { ok: false, reason: 'Сначала постройте локомотивное депо' };
-    if (!this.buildingOrder.some(b => b.type === 'station')) return { ok: false, reason: 'Сначала постройте вокзал' };
-    if (!this.rail.routeValid) return { ok: false, reason: this.rail.shortReason || 'Маршрут поезда не готов' };
-    const cur = this.rail.wagons || 0;
-    if (cur >= TRAIN.maxWagons) return { ok: false, reason: `Максимум ${TRAIN.maxWagons} вагонов` };
-    const next = cur + 1;
-    if (this.train && trainConsistLength(next) + 6 > this.train.totalLen) {
-      return { ok: false, reason: 'Путь слишком короткий для ещё одного вагона — удлините дорогу' };
-    }
-    if (this.budget < TRAIN.wagonCost) return { ok: false, reason: 'Недостаточно средств' };
-    this.budget -= TRAIN.wagonCost;
-    this.rail.wagons = next;
-    this.stats.wagonsBought = (this.stats.wagonsBought || 0) + 1;
-    if (this.train) this._resizeTrain(next);
-    this.emit('wagonBought', { wagons: next, capacity: trainCapacity(next) });
-    this.emit('railChanged');
-    return { ok: true, cost: TRAIN.wagonCost, wagons: next, capacity: trainCapacity(next) };
-  }
-
-  getRailSummary() {
-    const t = this.train;
-    const wagons = this.rail?.wagons || 0;
-    return {
-      routeValid: !!this.rail?.routeValid,
-      shortReason: this.rail?.shortReason || '',
-      wagons, maxWagons: TRAIN.maxWagons,
-      capacity: trainCapacity(wagons),
-      passengers: t?.passengers || 0,
-      trainState: !t ? 'Не запущен' : t.mode === 'move' ? 'В пути' : (t.location === 'station' ? 'На вокзале' : 'В депо'),
-      rides: this.rail?.rides || 0,
-      income: this.rail?.income || 0,
-      wagonCost: TRAIN.wagonCost,
-    };
-  }
-
-  // ------------------------------------------------------------------ pedestrians
-  _spawnPedestrian() {
-    const buildings = this.buildingOrder.filter(b => b.accessNodeId && !b.bot);
-    if (!buildings.length) return false;
-    const b = buildings[Math.floor(this.rng() * buildings.length)];
-    const node = this.nodes.get(b.accessNodeId);
-    if (!node) return false;
-    const start = buildingLocalToWorld(b, (this.rng() - 0.5) * Math.max(1.5, b.w * 2.2), b.d * 4 + 0.9);
-    const pts = [{ x: start.x, z: start.z }, { x: node.x, z: node.z }];
-    let curNode = node, prevEdgeId = null;
-    const steps = 2 + Math.floor(this.rng() * 4);
-    for (let st = 0; st < steps; st++) {
-      const out = this.out.get(curNode.id) || [];
-      let opts = out.map(id => this.edges.get(id)).filter(e => e && e.type === 'road' && e.id !== prevEdgeId);
-      if (!opts.length) opts = out.map(id => this.edges.get(id)).filter(e => e && e.type === 'road');
-      if (!opts.length) break;
-      const e = opts[Math.floor(this.rng() * opts.length)];
-      const to = this.nodes.get(e.to);
-      if (!to) break;
-      const sideSign = (st % 2 === 0 ? 1 : -1);
-      const off = e.width / 2 + 0.85;
-      const L = e.length || 1;
-      const ux = e.dx / L, uz = e.dz / L;
-      pts.push({ x: to.x + (-uz) * off * sideSign, z: to.z + ux * off * sideSign });
-      prevEdgeId = e.id; curNode = to;
-    }
-    const clean = [];
-    for (const p of pts) {
-      const last = clean[clean.length - 1];
-      if (!last || Math.hypot(p.x - last.x, p.z - last.z) > 0.45) clean.push(p);
-    }
-    const seg = [];
-    let total = 0;
-    for (let i = 0; i < clean.length - 1; i++) {
-      const a = clean[i], c = clean[i + 1];
-      const len = Math.hypot(c.x - a.x, c.z - a.z);
-      if (len <= 0.05) continue;
-      seg.push({ a, c, len });
-      total += len;
-    }
-    if (!seg.length) return false;
-    const first = seg[0];
-    this.pedestrians.push({
-      id: this._pedId++, seg, s: 0, total, speed: 1.1 + this.rng() * 0.7,
-      x: first.a.x, y: 0.14, z: first.a.z, yaw: Math.atan2(first.c.z - first.a.z, first.c.x - first.a.x),
-      phase: this.rng() * 6.28, color: Math.floor(this.rng() * 8),
-      pause: this.rng() < 0.22 ? this.rng() * 0.9 : 0,
-    });
-    return true;
-  }
-
-  _stepPedestrians(dt) {
-    const peds = this.pedestrians;
-    const maxPeds = 72;
-    const rate = 0.3 + Math.min(2.0, this.buildingOrder.length * 0.03) + Math.min(1.0, (this.pop || 0) / 1400);
-    this._pedAcc = (this._pedAcc || 0) + dt * rate;
-    let guard = 0;
-    while (this._pedAcc >= 1 && guard++ < 6) {
-      this._pedAcc -= 1;
-      if (peds.length < maxPeds) this._spawnPedestrian();
-    }
-    if (this._pedAcc > 3) this._pedAcc = 3;
-    for (let i = peds.length - 1; i >= 0; i--) {
-      const p = peds[i];
-      p.phase += dt * 7.5;
-      if (p.pause > 0) { p.pause -= dt; continue; }
-      p.s = Math.min(p.total, p.s + p.speed * dt);
-      let rem = p.s, sg = p.seg[p.seg.length - 1], local = rem;
-      for (const s of p.seg) {
-        if (rem <= s.len + 1e-6) { sg = s; local = rem; break; }
-        rem -= s.len;
-      }
-      const f = sg.len > 0 ? Math.max(0, Math.min(1, local / sg.len)) : 0;
-      p.x = sg.a.x + (sg.c.x - sg.a.x) * f;
-      p.z = sg.a.z + (sg.c.z - sg.a.z) * f;
-      p.yaw = Math.atan2(sg.c.z - sg.a.z, sg.c.x - sg.a.x);
-      if (p.s >= p.total - 1e-3) peds.splice(i, 1);
-    }
-  }
-
-  // ------------------------------------------------------------------ neighbouring bot towns
-  _botPlan(def) {
-    const plan = [];
-    for (let i = 0; i < def.max; i++) {
-      if (i % 2 === 0) plan.push(def.homes[Math.floor(i / 2) % def.homes.length]);
-      else plan.push(def.services[Math.floor(i / 2) % def.services.length]);
-    }
-    // Make sure every advertised service appears early.
-    for (let i = 0; i < def.services.length && i * 2 + 1 < plan.length; i++) plan[i * 2 + 1] = def.services[i];
-    return plan;
-  }
-
-  _botSetRoad(townId, gx, gz) {
-    const t = this.tileAt(gx, gz);
-    if (!t) return;
-    if (t.bId) return;
-    if (t.k === 'road') return;
-    if (t.k === 'grass' || t.k === 'water') {
-      const water = t.k === 'water';
-      t.k = 'road'; t.lanes = 2; t.bridge = water;
-      delete t.sign; delete t.signRot; delete t.ix; delete t.iz; delete t.role; delete t.side;
-      t.bot = townId;
-    }
-  }
-
-  _botLine(townId, x0, z0, x1, z1) {
-    if (z0 === z1) {
-      const a = Math.min(x0, x1), b = Math.max(x0, x1);
-      for (let x = a; x <= b; x++) this._botSetRoad(townId, x, z0);
-    } else {
-      const a = Math.min(z0, z1), b = Math.max(z0, z1);
-      for (let z = a; z <= b; z++) this._botSetRoad(townId, x0, z);
-    }
-  }
-
-  _botTryPlaceBuilding(def, type, rnd, radius = 14) {
-    for (let i = 0; i < 90; i++) {
-      const gx = def.gx + Math.floor((rnd() * 2 - 1) * radius);
-      const gz = def.gz + Math.floor((rnd() * 2 - 1) * radius);
-      if (!inGrid(gx, gz)) continue;
-      const res = this.findPlacementNear(type, gx, gz);
-      if (!res.ok || !res.accessNodeId) continue;
-      if (Math.max(Math.abs(res.gx - def.gx), Math.abs(res.gz - def.gz)) > radius + 2) continue;
-      const b = this._placeBuildingRaw(type, res.gx, res.gz, res.side, res.idx, res.localX, res.accessNodeId, null, true, def.id);
-      return b;
-    }
-    return null;
-  }
-
-  _initBotTowns() {
-    this.bots = this.bots || {};
-    this.botConnections = this.botConnections || {};
-    for (let ti = 0; ti < BOT_TOWNS.length; ti++) {
-      const def = BOT_TOWNS[ti];
-      if (!this.bots[def.id]) {
-        this.bots[def.id] = { id: def.id, built: 0, next: 0, timer: 16 + ti * 7 + this.rng() * 12 };
-      }
-      const st = this.bots[def.id];
-      // Compact street grid inside the settlement.
-      const offs = [-12, -6, 0, 6, 12];
-      for (const off of offs) {
-        this._botLine(def.id, def.gx + off, def.gz - 12, def.gx + off, def.gz + 12);
-        this._botLine(def.id, def.gx - 12, def.gz + off, def.gx + 12, def.gz + off);
-      }
-      // Own dead-end arterial to a separate gate near the central square.
-      // Neighbouring towns are intentionally not joined to each other, so the
-      // player has to connect a road to each town separately.
-      const gate = BOT_HUB.gates?.[def.id] || { x: def.gx, z: def.gz };
-      if (gate.z !== def.gz) {
-        this._botLine(def.id, def.gx, def.gz, gate.x, def.gz);
-        this._botLine(def.id, gate.x, def.gz, gate.x, gate.z);
-      } else {
-        this._botLine(def.id, def.gx, def.gz, gate.x, def.gz);
-      }
-      // A few seed buildings are already standing; the rest grow while playing.
-      const plan = this._botPlan(def);
-      const seed = 6;
-      const rnd = mulberry32(0x51f15e + ti * 9719);
-      for (let i = 0; i < seed && i < plan.length; i++) {
-        const b = this._botTryPlaceBuilding(def, plan[i], rnd, 14);
-        st.next = i + 1;
-        if (b) st.built += 1;
-      }
-    }
-  }
-
-  _tickBots(dt) {
-    for (const def of BOT_TOWNS) {
-      const st = this.bots?.[def.id];
-      if (!st) continue;
-      st.timer -= dt;
-      if (st.timer > 0) continue;
-      // Growth slows down as the town matures so neighbours never snowball
-      // into a mega-city while the player is still developing.
-      const pace = 1 + Math.min(2.4, (st.built || 0) * 0.16);
-      st.timer = (BOT_BUILD_INTERVAL[0] + this.rng() * (BOT_BUILD_INTERVAL[1] - BOT_BUILD_INTERVAL[0])) * pace;
-      const plan = this._botPlan(def);
-      if (st.next >= plan.length) continue;
-      const type = plan[st.next];
-      const rnd = mulberry32((0xb07 + st.next * 7919 + def.gx * 131 + def.gz * 17) >>> 0);
-      const b = this._botTryPlaceBuilding(def, type, rnd, 15);
-      st.next += 1;
-      if (!b) continue;
-      st.built += 1;
-      this.rebuildGraph();
-      if (BUILDINGS[type].cat === 'homes') this.spawnCarsForHome(b, false);
-      this.emit('botBuilt', { town: def.name, botTown: def.id, name: BUILDINGS[type].name });
-    }
-  }
-
-  _botIsConnected(def) {
-    const start = this.tileAt(def.gx, def.gz);
-    if (!start || (start.k !== 'road' && start.k !== 'interchange')) return false;
-    const seen = new Set([key(def.gx, def.gz)]);
-    const queue = [[def.gx, def.gz]];
-    let head = 0;
-    while (head < queue.length) {
-      const [x, z] = queue[head++];
-      for (const d of DIRS) {
-        const nx = x + d.dx, nz = z + d.dz;
-        if (!inGrid(nx, nz)) continue;
-        const k = key(nx, nz);
-        if (seen.has(k)) continue;
-        const t = this.tiles[nz][nx];
-        if (t.k === 'road') {
-          if (!t.bot) return true;
-          seen.add(k); queue.push([nx, nz]);
-        } else if (t.k === 'interchange') {
-          seen.add(k); queue.push([nx, nz]);
-        }
-      }
-    }
-    return false;
-  }
-
-  _updateBotConnections(silent = false) {
-    for (const def of BOT_TOWNS) {
-      const was = !!this.botConnections[def.id];
-      const now = this._botIsConnected(def);
-      this.botConnections[def.id] = now;
-      if (!silent && now && !was) this.emit('botConnected', { id: def.id, name: def.name });
-    }
-  }
-
-  getBotSummary() {
-    return BOT_TOWNS.map(def => ({
-      id: def.id, name: def.name, connected: !!this.botConnections[def.id],
-      built: this.bots?.[def.id]?.built || 0, max: def.max,
-    }));
   }
 
   upgradeRoad(gx, gz) {
@@ -1192,83 +578,18 @@ export class CityGame {
     return { ok: true, cost, lanes: t.lanes };
   }
 
-  // Face direction of a sign in world yaw (same convention as road3d.js):
-  // local +Z is the face normal. Signs default to facing oncoming traffic on
-  // the right-hand shoulder (E-W roads face -X, N-S roads face +Z).
-  _signYaw(node) {
-    if (!node) return 0;
-    let axis = 'x';
-    for (const eid of this.out?.get(node.id) || []) {
-      const e = this.edges.get(eid);
-      if (e && e.type === 'road') { axis = e.axis; break; }
-    }
-    const base = axis === 'x' ? 3 : 0;
-    return ((base + (node.signRot || 0)) % 4 + 4) % 4 * Math.PI / 2;
-  }
-
-  // A sign only applies to traffic moving towards its face (near the sign).
-  // The same travel direction is kept before and after passing the tile.
-  _signAffectsEdge(node, edge) {
-    if (!node || !node.sign || !edge || edge.type === 'ring') return false;
-    const len = Math.hypot(edge.dx || 0, edge.dz || 0);
-    if (len < 1e-4) return false;
-    const yaw = this._signYaw(node);
-    const nx = Math.sin(yaw), nz = Math.cos(yaw);
-    const tx = edge.dx / len, tz = edge.dz / len;
-    return tx * nx + tz * nz <= -0.35;
-  }
-
-  // Human-readable direction the sign face looks at (for the inspector).
-  getSignFacing(gx, gz) {
-    const node = this.nodes.get(`t:${gx},${gz}`);
-    if (!node?.sign) return '';
-    const yaw = ((this._signYaw(node) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
-    const quarter = Math.round(yaw / (Math.PI / 2)) % 4;
-    return ['юг', 'восток', 'север', 'запад'][quarter] || 'юг';
-  }
-
-  placeSign(gx, gz, sign, rot = 0) {
+  placeSign(gx, gz, sign) {
     const t = this.tileAt(gx, gz);
     const tool = TOOLS[sign];
     if (!t || t.k !== 'road') return { ok: false, reason: 'Знак ставится на дорогу' };
-    if (t.sign === sign && (t.signRot || 0) === (((rot | 0) % 4) + 4) % 4) return { ok: false, reason: 'Такой знак уже установлен' };
+    if (t.sign === sign) return { ok: false, reason: 'Такой знак уже установлен' };
     if (this.budget < tool.cost) return { ok: false, reason: 'Недостаточно средств' };
     this.budget -= tool.cost;
     t.sign = sign;
-    t.signRot = (((rot | 0) % 4) + 4) % 4;
     this.rebuildGraph();
     this.emit('roadChanged');
     this.emit('signPlaced', { name: tool.name, gx, gz });
-    return { ok: true, cost: tool.cost, rot: t.signRot };
-  }
-
-  rotateSign(gx, gz, delta = 1) {
-    const t = this.tileAt(gx, gz);
-    if (!t || t.k !== 'road' || !t.sign) return { ok: false, reason: 'Здесь нет знака' };
-    if (t.sign === 'signal') return { ok: false, reason: 'Светофор настраивается самой развязкой' };
-    const rot = ((((t.signRot || 0) + (delta | 0)) % 4) + 4) % 4;
-    t.signRot = rot;
-    const node = this.nodes.get(`t:${gx},${gz}`);
-    if (node) node.signRot = rot;
-    this.roadDirty = true;
-    this.emit('roadChanged');
-    return { ok: true, rot };
-  }
-
-  removeSign(gx, gz, silent = false) {
-    const t = this.tileAt(gx, gz);
-    if (!t || t.k !== 'road' || !t.sign) return { ok: false, reason: 'Здесь нет знака' };
-    const sign = t.sign;
-    delete t.sign;
-    delete t.signRot;
-    const refund = Math.round((TOOLS[sign]?.cost || 0) * 0.5);
-    if (!silent) {
-      this._refund(refund);
-      this.rebuildGraph();
-      this.emit('signRemoved', { sign, gx, gz, refund });
-      this.emit('roadChanged');
-    }
-    return { ok: true, refund };
+    return { ok: true, cost: tool.cost };
   }
 
   placeInterchange(ox, oz) {
@@ -1327,7 +648,6 @@ export class CityGame {
   removeRoadTile(gx, gz, silent = false) {
     const t = this.tileAt(gx, gz);
     if (!t || t.k !== 'road') return { ok: false, reason: 'Здесь нет дороги' };
-    if (t.bot) return { ok: false, reason: 'Магистраль города-соседа нельзя снести' };
     const nid = `t:${gx},${gz}`;
     const nodeIds = new Set([nid]);
     const blocking = this._buildingsOnNodes(nodeIds);
@@ -1338,10 +658,10 @@ export class CityGame {
     if (this._trafficBlocksRemoval(nodeIds)) return { ok: false, reason: 'По дороге едет транспорт — подождите секунду' };
     const refund = t.bridge ? 1100 : 300 + (t.lanes - 2) * 500;
     const wasBridge = !!t.bridge;
-    delete t.bridge; delete t.lanes; delete t.sign; delete t.signRot; delete t.bot;
-    if (wasBridge && this.isRiverWater(gx, gz)) { t.k = 'water'; t.sign = null; delete t.signRot; }
-    else t.k = 'rail' === t.k ? t.k : 'grass';
-    if (!silent) { this._refund(refund); this.rebuildGraph(); this.syncBusSystem(false); this._updateBotConnections(false); this.emit('roadChanged'); }
+    delete t.bridge; delete t.lanes; delete t.sign;
+    if (wasBridge && this.isRiverWater(gx, gz)) { t.k = 'water'; t.sign = null; }
+    else t.k = 'grass';
+    if (!silent) { this._refund(refund); this.rebuildGraph(); this.syncBusSystem(false); this.emit('roadChanged'); }
     return { ok: true, refund };
   }
 
@@ -1364,7 +684,6 @@ export class CityGame {
   bulldozeBuilding(id, silent = false) {
     const b = this.buildings.get(id);
     if (!b) return { ok: false, reason: 'Здание не найдено' };
-    if (b.bot) return { ok: false, reason: 'Это здание города-соседа — его нельзя снести' };
     const cfg = BUILDINGS[b.type];
     const oldNode = b.accessNodeId;
     const oldCx = b.cx, oldCz = b.cz;
@@ -1400,7 +719,6 @@ export class CityGame {
       this.recalcPopulation();
       if (b.type === 'busstop') this.syncBusSystem(true);
       this.syncBusSystem(false);
-      if (b.type === 'station' || b.type === 'depot') this.syncRailSystem(false);
       this.emit('demolished', { name: cfg.name });
     }
     return { ok: true, refund: cfg.cost * 0.4 };
@@ -1415,12 +733,8 @@ export class CityGame {
       else { delete t.bId; this.roadDirty = true; res = { ok: true, refund: 0 }; }
     } else if (t.k === 'interchange') {
       res = this.removeInterchange(t.ix, t.iz);
-    } else if (t.k === 'road' && t.sign) {
-      res = this.removeSign(gx, gz);
     } else if (t.k === 'road') {
       res = this.removeRoadTile(gx, gz);
-    } else if (t.k === 'rail') {
-      res = this.removeRailTile(gx, gz);
     } else {
       res = { ok: false, reason: 'Здесь нечего сносить' };
     }
@@ -1446,7 +760,7 @@ export class CityGame {
       const node = {
         id, kind: 'tile', gx: x, gz: z, x: w.x, z: w.z,
         lanes: t.lanes || 2, bridge: !!t.bridge, elev: t.bridge ? BRIDGE_H : 0,
-        signal: t.sign === 'signal', sign: t.sign || null, signRot: t.signRot || 0, mainAxis: null, tile: t,
+        signal: t.sign === 'signal', sign: t.sign || null, mainAxis: null, tile: t,
       };
       this.nodes.set(id, node);
     }
@@ -1773,17 +1087,14 @@ export class CityGame {
     if (!cfg || !cfg.cars) return;
     const models = [];
     for (const m of CAR_MODELS) for (let i = 0; i < m.weight; i++) models.push(m);
-    // Neighbour towns keep a small local fleet so they add life without
-    // flooding the map or outgrowing the player's own city.
-    const count = Math.min(cfg.cars, home.slots.length, home.bot ? 2 : cfg.cars);
+    const count = Math.min(cfg.cars, home.slots.length);
     for (let i = 0; i < count; i++) {
       const slot = home.slots[i];
       if (!slot) break;
       const m = models[Math.floor(this.rng() * models.length)];
-      const palette = m.region === 'cis' ? CAR_COLORS_CIS : m.region === 'cn' ? CAR_COLORS_CN : CAR_COLORS;
       const v = this._newVehicle('car', {
         model: m.name,
-        color: m.name === 'taxi' ? 0xf0c419 : palette[Math.floor(this.rng() * palette.length)],
+        color: m.name === 'taxi' ? 0xf0c419 : CAR_COLORS[Math.floor(this.rng() * CAR_COLORS.length)],
         len: m.len, wid: m.wid, hgt: m.hgt, homeId: home.id, homeSlotIndex: i,
       });
       slot.by = v.id;
@@ -2249,16 +1560,10 @@ export class CityGame {
   _step(dt) {
     this.time += dt;
     this._tickEconomy(dt);
-    this._tickBots(dt);
-    this._stepTrain(dt);
-    this._stepPedestrians(dt);
-    if (this._honkGap > 0) this._honkGap -= dt;
 
     // 1. Parked vehicles: timers, trip planning, driveway departures.
     for (const v of this.vehicles.values()) {
-      if (v.honkCd > 0) v.honkCd -= dt;
-      if (v.honkT > 0) v.honkT -= dt;
-      if (v.state === 'parked') { v.stoppedT = 0; this._parkedTick(v, dt); }
+      if (v.state === 'parked') this._parkedTick(v, dt);
     }
     // 2. Vehicles crossing a junction or driveway curve.
     for (const v of this.vehicles.values()) {
@@ -2316,20 +1621,6 @@ export class CityGame {
         // Ease nose pitch when entering/leaving bridge ramps.
         const targetPitch = p.pitch || 0;
         v.pitch = (v.pitch || 0) + (targetPitch - (v.pitch || 0)) * Math.min(1, dt * 7);
-        // Impatient honking when a car sits stuck for a long time, faster during a jam.
-        if (v.speed < 0.42) v.stoppedT = (v.stoppedT || 0) + dt;
-        else v.stoppedT = Math.max(0, (v.stoppedT || 0) - dt * 1.8);
-        const honkLimit = this.jamActive ? TRAIN.honkAfterJam : TRAIN.honkAfter;
-        if (v.stoppedT >= honkLimit && (v.honkCd || 0) <= 0) {
-          v.stoppedT = honkLimit * 0.3;
-          v.honkCd = 2.8 + this.rng() * 3.4;
-          v.honkT = 0.6;
-          if ((this._honkGap || 0) <= 0) {
-            this._honkGap = 0.24;
-            this.stats.honks = (this.stats.honks || 0) + 1;
-            this.emit('honk', { x: v.x, y: v.y, z: v.z, kind: v.kind });
-          }
-        }
         if (v.cleared && v.s >= stopS - 1e-4) {
           const arrNow = this.lanes.get(v.laneKey);
           if (arrNow && arrNow[0] === v) this._startJunctionTransition(v, edge, stopS);
@@ -2353,12 +1644,11 @@ export class CityGame {
     if (edge.type === 'ring') base = 7.4;
     else {
       const f = this.nodes.get(edge.from), t = this.nodes.get(edge.to);
-      // A sign caps traffic moving towards its face near the sign tile. The
-      // same travel direction stays covered on the outgoing segment, while
-      // oncoming traffic on the other side is not affected.
+      // Sign at either end of the segment caps the speed. "Конец ограничения"
+      // explicitly restores the normal limit.
       let cap = 99;
       for (const n of [f, t]) {
-        if (!this._signAffectsEdge(n, edge)) continue;
+        if (!n) continue;
         if (n.sign === 'speedend') continue;
         if (n.sign) cap = Math.min(cap, speedLimitFor(n.sign));
       }
@@ -2469,7 +1759,6 @@ export class CityGame {
     v.state = 'transition'; v.edgeId = null; v.laneKey = null; v.laneCode = null;
     v.s = 0; v.speed = Math.max(v.speed || 0, 2.2); v.cleared = false; v.nodeId = null;
     v.nextEdgeId = null; v.nextLaneCode = null; v.anchorNode = edge.to; v.needReroute = false;
-    v.stoppedT = 0;
   }
 
   _advanceTransition(v, dt) {
@@ -2775,9 +2064,6 @@ export class CityGame {
       incomePerMin: this.getIncomePerMin(), time: this.time, status: this.status,
       busRides: this.stats.busRides, busTripsAvoided: this.stats.busTripsAvoided,
       busSystemActive: this.busSystemActive, waiting: this.busStops.reduce((s, b) => s + (b.waiting || 0), 0),
-      trainActive: !!this.train, railRouteValid: !!this.rail?.routeValid, wagons: this.rail?.wagons || 0,
-      railRides: this.rail?.rides || 0, railIncome: this.rail?.income || 0,
-      honks: this.stats.honks || 0, pedestrians: this.pedestrians.length,
     };
   }
 }
