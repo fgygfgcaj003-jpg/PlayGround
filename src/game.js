@@ -52,6 +52,7 @@ export class Game {
     this.allyShop = [
       { id: 'infantry', name: 'Пехота', price: 0, desc: 'Отделение стрелков с автоматами' },
       { id: 'tiger', name: 'ГАЗ «Тигр»', price: 0, desc: 'Бронированный внедорожник' },
+      { id: 'btr', name: 'БТР-82А', price: 0, desc: 'Колёсный бронетранспортёр с 30-мм пушкой' },
       { id: 'bmd', name: 'БМД-2', price: 0, desc: 'Боевая машина десанта' },
       { id: 't90', name: 'Т-90М «Прорыв»', price: 0, desc: 'Основной боевой танк' },
       { id: 'ka52', name: 'Ка-52 «Аллигатор»', price: 0, desc: 'Ударный вертолёт' },
@@ -506,6 +507,7 @@ export class Game {
     // Russian military hardware parked around the city (stealable / usable)
     this.addVehicle('gazTiger', 42, -92, 0, { driver: 'none' });
     this.addVehicle('bmd2', 55, -94, 0, { driver: 'none' });
+    this.addVehicle('btr', 62.5, -94, 0, { driver: 'none' });
     this.addVehicle('t90', 70, -94, 0, { driver: 'none' });
     this.addVehicle('gazTiger', -170.5, 34, Math.PI / 2, { driver: 'none' });
     // other islands
@@ -1263,15 +1265,46 @@ export class Game {
   }
 
   _wreckCar(v) {
+    if (!v || v.wrecked) return;
+    const wasBarricade = v.isBarricadeCar;
+    if (wasBarricade) this._dropBarricadeCar(v.barricadeGroup, v);
     v.wrecked = true; v.health = 5; v.driver = 'none'; v.wreckT = 0; v.sirenOn = false;
     v.speed = 0;
     if (v.faction === 'ally') v.dead = true;
     if (v === this.player.vehicle) { this.toast('Машина уничтожена!'); this.exitVehicle(true); this.damagePlayer(28, 'Взрыв автомобиля'); }
     else if (v.mesh === this.player.vehicle?.mesh) { /* noop */ }
     this.explode(v.pos.clone().add(new THREE.Vector3(0, 1, 0)));
+    this.spawnDebris(v.pos.clone().add(new THREE.Vector3(0, 0.85, 0)), [v.spec?.color ?? 0x4a4f53, 0x24282b, 0x9aa0a4], wasBarricade ? 9 : 6, wasBarricade ? 1.15 : 0.9);
     // char the paint
     v.mesh.traverse(o => { if (o.isMesh && o.material && o.material.color && o !== v.mesh) { if (o.material.emissive) return; o.material = o.material.clone(); o.material.color.multiplyScalar(0.12); } });
-    this.feed('<b>Пожарная служба:</b> возгорание транспортного средства. Будьте осторожны.');
+    if (wasBarricade) {
+      this.feed('<b>Патруль:</b> баррикада пробита — патрульная машина разбита и больше не перекрывает дорогу!', true);
+      this.toast('Баррикада разрушена');
+    } else {
+      this.feed('<b>Пожарная служба:</b> возгорание транспортного средства. Будьте осторожны.');
+    }
+  }
+
+  // A barricade cruiser has been wrecked or towed away: immediately remove its
+  // box collider and drop it from the roadblock so the gap becomes passable.
+  _dropBarricadeCar(b, v) {
+    if (!b) return;
+    for (let i = (b.colliders || []).length - 1; i >= 0; i--) {
+      const c = b.colliders[i];
+      if (!c || (v && c.car !== v)) continue;
+      const ci = this.dynamicColliders.indexOf(c);
+      if (ci >= 0) this.dynamicColliders.splice(ci, 1);
+      b.colliders.splice(i, 1);
+    }
+    if (v) {
+      const vi = (b.cars || []).indexOf(v);
+      if (vi >= 0) b.cars.splice(vi, 1);
+      v.isBarricadeCar = false; v.barricadeGroup = null;
+    }
+    if (!b.cars || !b.cars.length) {
+      const bi = this.barricades.indexOf(b);
+      if (bi >= 0) this.barricades.splice(bi, 1);
+    }
   }
 
   _blinkLightbar(v, dt) {
@@ -1478,6 +1511,10 @@ export class Game {
           const dmgBase = impact * 0.65;
           if (!a.spec.armored) a.health -= dmgBase * (a.driver === 'player' ? 0.9 : 0.45);
           if (!b.spec.armored) b.health -= dmgBase * (b.driver === 'player' ? 0.9 : 0.45);
+          // A roadblock cruiser is meant to be smashed aside: ramming it hard
+          // buckles the body far faster than nudging normal traffic.
+          if (a.isBarricadeCar) a.health -= impact * 1.35;
+          if (b.isBarricadeCar) b.health -= impact * 1.35;
           if (a.health <= 0 && !a.wrecked) this._wreckCar(a);
           if (b.health <= 0 && !b.wrecked) this._wreckCar(b);
         }
@@ -1798,7 +1835,7 @@ export class Game {
       const v = this.addVehicle(i === 1 ? 'police' : (Math.random() < 0.4 ? 'sheriff' : 'police'), lx, lz, carHeading, { driver: 'none' });
       if (!v) continue;
       v.isBarricadeCar = true; v.unitRole = 'barricade'; v.barricadeGroup = group;
-      v.sirenOn = true; v.health = v.maxHealth = 260;
+      v.sirenOn = true; v.health = v.maxHealth = 175;
       const c = { minX: lx - 3, maxX: lx + 3, minZ: lz - 3, maxZ: lz + 3, barricade: true, car: v };
       this.dynamicColliders.push(c);
       group.cars.push(v); group.colliders.push(c);
@@ -1849,14 +1886,20 @@ export class Game {
         this.barricades.splice(i, 1);
         continue;
       }
-      const alive = [];
+      // Wrecked or towed cruisers no longer block the street: drop their
+      // colliders immediately, leave the burnt hull on the road as a wreck.
+      for (let k = b.cars.length - 1; k >= 0; k--) {
+        const v = b.cars[k];
+        if (!v || v.removed || v.wrecked) this._dropBarricadeCar(b, v);
+      }
+      if (!this.barricades.includes(b)) continue;
+      if (!b.cars.length) {
+        this._removeBarricade(b);
+        const bi = this.barricades.indexOf(b);
+        if (bi >= 0) this.barricades.splice(bi, 1);
+        continue;
+      }
       for (const v of b.cars) {
-        if (!v || v.removed) {
-          const c = b.colliders.find(c => !c.car || c.car === v || c.car.removed);
-          if (c) { const ci = this.dynamicColliders.indexOf(c); if (ci >= 0) this.dynamicColliders.splice(ci, 1); b.colliders.splice(b.colliders.indexOf(c), 1); }
-          continue;
-        }
-        alive.push(v);
         const c = b.colliders.find(c => c.car === v);
         if (c) {
           const ch = Math.cos(v.heading), sh = Math.sin(v.heading);
@@ -1865,20 +1908,28 @@ export class Game {
           c.minX = v.pos.x - ex; c.maxX = v.pos.x + ex; c.minZ = v.pos.z - ez; c.maxZ = v.pos.z + ez;
         }
       }
-      b.cars = alive;
-      if (!b.cars.length) {
-        this._removeBarricade(b);
-        this.barricades.splice(i, 1);
-        continue;
-      }
       const mid = b.cars[Math.floor(b.cars.length / 2)];
       b.x = mid.pos.x; b.z = mid.pos.z; b.rot = mid.heading;
     }
   }
 
   // ------------------------------------------------------------------ allied Russian units
+  _damageOfficer(o, amount) {
+    if (!o || o.removed) return;
+    o.health = (o.health ?? 55) - amount;
+    if (o.health > 0) return;
+    o.removed = true;
+    if (o.mesh) this.scene.remove(o.mesh);
+    const i = this.officers.indexOf(o);
+    if (i >= 0) this.officers.splice(i, 1);
+    if (o.car) o.car.officersOut = Math.max(0, (o.car.officersOut || 1) - 1);
+    this.feed('<b>Союзники:</b> офицер, пытавшийся вас задержать, остановлен.', true);
+    this.toast('Союзники не дали вас задержать');
+  }
+
   _damagePolice(u, amount) {
     if (!u || u.removed || u.wrecked) return;
+    const barricade = u.isBarricadeCar;
     u.health = (u.health ?? 150) - amount;
     if (u.health > 0) return;
     if (u.kind === 'policeHeli') {
@@ -1890,33 +1941,68 @@ export class Game {
       this._wreckCar(u);
     }
     const p = this.player;
-    this.feed('<b>Союзники:</b> уничтожен полицейский экипаж. Подкрепление уже в пути.', true);
+    if (!barricade) this.feed('<b>Союзники:</b> уничтожен полицейский экипаж. Подкрепление уже в пути.', true);
     if (this.time > this.allyCrimeT) {
       this.allyCrimeT = this.time + 9;
       if (p.wanted > 0 && p.wanted < 6) this.setWanted(p.wanted + 1);
     }
   }
 
-  _allyTarget(v, maxD = 150) {
-    let best = null, bd = maxD;
-    for (const u of this.policeUnits) {
-      if (!u || u.removed || u.wrecked || !u.pos) continue;
-      const d = dist2d(v.pos, u.pos);
-      if (d < bd) { bd = d; best = u; }
+  // Pick the hostile that matters most: one threatening the player first, and
+  // only then one close to this ally. Barricade cruisers count as targets too, so
+  // the escort can actually shoot a roadblock apart instead of staring at it.
+  _allyTarget(v, maxD = 170) {
+    const p = this.player;
+    const cands = [];
+    const consider = (u) => {
+      if (!u || u.removed || u.wrecked || !u.pos || u === v) return;
+      const ds = dist2d(v.pos, u.pos);
+      if (ds > maxD) return;
+      const dp = dist2d(u.pos, p.pos);
+      let score = dp * 0.62 + ds * 0.38;
+      if (u.unitRole === 'heli' || u.unitRole === 'militaryHeli') score += 16;
+      if (u.isBarricadeCar) score += 24;
+      cands.push({ u, score });
+    };
+    for (const u of this.policeUnits) consider(u);
+    for (const o of this.officers) consider(o);
+    for (const b of this.barricades) for (const c of (b.cars || [])) consider(c);
+    if (!cands.length) return null;
+    cands.sort((a, b) => a.score - b.score);
+    // Only run line-of-sight checks on the few best candidates, then prefer a
+    // target we can actually shoot. If every corridor is blocked, keep the
+    // nearest one and drive around the block.
+    for (let i = 0; i < Math.min(5, cands.length); i++) {
+      const u = cands[i].u;
+      if (this._lineClear(v.pos.x, v.pos.z, u.pos.x, u.pos.z, 1.0)) return u;
     }
-    return best;
+    return cands[0].u;
+  }
+
+  // Heavy vehicles aim their real turret at the target while the hull manoeuvres.
+  _aimAllyTurret(v, target, dt) {
+    const turret = v.mesh?.userData?.turret;
+    if (!turret) return;
+    let want = v.turretYaw || 0;
+    if (target) want = wrap(Math.atan2(target.pos.x - v.pos.x, target.pos.z - v.pos.z) - v.heading);
+    v.turretYaw = wrap((v.turretYaw || 0) + wrap(want - (v.turretYaw || 0)) * Math.min(1, dt * 3.0));
+    turret.rotation.y = v.turretYaw;
   }
 
   _allyShoot(v, target) {
-    if (!target || target.removed) return;
+    if (!target || target.removed || target.wrecked) return;
     const tank = v.type === 't90' || v.type === 'bmd2' || v.type === 'army';
-    const from = new THREE.Vector3(v.pos.x, v.pos.y + (v.kind === 'car' ? (tank ? 2.4 : 1.7) : 1.4), v.pos.z);
+    const btr = v.type === 'btr';
+    const from = new THREE.Vector3(v.pos.x, v.pos.y + (v.kind === 'car' ? (tank ? 2.4 : btr ? 2.1 : 1.7) : 1.4), v.pos.z);
     const aim = new THREE.Vector3(target.pos.x, target.pos.y + 1.0, target.pos.z);
     this.spawnTracer(from, aim, 0xffb36a, 0.12);
-    if (tank) this.explode(aim.clone());
-    if (Math.random() < (tank ? 0.72 : 0.52)) {
-      this._damagePolice(target, tank ? rand(45, 80) : rand(16, 30));
-      if (tank) this.hooks.shake?.(0.2);
+    if (tank || btr) this.explode(aim.clone());
+    const acc = tank ? 0.78 : btr ? 0.66 : 0.55;
+    if (Math.random() < acc) {
+      const dmg = tank ? rand(45, 80) : btr ? rand(26, 44) : rand(16, 30);
+      if (target.kind === 'officer') this._damageOfficer(target, dmg);
+      else this._damagePolice(target, dmg);
+      if (tank || btr) this.hooks.shake?.(tank ? 0.2 : 0.12);
     }
   }
 
@@ -1980,10 +2066,10 @@ export class Game {
         ai: { shootT: rand(1.5, 2.5), orbitA: Math.random() * 6.28 } };
       this.scene.add(mesh); this.vehicles.push(v);
     } else {
-      const type = kind === 'tiger' ? 'gazTiger' : kind === 'bmd' ? 'bmd2' : 't90';
+      const type = kind === 'tiger' ? 'gazTiger' : kind === 'btr' ? 'btr' : kind === 'bmd' ? 'bmd2' : 't90';
       v = this.addVehicle(type, x, z, Math.atan2(p.pos.x - x, p.pos.z - z), { driver: 'ally' });
       v.faction = 'ally'; v.unitRole = 'ally'; v.dead = false; v.name = v.spec.name;
-      v.health = v.maxHealth = kind === 'tiger' ? 260 : kind === 'bmd' ? 340 : 520;
+      v.health = v.maxHealth = kind === 'tiger' ? 260 : kind === 'btr' ? 380 : kind === 'bmd' ? 340 : 520;
       v.ai = { shootT: rand(0.8, 1.6) };
     }
     this.allies.push(v);
@@ -2023,11 +2109,32 @@ export class Game {
 
   _updateAllyGround(v, dt, t) {
     const p = this.player;
-    const target = this._allyTarget(v, 160);
-    const tank = v.type === 't90' || v.type === 'bmd2';
+    const heavy = v.type === 't90' || v.type === 'bmd2';
+    const btr = v.type === 'btr';
+    const target = this._allyTarget(v, heavy ? 145 : btr ? 125 : 110);
+    this._aimAllyTurret(v, target, dt);
     let tx, tz, stop;
-    if (target) { tx = target.pos.x; tz = target.pos.z; stop = tank ? 38 : 22; }
-    else { tx = p.pos.x; tz = p.pos.z; stop = 16; }
+    if (target) {
+      const threat = dist2d(target.pos, p.pos);
+      if (threat < 58) {
+        // Bodyguard mode: stand between the suspect and the player, not on top
+        // of either of them, so incoming fire is drawn away from the player.
+        const ax = p.pos.x - target.pos.x, az = p.pos.z - target.pos.z;
+        const ad = Math.hypot(ax, az) || 1;
+        tx = p.pos.x - ax / ad * 11; tz = p.pos.z - az / ad * 11;
+        stop = heavy ? 12 : 7;
+      } else {
+        tx = target.pos.x; tz = target.pos.z;
+        stop = heavy ? 30 : btr ? 22 : 17;
+      }
+    } else {
+      // Escort slot behind-left of the player so the unit visibly guards him.
+      const fx = Math.sin(p.heading), fz = Math.cos(p.heading);
+      tx = p.pos.x - fx * 10 + fz * 7;
+      tz = p.pos.z - fz * 10 - fx * 7;
+      if (!this.world.isLand(tx, tz)) { tx = p.pos.x - fx * 8; tz = p.pos.z - fz * 8; }
+      stop = 3.6;
+    }
     const dx = tx - v.pos.x, dz = tz - v.pos.z, dist = Math.hypot(dx, dz);
     const desired = Math.atan2(dx, dz);
     let targetHeading = desired;
@@ -2044,8 +2151,11 @@ export class Game {
     this._driveCar(v, dt, throttle, steer, brake);
     v.ai = v.ai || {};
     v.ai.shootT = (v.ai.shootT || 0) - dt;
-    if (target && v.ai.shootT <= 0 && dist < (tank ? 75 : 55) && this._lineClear(v.pos.x, v.pos.z, target.pos.x, target.pos.z, 1.0)) {
-      v.ai.shootT = tank ? rand(2.4, 3.6) : rand(1.2, 2.0);
+    if (!target) return;
+    const tdist = dist2d(v.pos, target.pos);
+    const range = heavy ? 108 : btr ? 88 : 66;
+    if (v.ai.shootT <= 0 && tdist < range && this._lineClear(v.pos.x, v.pos.z, target.pos.x, target.pos.z, 1.0)) {
+      v.ai.shootT = heavy ? rand(1.9, 2.9) : btr ? rand(1.1, 1.8) : rand(0.9, 1.5);
       this._allyShoot(v, target);
     }
   }
@@ -2060,11 +2170,11 @@ export class Game {
       if (v.pos.y <= ground + 1) { this.explode(v.pos.clone()); this.scene.remove(v.mesh); v.removed = true; v.dead = true; }
       return;
     }
-    const target = this._allyTarget(v, 180);
+    const target = this._allyTarget(v, 190);
     const anchor = target ? target.pos : p.pos;
-    v.ai.orbitA += dt * 0.5;
-    const R = target ? 32 : 30;
-    const desired = { x: anchor.x + Math.cos(v.ai.orbitA) * R, z: anchor.z + Math.sin(v.ai.orbitA) * R, y: (target ? Math.max(20, target.pos.y + 24) : 34) + Math.sin(t * 0.8) * 2 };
+    v.ai.orbitA += dt * 0.55;
+    const R = target ? 38 : 28;
+    const desired = { x: anchor.x + Math.cos(v.ai.orbitA) * R, z: anchor.z + Math.sin(v.ai.orbitA) * R, y: (target ? Math.max(32, target.pos.y + 31) : 35) + Math.sin(t * 0.8) * 2 };
     const k = Math.min(1, dt * 1.3);
     v.pos.x += (desired.x - v.pos.x) * k; v.pos.z += (desired.z - v.pos.z) * k; v.pos.y += (desired.y - v.pos.y) * k;
     v.heading = Math.atan2(anchor.x - v.pos.x, anchor.z - v.pos.z);
@@ -2074,7 +2184,7 @@ export class Game {
     if (v.mesh.userData.rotor2) v.mesh.userData.rotor2.rotation.y -= dt * 34;
     this._checkRotor(v, dt);
     v.ai.shootT -= dt;
-    if (target && v.ai.shootT <= 0 && dist2d(v.pos, target.pos) < 70) { v.ai.shootT = rand(1.4, 2.4); this._allyShoot(v, target); }
+    if (target && v.ai.shootT <= 0 && dist2d(v.pos, target.pos) < 88) { v.ai.shootT = rand(0.9, 1.7); this._allyShoot(v, target); }
   }
 
   _updateAllyJet(v, dt, t) {
@@ -2090,7 +2200,7 @@ export class Game {
     v.mesh.position.copy(v.pos); v.mesh.rotation.y = v.heading + Math.PI;
     v.mesh.rotation.x = -0.1; v.mesh.rotation.z = -0.35;
     v.ai.shootT -= dt;
-    if (target && v.ai.shootT <= 0) { v.ai.shootT = rand(2.0, 3.2); this._allyShoot(v, target); }
+    if (target && v.ai.shootT <= 0 && dist2d(v.pos, target.pos) < 200) { v.ai.shootT = rand(1.4, 2.4); this._allyShoot(v, target); }
   }
 
   _policeShoot(v, dist, target) {
@@ -2399,7 +2509,8 @@ export class Game {
     car.parkedT = Math.max(car.parkedT || 0, 2.6);
     const o = {
       mesh, kind: 'officer', car, pos: new THREE.Vector3(x, GROUND_Y, z),
-      heading: car.heading, speed: 0, spawnT: this.time, noticeT: 0, removed: false, nearT: 0
+      heading: car.heading, speed: 0, spawnT: this.time, noticeT: 0, removed: false, nearT: 0,
+      health: 55, maxHealth: 55
     };
     mesh.position.copy(o.pos); mesh.rotation.y = o.heading;
     this.scene.add(mesh);
@@ -2673,6 +2784,28 @@ export class Game {
     }
   }
 
+  // Small rigid box fragments: doors, fenders and glass thrown out of a wreck.
+  spawnDebris(pos, colors = [0x4a4f53, 0x24282b, 0x9aa0a4], count = 7, power = 1) {
+    if (this.fx.length > 110) return;
+    for (let i = 0; i < count; i++) {
+      const size = rand(0.12, 0.36);
+      const mat = new THREE.MeshStandardMaterial({
+        color: pick(colors), roughness: 0.74, metalness: 0.32, transparent: true, opacity: 1
+      });
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(size, size * rand(0.5, 1.5), size * rand(0.8, 1.8)), mat);
+      mesh.position.set(pos.x + rand(-0.9, 0.9), pos.y + rand(0.2, 1.1), pos.z + rand(-0.9, 0.9));
+      mesh.rotation.set(rand(0, 3), rand(0, 3), rand(0, 3));
+      mesh.castShadow = true;
+      this.scene.add(mesh);
+      this.fx.push({
+        mesh, life: rand(2.0, 3.4), max: 3.4, type: 'debris',
+        vx: rand(-4.2, 4.2) * power, vy: rand(2.6, 7.5) * power, vz: rand(-4.2, 4.2) * power,
+        rx: rand(-9, 9), ry: rand(-9, 9), rz: rand(-9, 9),
+        floor: 0.22 + rand(0, 0.5)
+      });
+    }
+  }
+
   smokePuff(pos) {
     if (this.fx.length > 60) return;
     const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.9, 6, 5), new THREE.MeshBasicMaterial({ color: 0x2c2e30, transparent: true, opacity: 0.5, depthWrite: false }));
@@ -2693,6 +2826,15 @@ export class Game {
       const k = 1 - f.life / f.max;
       if (f.type === 'boom') {
         const s = 1 + k * 8.5; f.mesh.scale.setScalar(s); f.mesh.material.opacity = (1 - k) * 0.85;
+      } else if (f.type === 'debris') {
+        f.vy -= 17 * dt;
+        f.mesh.position.x += f.vx * dt; f.mesh.position.y += f.vy * dt; f.mesh.position.z += f.vz * dt;
+        if (f.mesh.position.y < f.floor) {
+          f.mesh.position.y = f.floor; f.vy *= -0.26; f.vx *= 0.62; f.vz *= 0.62;
+          f.rx *= 0.7; f.ry *= 0.7; f.rz *= 0.7;
+        }
+        f.mesh.rotation.x += f.rx * dt; f.mesh.rotation.y += f.ry * dt; f.mesh.rotation.z += f.rz * dt;
+        f.mesh.material.opacity = clamp(1 - Math.max(0, k - 0.65) / 0.35, 0, 1);
       } else {
         f.mesh.position.x += f.vx * dt; f.mesh.position.y += f.vy * dt;
         const s = 1 + k * 2.8; f.mesh.scale.setScalar(s); f.mesh.material.opacity = (1 - k) * 0.45;
