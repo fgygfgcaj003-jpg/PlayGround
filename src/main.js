@@ -342,7 +342,7 @@ function updateToolUI() {
   const hintEl = $('tool-hint');
   if (hintEl) {
     let text = '';
-    if (info.kind === 'inspect') text = '<b>Обзор</b> — нажмите на здание, дорогу или развязку. Перетаскивание мышью вращает камеру.';
+    if (info.kind === 'inspect') text = '<b>Обзор</b> — нажмите на здание или дорогу. Перетаскивание мышью вращает камеру.';
     else if (info.kind === 'bulldoze') text = `<b>Снести</b> — кликните по объекту. Возвращается часть стоимости.${isCoarse ? ' Два пальца — камера.' : ''}`;
     else if (info.type === 'building') text = `<b>${info.cfg.name}</b> — ${info.cfg.desc} <span class="hint-cost">${costLabel(info.key, info.cfg)}</span>`;
     else text = `<b>${info.cfg.name}</b> — ${info.cfg.hint}. <span class="hint-cost">${costLabel(info.key, info.cfg)}</span>`;
@@ -363,7 +363,7 @@ function selectItem(key) {
   cancelPlan();
   state.selected = key;
   if (TOOLS[key]) {
-    if (['road', 'bridge', 'interchange', 'upgrade'].includes(key)) state.category = 'roads';
+    if (['road', 'bridge', 'upgrade'].includes(key)) state.category = 'roads';
     if (['signal', 'speed40', 'main'].includes(key)) state.category = 'signs';
   } else {
     state.category = BUILDINGS[key].cat;
@@ -747,7 +747,7 @@ function openControlsModal(fromMenu = false) {
         </section>
         <section class="help-block">
           <h3>${icon('jam')} Режим «Испытание»</h3>
-          <p>Если движение полностью встанет (меньше 16% машин двигаются, на дороге хотя бы 5 автомобилей) и продержится так <b>300 секунд подряд</b>, город остановится и партия завершится. Светофоры, расширение дорог, развязки, дублирующие маршруты и автобусы помогают разгрузить улицы.</p>
+          <p>Если движение полностью встанет (меньше 16% машин двигаются, на дороге хотя бы 5 автомобилей) и продержится так <b>300 секунд подряд</b>, город остановится и партия завершится. Светофоры, расширение дорог, дублирующие маршруты и автобусы помогают разгрузить улицы.</p>
         </section>
         <section class="help-block">
           <h3>${icon('leaf')} «Бесконечный город»</h3>
@@ -957,6 +957,26 @@ function* lineCells(a, b) {
   }
 }
 
+// City roads look best as clean orthogonal runs. A diagonal drag becomes an
+// L-shaped street with one tidy corner instead of a staircase of tiles.
+function roadPathCells(a, b) {
+  const cells = [];
+  const seen = new Set();
+  const push = (c) => {
+    const k = `${c.gx},${c.gz}`;
+    if (seen.has(k)) return;
+    seen.add(k);
+    cells.push(c);
+  };
+  const horizontalFirst = Math.abs(b.gx - a.gx) >= Math.abs(b.gz - a.gz);
+  const corner = horizontalFirst
+    ? { gx: b.gx, gz: a.gz }
+    : { gx: a.gx, gz: b.gz };
+  for (const c of lineCells(a, corner)) push(c);
+  for (const c of lineCells(corner, b)) push(c);
+  return cells;
+}
+
 function planCellCost(info, cell) {
   const game = state.game;
   const t = game?.tileAt(cell.gx, cell.gz);
@@ -1021,7 +1041,9 @@ function updatePlan(tile) {
   if (!stroke) return;
   const info = currentToolInfo();
   if (stroke.tool !== state.selected) { cancelPlan(); return; }
-  const cells = [...lineCells(stroke.start, tile)];
+  const cells = (info.kind === 'road' || info.kind === 'bridge' || info.kind === 'upgrade')
+    ? roadPathCells(stroke.start, tile)
+    : [...lineCells(stroke.start, tile)];
   if (cells.length > 192) cells.length = 192;
   stroke.cells = cells;
   updatePlanPreview(info, cells, stroke.mode);

@@ -130,7 +130,7 @@ export class World3D {
     }
   }
 
-  syncVehicles() {
+  syncVehicles(dt = 0) {
     const game = this.game;
     if (!game) return;
     const seen = new Set();
@@ -149,6 +149,12 @@ export class World3D {
         mesh.quaternion.copy(this._qYaw).multiply(this._qPitch);
       } else {
         mesh.rotation.set(0, -v.yaw, 0);
+      }
+      // Spin the wheels with the actual vehicle speed (purely visual).
+      const wheels = mesh.userData.wheels;
+      if (wheels && dt > 0 && v.speed > 0.05) {
+        const spin = (v.speed * dt) / (mesh.userData.wheelRadius || 0.33);
+        for (const w of wheels) w.rotation.z -= spin;
       }
       // Hide parked vehicles in unbuilt/removed slots gracefully (sim keeps them synced).
       mesh.visible = true;
@@ -290,7 +296,7 @@ export class World3D {
     if (game) {
       this.syncRoads(false);
       this.syncBuildings(false);
-      this.syncVehicles();
+      this.syncVehicles(dt);
       updateSignals(this.signals, game);
     }
     // gentle hover pulse

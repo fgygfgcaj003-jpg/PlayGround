@@ -11,8 +11,8 @@ export const edgeWidthForLanes = (lanes) => (lanes <= 2 ? 4.8 : lanes === 3 ? 6.
 export const ringRadius = R_RING;
 
 const LANE_MARGIN = 0.85;
-const STOP_LOOKAHEAD = 2.3;
-const ENTRY_SPACE = 0.95;
+const STOP_LOOKAHEAD = 4.4;
+const ENTRY_SPACE = 0.45;
 const RING_LEN = (Math.PI / 2) * R_RING;
 
 const mulberry32 = (a) => () => {
@@ -1033,7 +1033,7 @@ export class CityGame {
   _newVehicle(kind, opts) {
     const v = {
       id: this.genId('v'), kind, model: opts.model || null, color: opts.color ?? 0xf2f3f5,
-      len: opts.len, wid: opts.wid, homeId: opts.homeId ?? null, homeSlotIndex: opts.homeSlotIndex ?? 0,
+      len: opts.len, wid: opts.wid, hgt: opts.hgt ?? null, homeId: opts.homeId ?? null, homeSlotIndex: opts.homeSlotIndex ?? 0,
       state: 'parked', parkedAt: null, parkedBuildingId: null, parkOut: null,
       edgeId: null, laneKey: null, laneCode: null, s: 0, speed: 0, cleared: false, nodeId: null,
       nextLaneCode: null, nextEdgeId: null, nextEdges: [], goal: null, destId: null, timer: 0,
@@ -1057,8 +1057,9 @@ export class CityGame {
       if (!slot) break;
       const m = models[Math.floor(this.rng() * models.length)];
       const v = this._newVehicle('car', {
-        model: m.name, color: CAR_COLORS[Math.floor(this.rng() * CAR_COLORS.length)],
-        len: m.len, wid: m.wid, homeId: home.id, homeSlotIndex: i,
+        model: m.name,
+        color: m.name === 'taxi' ? 0xf0c419 : CAR_COLORS[Math.floor(this.rng() * CAR_COLORS.length)],
+        len: m.len, wid: m.wid, hgt: m.hgt, homeId: home.id, homeSlotIndex: i,
       });
       slot.by = v.id;
       v.slotRef = { buildingId: home.id, index: i };
@@ -1288,9 +1289,9 @@ export class CityGame {
       const p2c = { x: p2.x - firstDir.x * k1, y: p2.y, z: p2.z - firstDir.z * k1 };
       const p3 = { x: p2.x, y: p2.y, z: p2.z };
       const curveLen = Math.hypot(p1.x - p0.x, p1.z - p0.z) + Math.hypot(p2c.x - p1.x, p2c.z - p1.z) + Math.hypot(p3.x - p2c.x, p3.z - p2c.z);
-      const dur = Math.max(reverseStart ? 1.25 : 0.7, Math.min(2.8, curveLen / (v.kind === 'bus' ? 3.8 : 4.1) + (reverseStart ? 0.6 : 0.25)));
+      const dur = Math.max(reverseStart ? 1.25 : 0.6, Math.min(2.6, curveLen / (v.kind === 'bus' ? 4.6 : 5.6) + (reverseStart ? 0.6 : 0.22)));
       tr = {
-        p0, p1, p2: p2c, p3, t: 0, dur, speed: curveLen / Math.max(0.2, dur),
+        p0, p1, p2: p2c, p3, t: 0, dur, speed: Math.min(9.5, curveLen / Math.max(0.2, dur)),
         nextEdgeId: firstEdge.id, nextLaneCode: laneCode, enterS, reverseStart,
         fromNodeId, toNodeId: goal.nodeId, isDeparture: true, lockedNodeId: fromNodeId, forcedCurb: false,
       };
@@ -1299,9 +1300,9 @@ export class CityGame {
       const p1 = { x: p0.x + dx * 0.35, y: 0.2, z: p0.z + dz * 0.35 };
       const p2q = { x: p2.x, y: p2.y, z: p2.z };
       const dd = Math.hypot(p1.x - p0.x, p1.z - p0.z) + Math.hypot(p2q.x - p1.x, p2q.z - p1.z);
-      const dur = Math.max(reverseStart ? 1.1 : 0.6, Math.min(2.5, dist / (v.kind === 'bus' ? 4.0 : 4.4) + (reverseStart ? 0.55 : 0.25)) + (route.length === 0 ? 0.25 : 0));
+      const dur = Math.max(reverseStart ? 1.1 : 0.55, Math.min(2.4, dist / (v.kind === 'bus' ? 4.6 : 5.4) + (reverseStart ? 0.55 : 0.22)) + (route.length === 0 ? 0.25 : 0));
       tr = {
-        p0, p1, p2: p2q, t: 0, dur, speed: dd / Math.max(0.2, dur),
+        p0, p1, p2: p2q, t: 0, dur, speed: Math.min(9.5, dd / Math.max(0.2, dur)),
         nextEdgeId: firstEdge ? firstEdge.id : null, nextLaneCode: laneCode, reverseStart,
         fromNodeId, toNodeId: goal.nodeId, isDeparture: true, lockedNodeId: fromNodeId, forcedCurb: false,
       };
@@ -1560,12 +1561,22 @@ export class CityGame {
           const stopGap = stopS - v.s;
           if (stopGap < gap) { gap = stopGap; vLead = 0; }
         }
-        const v0 = this._desiredSpeed(edge, v);
+        const vMax = this._desiredSpeed(edge, v);
+        // Ease off the throttle before a bend instead of stopping at the line.
+        let v0 = vMax;
+        const stopGap = stopS - v.s;
+        if (stopGap < 26) {
+          const cap = this._turnTargetSpeed(edge, v);
+          if (cap < v0) {
+            const k = Math.max(0, Math.min(1, stopGap / 26));
+            v0 = cap + (v0 - cap) * k;
+          }
+        }
         let acc = this._idm(v.speed, v0, Math.max(0, gap), vLead);
         let nv = Math.max(0, v.speed + acc * dt);
         if (gap <= 0.08 && nv * dt > Math.max(0, gap)) nv = 0;
         if (!v.cleared && gap > 1.2 && v.speed < 0.25) nv = Math.max(nv, 1.2); // breakaway from a stop line
-        v.speed = Math.min(v0, nv);
+        v.speed = Math.max(0, Math.min(vMax, nv));
         v.s = Math.min(stopS, v.s + v.speed * dt);
         if (!v.cleared && v.s >= stopS - 1e-4) { v.s = stopS; v.speed = 0; }
         const p = this.edgeSample(edge, v.s, v.laneCode);
@@ -1585,7 +1596,7 @@ export class CityGame {
 
   _idm(v, v0, gap, vLead) {
     if (gap <= 0.03) return -9;
-    const a = 3.4, b = 4.2, T = 1.05, s0 = 1.7;
+    const a = 3.7, b = 5.2, T = 0.85, s0 = 1.35;
     const dv = v - vLead;
     const sStar = s0 + Math.max(0, v * T + (v * dv) / (2 * Math.sqrt(a * b)));
     const acc = a * (1 - Math.pow(v / v0, 4) - Math.pow(sStar / gap, 2));
@@ -1594,7 +1605,7 @@ export class CityGame {
 
   _desiredSpeed(edge, v) {
     let base;
-    if (edge.type === 'ring') base = 4.7;
+    if (edge.type === 'ring') base = 7.4;
     else {
       const f = this.nodes.get(edge.from), t = this.nodes.get(edge.to);
       // Sign at either end of the segment caps the speed. "Конец ограничения"
@@ -1605,10 +1616,26 @@ export class CityGame {
         if (n.sign === 'speedend') continue;
         if (n.sign) cap = Math.min(cap, speedLimitFor(n.sign));
       }
-      base = Math.min(7.2, cap);
+      base = Math.min(10.6, cap);
     }
     if (v.kind === 'bus') base *= 0.88;
     return base;
+  }
+
+  // Cars brake for bends, not for every intersection. A straight-through
+  // movement keeps full speed; a sharp turn is approached much slower.
+  _turnTargetSpeed(edge, v) {
+    if (!v.nextEdges || !v.nextEdges.length) {
+      return edge.to === v.goal?.nodeId ? 3.6 : Infinity;
+    }
+    const ne = this.edges.get(v.nextEdges[0]);
+    if (!ne) return 3.6;
+    const d0 = this.edgeTravelDir(edge, Math.max(0, edge.length - 1.5), v.laneCode || '0');
+    const d1 = this.edgeTravelDir(ne, 0.4, this.laneCandidates(ne)[0]);
+    const cos = d0.x * d1.x + d0.z * d1.z;
+    if (cos > 0.995) return Infinity;
+    const sharp = Math.max(0, Math.min(1, (1 - cos) / 2));
+    return 7.8 - 5.0 * sharp;
   }
 
   _parkedTick(v, dt) {
@@ -1637,7 +1664,7 @@ export class CityGame {
     const nextEdgeId = v.nextEdgeId;
     const nextLaneCode = v.nextLaneCode;
     const dir0 = this.edgeTravelDir(edge, stopS, v.laneCode);
-    let p3, back, enterS = 0, forcedCurb = false;
+    let p3, back, enterS = 0, forcedCurb = false, turnCos = 0.15;
     if (nextEdgeId) {
       const ne = this.edges.get(nextEdgeId);
       if (!ne) { this._recoverMissingEdge(v, edge.to, p0); return; }
@@ -1652,6 +1679,7 @@ export class CityGame {
         p3 = this.edgeSample(ne, enterS, nextLaneCode);
         dir1 = this.edgeTravelDir(ne, enterS, nextLaneCode);
       }
+      turnCos = dir0.x * dir1.x + dir0.z * dir1.z;
       back = { x: -dir1.x, z: -dir1.z };
     } else {
       const sp = this.goalWorldPos(v.goal);
@@ -1684,8 +1712,10 @@ export class CityGame {
     const p1 = { x: p0.x + dir0.x * k0, y: p0.y, z: p0.z + dir0.z * k0 };
     const p2 = { x: p3.x + back.x * k1, y: p3.y, z: p3.z + back.z * k1 };
     const curveLen = Math.hypot(p1.x - p0.x, p1.z - p0.z) + Math.hypot(p2.x - p1.x, p2.z - p1.z) + Math.hypot(p3.x - p2.x, p3.z - p2.z);
-    const speed = Math.max(2.2, (v.speed || 0) * 0.85);
-    const dur = Math.max(0.3, Math.min(1.3, curveLen / speed));
+    // Slow down for bends, keep momentum when the movement is straight.
+    const turnFactor = nextEdgeId ? (0.45 + 0.55 * Math.max(0, turnCos)) : 0.4;
+    const speed = Math.max(2.4, Math.min(9.6, (v.speed || 0) * turnFactor));
+    const dur = Math.max(0.3, Math.min(1.35, curveLen / speed));
     v.transition = {
       p0, p1, p2, p3, t: 0, dur, speed: Math.max(2.0, curveLen / dur), nextEdgeId, nextLaneCode, enterS, reverseStart: false,
       fromNodeId: edge.from, toNodeId: edge.to, lockedNodeId: edge.to, isDeparture: false, forcedCurb,
@@ -1939,7 +1969,7 @@ export class CityGame {
       const idx = Math.floor(k * stops.length / need);
       const stop = stops[idx];
       const v = this._newVehicle('bus', {
-        model: 'bus', color: BUS_COLORS[k % BUS_COLORS.length], len: 9.4, wid: 2.5, homeId: null, homeSlotIndex: 0,
+        model: 'bus', color: BUS_COLORS[k % BUS_COLORS.length], len: 9.4, wid: 2.5, hgt: 3.05, homeId: null, homeSlotIndex: 0,
       });
       v.state = 'parked'; v.parkedAt = 'stop'; v.parkedBuildingId = stop.id; v.goal = null;
       v.stopIndex = idx; v.passengers = 0;

@@ -120,11 +120,11 @@ export const DEST_IDS = ['shop', 'kiosk', 'farm', 'bath', 'factory'];
 
 export const TOOLS = {
   inspect: { id: 'inspect', name: 'Обзор', kind: 'inspect', icon: 'cursor' },
-  road: { id: 'road', name: 'Дорога', kind: 'road', cost: 600, icon: 'road', tileCost: true, hint: 'Коснитесь начала и конца (или тяните) — появится чертёж, а дорога построится сразу' },
+  road: { id: 'road', name: 'Дорога', kind: 'road', cost: 600, icon: 'road', tileCost: true, hint: 'Коснитесь начала и конца или ведите по карте — дорога сама сделает плавный поворот' },
   bridge: { id: 'bridge', name: 'Мост', kind: 'bridge', cost: 3200, icon: 'bridge', tileCost: true, hint: 'Ведите от дороги через реку: вода станет мостом, а съезды сами примкнут к дороге под уклон' },
   interchange: { id: 'interchange', name: 'Развязка', kind: 'interchange', cost: 48000, icon: 'interchange', hint: 'Кольцевая развязка 3×3. Подключите к ней дороги со всех сторон' },
   upgrade: { id: 'upgrade', name: '+ Полоса', kind: 'upgrade', cost: 1800, icon: 'lanes', tileCost: true, hint: 'Тяните по существующей дороге: 2 → 3 → 4 полосы' },
-  bulldoze: { id: 'bulldoze', name: 'Снести', kind: 'bulldoze', cost: 0, icon: 'bulldoze', hint: 'Сносите здания, дороги, знаки и развязки. Часть стоимости возвращается' },
+  bulldoze: { id: 'bulldoze', name: 'Снести', kind: 'bulldoze', cost: 0, icon: 'bulldoze', hint: 'Сносите здания, дороги и знаки. Часть стоимости возвращается' },
   signal: { id: 'signal', name: 'Светофор', kind: 'sign', sign: 'signal', cost: 3200, icon: 'signal', hint: 'Поставьте на плитку дороги — перекрёсток начнёт работать по светофору' },
   speed20: { id: 'speed20', name: 'Зона 20', kind: 'sign', sign: 'speed20', cost: 700, icon: 'speed20', hint: 'Жилая зона: скорость до 20 км/ч' },
   speed40: { id: 'speed40', name: 'Знак 40', kind: 'sign', sign: 'speed40', cost: 900, icon: 'speed40', hint: 'Ограничивает скорость на этом участке до 40 км/ч' },
@@ -141,21 +141,30 @@ export const TOOLS = {
 
 // What each of the four bottom-dock tabs shows.
 export const CATEGORY_ITEMS = {
-  roads: ['road', 'upgrade', 'bridge', 'interchange'],
+  roads: ['road', 'upgrade', 'bridge'],
   homes: HOME_IDS,
   services: SERVICE_IDS,
   signs: ['signal', 'speed20', 'speed40', 'speed60', 'speedend', 'main', 'yield', 'stop', 'crosswalk', 'children', 'roadworks', 'noparking'],
 };
 
 export const CAR_MODELS = [
-  { name: 'sedan', len: 4.15, wid: 1.72, hgt: 1.45, weight: 5 },
-  { name: 'hatch', len: 3.75, wid: 1.68, hgt: 1.5, weight: 4 },
-  { name: 'van', len: 4.85, wid: 1.92, hgt: 2.05, weight: 2 },
+  { name: 'sedan', len: 4.5, wid: 1.8, hgt: 1.44, weight: 6 },
+  { name: 'hatch', len: 4.05, wid: 1.76, hgt: 1.5, weight: 5 },
+  { name: 'wagon', len: 4.68, wid: 1.8, hgt: 1.52, weight: 4 },
+  { name: 'crossover', len: 4.4, wid: 1.84, hgt: 1.63, weight: 5 },
+  { name: 'suv', len: 4.75, wid: 1.88, hgt: 1.76, weight: 4 },
+  { name: 'pickup', len: 5.15, wid: 1.9, hgt: 1.78, weight: 2 },
+  { name: 'van', len: 5.0, wid: 1.9, hgt: 2.05, weight: 3 },
+  { name: 'coupe', len: 4.4, wid: 1.82, hgt: 1.34, weight: 2 },
+  { name: 'classic', len: 4.15, wid: 1.64, hgt: 1.42, weight: 3 },
+  { name: 'compact', len: 3.82, wid: 1.68, hgt: 1.52, weight: 3 },
+  { name: 'taxi', len: 4.5, wid: 1.8, hgt: 1.46, weight: 2 },
 ];
 
 export const CAR_COLORS = [
-  0xf2f3f5, 0xd8dde2, 0x8c949c, 0x3f464d, 0x1d2126, 0x9e2f2a, 0xc74a32,
-  0x2f5d8a, 0x3e7cb8, 0xd7a92e, 0x3c8a63, 0xe4e0d2, 0x7d4b2f, 0x5e3b76, 0xc9c2b4,
+  0xf4f5f7, 0xe8e9ea, 0xc9ccd0, 0xa7adb4, 0x7f868e, 0x565d65, 0x33383e, 0x16181b,
+  0x9d2a26, 0xbb3f2e, 0x6f1f24, 0x27466e, 0x31659b, 0x4d8fc4, 0x1f5b58, 0x2f7d5a,
+  0xc9a23a, 0x8a6a3c, 0x5b3d2c, 0x6b4a7a, 0x3d4a3a, 0xb9b0a0, 0xd8cfc0, 0x5a6b72,
 ];
 
 export const BUS_COLORS = [0xf2b632, 0xe2572f, 0x2b7a9b, 0xe9e5dc];
@@ -179,10 +188,10 @@ export const START_BUILDINGS = [];
 // Speed caps in m/s for the signs that affect traffic. Signs without an
 // entry here are informational / traffic-management only.
 export const SIGN_SPEED = {
-  speed20: 4.2, speed40: 5.4, speed60: 6.6, speedend: 7.8,
-  yield: 5.2, stop: 4.6, crosswalk: 5.6, children: 4.6, roadworks: 4.4,
+  speed20: 5.0, speed40: 7.2, speed60: 9.4, speedend: 11.2,
+  yield: 7.4, stop: 5.8, crosswalk: 7.0, children: 6.2, roadworks: 5.6,
 };
-export const speedLimitFor = (sign) => SIGN_SPEED[sign] ?? 7.8;
+export const speedLimitFor = (sign) => SIGN_SPEED[sign] ?? 11.2;
 
 export const fmtMoney = (n) => {
   const v = Math.round(n);
