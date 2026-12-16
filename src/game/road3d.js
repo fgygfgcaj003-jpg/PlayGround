@@ -571,7 +571,10 @@ export function buildRoads(game, parent) {
     }
     const px = axis === 'x' ? 3.05 : 3.62;
     const pz = axis === 'x' ? 3.62 : 3.05;
-    const faceYaw = axis === 'x' ? Math.PI / 2 : 0;
+    // Default face looks along oncoming traffic on the right-hand shoulder
+    // (same rule as CityGame._signYaw); signRot adds the player's 90° twist
+    // from the inspector / R key.
+    const faceYaw = ((((axis === 'x' ? 3 : 0) + (node.signRot || 0)) % 4 + 4) % 4) * Math.PI / 2;
     const metal = metalMat;
     const pole = (h) => addCyl(g, 0.062, 0.082, h, metal, px, h / 2, pz, { seg: 7 });
     // GLTF pack signs replace the procedural poster whenever the pack has a

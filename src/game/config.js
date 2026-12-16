@@ -45,43 +45,43 @@ export const CATEGORIES = [
 
 export const BUILDINGS = {
   cottage: {
-    id: 'cottage', cat: 'homes', name: 'Деревянный дом', sub: '1 этаж · 4 жителя',
-    cost: 14000, w: 1, d: 1, unlockPop: 0, capacity: 4, cars: 1, slots: 1, dwell: [7200, 11000],
+    id: 'cottage', cat: 'homes', name: 'Деревянный дом', sub: '1 этаж · 3 жителя',
+    cost: 14000, w: 1, d: 1, unlockPop: 0, capacity: 3, cars: 1, slots: 1, dwell: [7200, 11000],
     tax: 95, job: 0, traffic: 1, desc: 'Уютный деревянный домик с садом и одним парковочным местом. Первый шаг к большому городу.',
   },
   townhouse: {
-    id: 'townhouse', cat: 'homes', name: 'Двухэтажный дом', sub: '2 этажа · 10 жителей',
-    cost: 30000, w: 1, d: 1, unlockPop: 20, capacity: 10, cars: 2, slots: 2, dwell: [7800, 12500],
+    id: 'townhouse', cat: 'homes', name: 'Двухэтажный дом', sub: '2 этажа · 7 жителей',
+    cost: 30000, w: 1, d: 1, unlockPop: 6, capacity: 7, cars: 2, slots: 2, dwell: [7800, 12500],
     tax: 220, job: 0, traffic: 2, desc: 'Двухэтажный особняк с балконом, черепичной крышей и двумя машиноместами.',
   },
   three: {
-    id: 'three', cat: 'homes', name: 'Трёхэтажный дом', sub: '3 этажа · 24 жителя',
-    cost: 62000, w: 2, d: 1, unlockPop: 56, capacity: 24, cars: 3, slots: 3, dwell: [8200, 13000],
+    id: 'three', cat: 'homes', name: 'Трёхэтажный дом', sub: '3 этажа · 16 жителей',
+    cost: 62000, w: 2, d: 1, unlockPop: 18, capacity: 16, cars: 3, slots: 3, dwell: [8200, 13000],
     tax: 520, job: 0, traffic: 3, desc: 'Городской трёхэтажный дом с эркером, мансардой и собственным палисадником.',
   },
   panel: {
-    id: 'panel', cat: 'homes', name: 'Панельная хрущёвка', sub: '5 этажей · 70 жителей',
-    cost: 132000, w: 2, d: 2, unlockPop: 130, capacity: 70, cars: 7, slots: 7, dwell: [8600, 13500],
+    id: 'panel', cat: 'homes', name: 'Панельная хрущёвка', sub: '5 этажей · 32 жителя',
+    cost: 132000, w: 2, d: 2, unlockPop: 45, capacity: 32, cars: 7, slots: 7, dwell: [8600, 13500],
     tax: 1500, job: 0, traffic: 7, desc: 'Пятиэтажная панельная хрущёвка с балконами, двором и парковкой на 7 машин.',
   },
   dorm: {
-    id: 'dorm', cat: 'homes', name: 'Общежитие', sub: '5 этажей · 120 жителей',
-    cost: 168000, w: 2, d: 2, unlockPop: 190, capacity: 120, cars: 4, slots: 4, dwell: [8000, 12400],
+    id: 'dorm', cat: 'homes', name: 'Общежитие', sub: '5 этажей · 40 жителей',
+    cost: 168000, w: 2, d: 2, unlockPop: 75, capacity: 40, cars: 4, slots: 4, dwell: [8000, 12400],
     tax: 950, job: 0, traffic: 4, desc: 'Кирпичная пятиэтажная общага с общими балконами, сушилками и небольшим двором. Жильё для рабочих кварталов.',
   },
   stalin: {
-    id: 'stalin', cat: 'homes', name: 'Сталинка', sub: '7 этажей · 160 жителей',
-    cost: 295000, w: 3, d: 2, unlockPop: 280, capacity: 160, cars: 10, slots: 10, dwell: [9000, 14000],
+    id: 'stalin', cat: 'homes', name: 'Сталинка', sub: '7 этажей · 64 жителя',
+    cost: 295000, w: 3, d: 2, unlockPop: 110, capacity: 64, cars: 10, slots: 10, dwell: [9000, 14000],
     tax: 3400, job: 0, traffic: 10, desc: 'Монументальный сталинский дом с колоннами, шпилем и просторным сквером.',
   },
   brezhnevka: {
-    id: 'brezhnevka', cat: 'homes', name: 'Брежневка', sub: '9 этажей · 240 жителей',
-    cost: 430000, w: 2, d: 2, unlockPop: 340, capacity: 240, cars: 9, slots: 9, dwell: [8800, 13800],
+    id: 'brezhnevka', cat: 'homes', name: 'Брежневка', sub: '9 этажей · 96 жителей',
+    cost: 430000, w: 2, d: 2, unlockPop: 160, capacity: 96, cars: 9, slots: 9, dwell: [8800, 13800],
     tax: 2600, job: 0, traffic: 9, desc: 'Девятиэтажная панелька с лифтом, лоджиями и продуктовым магазином на первом этаже.',
   },
   metropolis: {
-    id: 'metropolis', cat: 'homes', name: 'Мегаполис', sub: '18 этажей · 420 жителей',
-    cost: 680000, w: 3, d: 3, unlockPop: 520, capacity: 420, cars: 12, slots: 12, dwell: [9500, 15000],
+    id: 'metropolis', cat: 'homes', name: 'Мегаполис', sub: '18 этажей · 160 жителей',
+    cost: 680000, w: 3, d: 3, unlockPop: 250, capacity: 160, cars: 12, slots: 12, dwell: [9500, 15000],
     tax: 7800, job: 0, traffic: 12, desc: 'Стеклянная башня делового центра с подиумом, вертолётной площадкой и подземным паркингом.',
   },
   shop: {
@@ -101,7 +101,7 @@ export const BUILDINGS = {
   },
   bath: {
     id: 'bath', cat: 'services', name: 'Баня', sub: 'Сервис · 4 места',
-    cost: 74000, w: 2, d: 2, unlockPop: 90, capacity: 0, cars: 0, slots: 4, dwell: [11000, 19000],
+    cost: 74000, w: 2, d: 2, unlockPop: 50, capacity: 0, cars: 0, slots: 4, dwell: [11000, 19000],
     income: 1250, interval: 22000, job: 7, desc: 'Городская баня с парной, кирпичной трубой и очередью из машин по субботам.',
   },
   factory: {
@@ -115,37 +115,37 @@ export const BUILDINGS = {
   },
   school: {
     id: 'school', cat: 'services', name: 'Школа', sub: 'Образование · 10 мест',
-    cost: 185000, w: 3, d: 2, unlockPop: 80, capacity: 0, cars: 0, slots: 10, dwell: [10000, 16000],
+    cost: 185000, w: 3, d: 2, unlockPop: 45, capacity: 0, cars: 0, slots: 10, dwell: [10000, 16000],
     income: 900, interval: 22000, job: 18, desc: 'Трёхэтажная кирпичная школа с флагштоком, спортплощадкой и парковкой для учителей и родителей.',
   },
   kindergarten: {
     id: 'kindergarten', cat: 'services', name: 'Детский сад', sub: 'Дошкольное · 6 мест',
-    cost: 120000, w: 2, d: 2, unlockPop: 40, capacity: 0, cars: 0, slots: 6, dwell: [8500, 14000],
+    cost: 120000, w: 2, d: 2, unlockPop: 20, capacity: 0, cars: 0, slots: 6, dwell: [8500, 14000],
     income: 650, interval: 21000, job: 12, desc: 'Уютный двухэтажный детский сад с верандами, песочницами, качелями и ограждённой площадкой.',
   },
   hospital: {
     id: 'hospital', cat: 'services', name: 'Больница', sub: 'Медицина · 14 мест',
-    cost: 360000, w: 4, d: 2, unlockPop: 180, capacity: 0, cars: 0, slots: 14, dwell: [12000, 20000],
+    cost: 360000, w: 4, d: 2, unlockPop: 110, capacity: 0, cars: 0, slots: 14, dwell: [12000, 20000],
     income: 2600, interval: 24000, job: 34, desc: 'Городская больница с приёмным покоем, стеклянным переходом, скорой помощью и парковкой на 14 машин.',
   },
   polyclinic: {
     id: 'polyclinic', cat: 'services', name: 'Поликлиника', sub: 'Медицина · 8 мест',
-    cost: 150000, w: 2, d: 2, unlockPop: 100, capacity: 0, cars: 0, slots: 8, dwell: [9000, 15000],
+    cost: 150000, w: 2, d: 2, unlockPop: 60, capacity: 0, cars: 0, slots: 8, dwell: [9000, 15000],
     income: 1100, interval: 22000, job: 16, desc: 'Районная поликлиника с панорамными окнами, красной вывеской и пандусом у входа.',
   },
   market: {
     id: 'market', cat: 'services', name: 'Рынок', sub: 'Торговля · 10 мест',
-    cost: 140000, w: 3, d: 2, unlockPop: 70, capacity: 0, cars: 0, slots: 10, dwell: [7000, 13000],
+    cost: 140000, w: 3, d: 2, unlockPop: 40, capacity: 0, cars: 0, slots: 10, dwell: [7000, 13000],
     income: 1600, interval: 20000, job: 20, desc: 'Крытый колхозный рынок с башней-часами, полосатыми навесами и рядом торговых палаток.',
   },
   station: {
     id: 'station', cat: 'services', name: 'Вокзал', sub: 'Ж/Д узел · 28 мест',
-    cost: 520000, w: 4, d: 3, unlockPop: 220, capacity: 0, cars: 0, slots: 28, dwell: [9000, 16000],
+    cost: 520000, w: 4, d: 3, unlockPop: 140, capacity: 0, cars: 0, slots: 28, dwell: [9000, 16000],
     income: 3200, interval: 22000, job: 36, desc: 'Гигантский железнодорожный вокзал с часовой башней, залами ожидания, перронами и огромной парковкой на 28 машин. Постройте депо, чтобы пустить поезд.',
   },
   depot: {
     id: 'depot', cat: 'services', name: 'Локомотивное депо', sub: 'Депо · 4 места',
-    cost: 240000, w: 3, d: 2, unlockPop: 160, capacity: 0, cars: 0, slots: 4, dwell: [15000, 25000],
+    cost: 240000, w: 3, d: 2, unlockPop: 100, capacity: 0, cars: 0, slots: 4, dwell: [15000, 25000],
     income: 0, interval: 60000, job: 22, desc: 'Депо с ремонтными цехами, поворотным кругом и путями. Вместе с вокзалом запускает поезд: докупайте вагоны в депо.',
   },
 };
@@ -177,16 +177,24 @@ export const trainCapacity = (wagons = 0) =>
 // map; each town is generated deterministically in CityGame.initNew() and can
 // be connected to the player's road network.
 export const BOT_TOWNS = [
-  { id: 'bot-nw', name: 'Сосновка', gx: 82, gz: 70, homes: ['cottage', 'townhouse', 'three'], services: ['shop', 'kiosk', 'school'], max: 22 },
-  { id: 'bot-ne', name: 'Восточный', gx: 246, gz: 82, homes: ['townhouse', 'three', 'panel'], services: ['market', 'factory', 'hospital'], max: 26 },
-  { id: 'bot-sw', name: 'Южные Сады', gx: 86, gz: 248, homes: ['cottage', 'townhouse', 'three'], services: ['farm', 'shop', 'kindergarten'], max: 22 },
-  { id: 'bot-se', name: 'Заречье', gx: 242, gz: 242, homes: ['three', 'panel', 'brezhnevka'], services: ['market', 'bath', 'polyclinic'], max: 26 },
+  { id: 'bot-nw', name: 'Сосновка', gx: 82, gz: 70, homes: ['cottage', 'townhouse', 'three'], services: ['shop', 'kiosk', 'school'], max: 12 },
+  { id: 'bot-ne', name: 'Восточный', gx: 246, gz: 82, homes: ['townhouse', 'three', 'panel'], services: ['market', 'factory', 'hospital'], max: 14 },
+  { id: 'bot-sw', name: 'Южные Сады', gx: 86, gz: 248, homes: ['cottage', 'townhouse', 'three'], services: ['farm', 'shop', 'kindergarten'], max: 12 },
+  { id: 'bot-se', name: 'Заречье', gx: 242, gz: 242, homes: ['three', 'panel', 'brezhnevka'], services: ['market', 'bath', 'polyclinic'], max: 14 },
 ];
-export const BOT_BUILD_INTERVAL = [24, 42];
-// Central junction where the four bot-town highways meet, just west of the
-// river near the player's starting view. Any player road touching this network
-// connects the city to its neighbours.
-export const BOT_HUB = { gx: 158, gz: 160, northZ: 152, southZ: 168 };
+// Bot towns grow slowly and are NOT connected to each other: each has its own
+// dead-end arterial ending at a separate gate around the central square, so
+// the player has to build a road to each neighbour individually.
+export const BOT_BUILD_INTERVAL = [125, 220];
+export const BOT_HUB = {
+  gx: 158, gz: 160,
+  gates: {
+    'bot-nw': { x: 152, z: 154 },
+    'bot-sw': { x: 152, z: 166 },
+    'bot-ne': { x: 176, z: 154 },
+    'bot-se': { x: 176, z: 166 },
+  },
+};
 
 export const TOOLS = {
   inspect: { id: 'inspect', name: 'Обзор', kind: 'inspect', icon: 'cursor' },
@@ -257,7 +265,9 @@ export const CAR_MODELS = [
   { name: 'volga', region: 'cis', len: 4.73, wid: 1.8, hgt: 1.49, weight: 3 },
   { name: 'moskvich', region: 'cis', len: 4.08, wid: 1.55, hgt: 1.4, weight: 2 },
   { name: 'gazelle', region: 'cis', len: 5.5, wid: 1.98, hgt: 2.15, weight: 2 },
-  { name: 'uaz', region: 'cis', len: 4.1, wid: 1.78, hgt: 1.95, weight: 2 },
+  { name: 'uaz', region: 'cis', len: 4.1, wid: 1.78, hgt: 1.95, weight: 1 },
+  { name: 'uaz469', region: 'cis', len: 4.03, wid: 1.78, hgt: 1.99, weight: 3 },
+  { name: 'bukhanka', region: 'cis', len: 4.36, wid: 1.94, hgt: 2.08, weight: 4 },
   // Chinese brands on the streets of the CIS.
   { name: 'chery', region: 'cn', len: 4.55, wid: 1.86, hgt: 1.66, weight: 4 },
   { name: 'geely', region: 'cn', len: 4.72, wid: 1.86, hgt: 1.47, weight: 3 },

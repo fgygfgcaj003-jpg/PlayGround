@@ -107,28 +107,64 @@ function ensureAudio() {
   return audioCtx;
 }
 
-function playHonk(kind = 'car') {
+function playHonk(kind = 'car', volume = 1, pan = 0) {
+  const vel = Math.max(0, Math.min(1, volume));
+  if (vel <= 0.02) return;
   const now = performance.now();
-  if (now - state.lastHonkPlay < 220) return;
+  if (now - state.lastHonkPlay < 170) return;
   state.lastHonkPlay = now;
   const ctx = ensureAudio();
   if (!ctx) return;
   try {
-    const t0 = ctx.currentTime;
-    const g = ctx.createGain();
-    const base = kind === 'bus' ? 205 : 330 + Math.random() * 70;
-    const o1 = ctx.createOscillator();
-    const o2 = ctx.createOscillator();
-    o1.type = 'sawtooth'; o2.type = 'square';
-    o1.frequency.setValueAtTime(base, t0);
-    o2.frequency.setValueAtTime(base * 1.5, t0);
-    const dur = kind === 'bus' ? 0.42 : 0.28;
-    g.gain.setValueAtTime(0.0001, t0);
-    g.gain.exponentialRampToValueAtTime(kind === 'bus' ? 0.035 : 0.028, t0 + 0.018);
-    g.gain.setValueAtTime(kind === 'bus' ? 0.035 : 0.028, t0 + dur - 0.11);
-    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-    o1.connect(g); o2.connect(g); g.connect(ctx.destination);
-    o1.start(t0); o2.start(t0); o1.stop(t0 + dur + 0.02); o2.stop(t0 + dur + 0.02);
+    const t0 = ctx.currentTime + 0.008;
+    const bus = kind === 'bus';
+    const dur = bus ? 0.66 : 0.44;
+    const base = bus ? 208 : 392;
+    const detune = 1 + (Math.random() - 0.5) * 0.03;
+    const out = ctx.createGain();
+    // Horn body: two reedy tones a major third apart (classic dual car horn),
+    // mild saturation and a low-pass so it reads as a horn, not a synth beep.
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(bus ? 1700 : 2250, t0);
+    filter.Q.value = 0.75;
+    const shaper = ctx.createWaveShaper();
+    const curve = new Float32Array(256);
+    for (let i = 0; i < 256; i++) {
+      const x = (i / 255) * 2 - 1;
+      curve[i] = Math.tanh(x * 1.8) / Math.tanh(1.8);
+    }
+    shaper.curve = curve;
+    shaper.oversample = '2x';
+    const mix = ctx.createGain();
+    mix.gain.value = 0.5;
+    const freqs = [base * detune, base * 1.26 * detune];
+    for (let i = 0; i < 2; i++) {
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      const g = ctx.createGain();
+      g.gain.value = i === 0 ? 0.62 : 0.46;
+      osc.frequency.setValueAtTime(freqs[i] * 0.96, t0);
+      osc.frequency.exponentialRampToValueAtTime(freqs[i], t0 + 0.045);
+      osc.connect(g); g.connect(mix);
+      osc.start(t0); osc.stop(t0 + dur + 0.04);
+    }
+    mix.connect(shaper); shaper.connect(filter); filter.connect(out);
+    if (typeof ctx.createStereoPanner === 'function') {
+      const panner = ctx.createStereoPanner();
+      const p = Math.max(-1, Math.min(1, Number.isFinite(pan) ? pan : 0));
+      panner.pan.setValueAtTime(p, t0);
+      out.connect(panner);
+      panner.connect(ctx.destination);
+    } else {
+      out.connect(ctx.destination);
+    }
+    const peak = (bus ? 0.17 : 0.135) * vel;
+    out.gain.setValueAtTime(0.0001, t0);
+    out.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak), t0 + 0.015);
+    out.gain.setTargetAtTime(peak * 0.82, t0 + 0.05, 0.09);
+    out.gain.setValueAtTime(peak * 0.82, t0 + Math.max(0.1, dur - 0.09));
+    out.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
   } catch { /* ignore audio errors */ }
 }
 
@@ -387,6 +423,7 @@ function updateToolUI() {
     if (info.kind === 'inspect') text = '<b>Обзор</b> — нажмите на здание или дорогу. Перетаскивание мышью вращает камеру.';
     else if (info.kind === 'bulldoze') text = `<b>Снести</b> — кликните по объекту. Возвращается часть стоимости.${isCoarse ? ' Два пальца — камера.' : ''}`;
     else if (info.type === 'building') text = `<b>${info.cfg.name}</b> — ${info.cfg.desc} <span class="hint-cost">${costLabel(info.key, info.cfg)}</span>`;
+    else if (info.kind === 'sign') text = `<b>${info.cfg.name}</b> — ${info.cfg.hint}. После установки знак можно повернуть клавишей <b>R</b> или в «Обзоре». <span class="hint-cost">${costLabel(info.key, info.cfg)}</span>`;
     else text = `<b>${info.cfg.name}</b> — ${info.cfg.hint}. <span class="hint-cost">${costLabel(info.key, info.cfg)}</span>`;
     hintEl.innerHTML = text;
   }
@@ -478,7 +515,7 @@ function updatePlanCard() {
     { done: shops > 0, text: 'Постройте магазин или производство', tip: 'Жителям нужны места для поездок и работы' },
     { done: !!game.busSystemActive, text: 'Запустите автобусный маршрут', tip: 'Две остановки на связанных дорогах' },
     { done: !!game.rail?.routeValid, text: 'Запустите поезд: вокзал, депо и путь', tip: 'Вкладка «Дороги» → «Ж/Д путь»: соедините вокзал и депо, вагоны докупаются в депо' },
-    { done: botConnected, text: 'Соедините город с соседями', tip: 'Проложите дорогу к магистрали любого из четырёх городов-соседей — они уже соединены между собой' },
+    { done: botConnected, text: 'Соедините город с соседями', tip: 'У каждого из четырёх городов-соседей своя тупиковая магистраль: проведите к каждому отдельную дорогу' },
     { done: dataPoints > 0 && (game.flow > 0.35 || game.pop < 10), text: 'Держите транспорт в движении', tip: 'Расширяйте узкие места и ставьте светофоры' },
   ];
   const firstOpen = tasks.findIndex(t => !t.done);
@@ -561,13 +598,19 @@ function updateInspectCard() {
     const lanes = t.lanes || 2;
     const upCost = lanes >= 4 ? 0 : (lanes === 2 ? 1800 : 2600);
     const signName = t.sign ? (TOOLS[t.sign]?.name || t.sign) : 'нет';
+    const isSignal = t.sign === 'signal';
+    const facing = t.sign && !isSignal ? game.getSignFacing(gx, gz) : '';
+    const signRefund = t.sign ? Math.round((TOOLS[t.sign]?.cost || 0) * 0.5) : 0;
     html = `<div class="inspect-head"><div><span class="inspect-kicker">${t.bridge ? 'Мост' : 'Дорога'}</span><h3>${t.bridge ? 'Мостовая переправа' : 'Участок дороги'}</h3></div><button type="button" class="icon-btn ghost" data-act="close-inspect" title="Закрыть">${icon('close')}</button></div>
       <div class="inspect-rows">
         <div><span>Полос</span><b>${lanes} ${lanes === 3 ? '(реверсивная)' : ''}</b></div>
         <div><span>Знак</span><b>${signName}</b></div>
+        ${facing ? `<div><span>Смотрит</span><b>на ${facing} · действует навстречу</b></div>` : ''}
         <div><span>Транспорт рядом</span><b>${node ? [...game.vehicles.values()].filter(v => v.edgeId === `${node.id}>${node.id}` || (v.edgeId && v.edgeId.split('>').includes(node.id))).length : 0}</b></div>
       </div>
       <div class="inspect-actions">
+        ${t.sign && !isSignal ? `<button type="button" class="btn primary-ghost" data-act="inspect-rotate-sign" title="Клавиша R">${icon('rotate')}<span>Повернуть 90°</span></button>` : ''}
+        ${t.sign ? `<button type="button" class="btn ghost" data-act="inspect-remove-sign">${icon('close')}<span>Убрать знак (+${fmtMoney(signRefund)})</span></button>` : ''}
         ${lanes < 4 ? `<button type="button" class="btn primary-ghost" data-act="inspect-upgrade">${icon('lanes')}<span>+ Полоса (${fmtMoney(upCost)})</span></button>` : ''}
         <button type="button" class="btn danger-ghost" data-act="inspect-bulldoze">${icon('bulldoze')}<span>Снести</span></button>
       </div>`;
@@ -818,7 +861,8 @@ function openControlsModal(fromMenu = false) {
             <li><b>ЛКМ с перетаскиванием</b> (в «Обзоре», на зданиях и знаках) — вращение камеры. <b>ПКМ</b> — тоже вращение.</li>
             <li><b>СКМ</b> или <b>Shift + ЛКМ</b> — перемещение камеры. <b>Колесо</b> — масштаб.</li>
             <li><b>W A S D</b> / стрелки — двигать камеру, <b>Q / E</b> — поворот, <b>+ / −</b> — масштаб.</li>
-            <li><b>Пробел</b> — пауза, <b>1 2 3</b> — скорость, <b>Esc</b> — меню.</li>
+            <li><b>Пробел</b> — пауза, <b>1 2 3</b> — скорость, <b>R</b> — повернуть знак под курсором, <b>Esc</b> — меню.</li>
+            <li><b>Знаки</b> можно поворачивать (в «Обзоре» или клавишей <b>R</b>) и убирать отдельно: знак действует на транспорт, который едет к его лицу.</li>
           </ul>
         </section>
         <section class="help-block">
@@ -840,7 +884,7 @@ function openControlsModal(fromMenu = false) {
         </section>
         <section class="help-block">
           <h3>${icon('rail')} Железная дорога и соседи</h3>
-          <p>Постройте вокзал и локомотивное депо, соедините их путями — поезд повезёт пассажиров, а вагоны докупаются в депо. Четыре города-соседа строятся сами: соедините свою дорогу с их магистралью у центральной развязки.</p>
+          <p>Постройте вокзал и локомотивное депо, соедините их путями — поезд повезёт пассажиров, а вагоны докупаются в депо. Четыре города-соседа растут неспешно и не соединены друг с другом: к магистрали каждого нужно провести свою дорогу.</p>
         </section>
       </div>
       <p class="help-credit">3D-модели дорожных знаков: «Modular Russian Road Signs Pack (URBAN)» © <a href="https://sketchfab.com/UnkaII" target="_blank" rel="noopener">Unka II</a>, лицензия <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC-BY-4.0</a>.</p>
@@ -922,11 +966,27 @@ function processEvents() {
           toast(`${e.town}: построено «${e.name}»`, 'info', 2400);
         }
       } else if (e.type === 'honk') {
-        playHonk(e.kind);
-        const now = performance.now();
-        if (now - (state.lastHonkToast || 0) > 14000) {
-          state.lastHonkToast = now;
-          toast('Водители сигналят — транспорт подолгу стоит на месте', 'warn', 2800);
+        // Horns are only audible near the camera focus (not across the whole map).
+        const view = world?.cur;
+        let vol = 0;
+        if (view && Number.isFinite(e.x) && Number.isFinite(e.z)) {
+          const dx = e.x - view.tx, dz = e.z - view.tz;
+          const d = Math.hypot(dx, dz);
+          const HEAR = 125, FULL = 28;
+          const t = Math.max(0, Math.min(1, (HEAR - d) / (HEAR - FULL)));
+          vol = t * t * (3 - 2 * t);
+        }
+        if (vol > 0.035) {
+          // Stereo pan follows the source relative to the camera's right vector.
+          const az = view.az || 0;
+          const side = (e.x - view.tx) * Math.cos(az) - (e.z - view.tz) * Math.sin(az);
+          const pan = Math.max(-1, Math.min(1, side / Math.max(16, Math.hypot(e.x - view.tx, e.z - view.tz)))) * 0.85;
+          playHonk(e.kind, vol, pan);
+          const now = performance.now();
+          if (vol > 0.25 && now - (state.lastHonkToast || 0) > 14000) {
+            state.lastHonkToast = now;
+            toast('Водители сигналят — транспорт подолгу стоит на месте', 'warn', 2800);
+          }
         }
       } else if (e.type === 'gameover') {
         if (!state.gameOverShown) showGameOver(false);
@@ -1231,11 +1291,17 @@ function inspectAction(kind) {
   if (!game || !pos || state.modal) return;
   let res;
   if (kind === 'upgrade') res = game.upgradeRoad(pos.gx, pos.gz);
+  else if (kind === 'rotate-sign') res = game.rotateSign(pos.gx, pos.gz, 1);
+  else if (kind === 'remove-sign') res = game.removeSign(pos.gx, pos.gz);
   else res = game.bulldoze(pos.gx, pos.gz);
   if (!res.ok) { if (res.reason) errorToast(res.reason); return; }
   if (kind === 'bulldoze') {
     toast(`Снесено${res.refund ? ' · +' + fmtMoney(res.refund) : ''}`, 'info', 1700);
     state.inspectTile = null;
+  } else if (kind === 'rotate-sign') {
+    toast('Знак повернут', 'info', 1000);
+  } else if (kind === 'remove-sign') {
+    toast(`Знак убран${res.refund ? ' · +' + fmtMoney(res.refund) : ''}`, 'info', 1500);
   } else {
     toast('Дорога расширена', 'success', 1400);
   }
@@ -1522,6 +1588,21 @@ function onKeyDown(e) {
   if (code === 'Digit1' || code === 'Numpad1') { setSpeed(1); return; }
   if (code === 'Digit2' || code === 'Numpad2') { setSpeed(2); return; }
   if (code === 'Digit3' || code === 'Numpad3') { setSpeed(3); return; }
+  if (code === 'KeyR' && !e.repeat) {
+    const game = state.game;
+    const candidates = [state.hoverTile, state.inspectTile].filter(Boolean);
+    const pos = candidates.find(p => game.tileAt(p.gx, p.gz)?.sign);
+    if (pos) {
+      const res = game.rotateSign(pos.gx, pos.gz, 1);
+      if (!res.ok) { if (res.reason) errorToast(res.reason); }
+      else {
+        state.inspectHtml = '';
+        updateInspectCard();
+        refreshHoverIfMouse();
+      }
+    }
+    return;
+  }
   const navKeys = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'Equal', 'Minus', 'NumpadAdd', 'NumpadSubtract'];
   if (navKeys.includes(code)) {
     e.preventDefault();
@@ -1588,6 +1669,8 @@ function handleAction(el) {
     return;
   }
   if (act === 'inspect-bulldoze') { inspectAction('bulldoze'); return; }
+  if (act === 'inspect-rotate-sign') { inspectAction('rotate-sign'); return; }
+  if (act === 'inspect-remove-sign') { inspectAction('remove-sign'); return; }
   if (act === 'buy-wagon') {
     const game = state.game;
     if (!game) return;

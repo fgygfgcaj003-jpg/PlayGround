@@ -14,7 +14,7 @@ export const R_RING = 7.05;
 export const edgeWidthForLanes = (lanes) => (lanes <= 2 ? 4.8 : lanes === 3 ? 6.3 : 7.4);
 export const ringRadius = R_RING;
 
-const PACK_FIELDS = ['lanes', 'bridge', 'sign', 'ix', 'iz', 'role', 'side', 'bot'];
+const PACK_FIELDS = ['lanes', 'bridge', 'sign', 'signRot', 'ix', 'iz', 'role', 'side', 'bot'];
 
 // Sparse RLE for the 320×320 tile map: empty grass/water runs collapse to a
 // few bytes, so even a fully built city fits comfortably into localStorage.
@@ -1047,7 +1047,7 @@ export class CityGame {
     if (t.k === 'grass' || t.k === 'water') {
       const water = t.k === 'water';
       t.k = 'road'; t.lanes = 2; t.bridge = water;
-      delete t.sign; delete t.ix; delete t.iz; delete t.role; delete t.side;
+      delete t.sign; delete t.signRot; delete t.ix; delete t.iz; delete t.role; delete t.side;
       t.bot = townId;
     }
   }
@@ -1091,12 +1091,16 @@ export class CityGame {
         this._botLine(def.id, def.gx + off, def.gz - 12, def.gx + off, def.gz + 12);
         this._botLine(def.id, def.gx - 12, def.gz + off, def.gx + 12, def.gz + off);
       }
-      // Arterial road to the central hub just west of the river.
-      const north = def.gz < BOT_HUB.gz;
-      const lineZ = north ? BOT_HUB.northZ : BOT_HUB.southZ;
-      this._botLine(def.id, def.gx, def.gz, def.gx, lineZ);
-      this._botLine(def.id, def.gx, lineZ, BOT_HUB.gx, lineZ);
-      this._botLine(def.id, BOT_HUB.gx, lineZ, BOT_HUB.gx, BOT_HUB.gz);
+      // Own dead-end arterial to a separate gate near the central square.
+      // Neighbouring towns are intentionally not joined to each other, so the
+      // player has to connect a road to each town separately.
+      const gate = BOT_HUB.gates?.[def.id] || { x: def.gx, z: def.gz };
+      if (gate.z !== def.gz) {
+        this._botLine(def.id, def.gx, def.gz, gate.x, def.gz);
+        this._botLine(def.id, gate.x, def.gz, gate.x, gate.z);
+      } else {
+        this._botLine(def.id, def.gx, def.gz, gate.x, def.gz);
+      }
       // A few seed buildings are already standing; the rest grow while playing.
       const plan = this._botPlan(def);
       const seed = 6;
@@ -1115,7 +1119,10 @@ export class CityGame {
       if (!st) continue;
       st.timer -= dt;
       if (st.timer > 0) continue;
-      st.timer = BOT_BUILD_INTERVAL[0] + this.rng() * (BOT_BUILD_INTERVAL[1] - BOT_BUILD_INTERVAL[0]);
+      // Growth slows down as the town matures so neighbours never snowball
+      // into a mega-city while the player is still developing.
+      const pace = 1 + Math.min(2.4, (st.built || 0) * 0.16);
+      st.timer = (BOT_BUILD_INTERVAL[0] + this.rng() * (BOT_BUILD_INTERVAL[1] - BOT_BUILD_INTERVAL[0])) * pace;
       const plan = this._botPlan(def);
       if (st.next >= plan.length) continue;
       const type = plan[st.next];
@@ -1185,18 +1192,83 @@ export class CityGame {
     return { ok: true, cost, lanes: t.lanes };
   }
 
-  placeSign(gx, gz, sign) {
+  // Face direction of a sign in world yaw (same convention as road3d.js):
+  // local +Z is the face normal. Signs default to facing oncoming traffic on
+  // the right-hand shoulder (E-W roads face -X, N-S roads face +Z).
+  _signYaw(node) {
+    if (!node) return 0;
+    let axis = 'x';
+    for (const eid of this.out?.get(node.id) || []) {
+      const e = this.edges.get(eid);
+      if (e && e.type === 'road') { axis = e.axis; break; }
+    }
+    const base = axis === 'x' ? 3 : 0;
+    return ((base + (node.signRot || 0)) % 4 + 4) % 4 * Math.PI / 2;
+  }
+
+  // A sign only applies to traffic moving towards its face (near the sign).
+  // The same travel direction is kept before and after passing the tile.
+  _signAffectsEdge(node, edge) {
+    if (!node || !node.sign || !edge || edge.type === 'ring') return false;
+    const len = Math.hypot(edge.dx || 0, edge.dz || 0);
+    if (len < 1e-4) return false;
+    const yaw = this._signYaw(node);
+    const nx = Math.sin(yaw), nz = Math.cos(yaw);
+    const tx = edge.dx / len, tz = edge.dz / len;
+    return tx * nx + tz * nz <= -0.35;
+  }
+
+  // Human-readable direction the sign face looks at (for the inspector).
+  getSignFacing(gx, gz) {
+    const node = this.nodes.get(`t:${gx},${gz}`);
+    if (!node?.sign) return '';
+    const yaw = ((this._signYaw(node) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+    const quarter = Math.round(yaw / (Math.PI / 2)) % 4;
+    return ['юг', 'восток', 'север', 'запад'][quarter] || 'юг';
+  }
+
+  placeSign(gx, gz, sign, rot = 0) {
     const t = this.tileAt(gx, gz);
     const tool = TOOLS[sign];
     if (!t || t.k !== 'road') return { ok: false, reason: 'Знак ставится на дорогу' };
-    if (t.sign === sign) return { ok: false, reason: 'Такой знак уже установлен' };
+    if (t.sign === sign && (t.signRot || 0) === (((rot | 0) % 4) + 4) % 4) return { ok: false, reason: 'Такой знак уже установлен' };
     if (this.budget < tool.cost) return { ok: false, reason: 'Недостаточно средств' };
     this.budget -= tool.cost;
     t.sign = sign;
+    t.signRot = (((rot | 0) % 4) + 4) % 4;
     this.rebuildGraph();
     this.emit('roadChanged');
     this.emit('signPlaced', { name: tool.name, gx, gz });
-    return { ok: true, cost: tool.cost };
+    return { ok: true, cost: tool.cost, rot: t.signRot };
+  }
+
+  rotateSign(gx, gz, delta = 1) {
+    const t = this.tileAt(gx, gz);
+    if (!t || t.k !== 'road' || !t.sign) return { ok: false, reason: 'Здесь нет знака' };
+    if (t.sign === 'signal') return { ok: false, reason: 'Светофор настраивается самой развязкой' };
+    const rot = ((((t.signRot || 0) + (delta | 0)) % 4) + 4) % 4;
+    t.signRot = rot;
+    const node = this.nodes.get(`t:${gx},${gz}`);
+    if (node) node.signRot = rot;
+    this.roadDirty = true;
+    this.emit('roadChanged');
+    return { ok: true, rot };
+  }
+
+  removeSign(gx, gz, silent = false) {
+    const t = this.tileAt(gx, gz);
+    if (!t || t.k !== 'road' || !t.sign) return { ok: false, reason: 'Здесь нет знака' };
+    const sign = t.sign;
+    delete t.sign;
+    delete t.signRot;
+    const refund = Math.round((TOOLS[sign]?.cost || 0) * 0.5);
+    if (!silent) {
+      this._refund(refund);
+      this.rebuildGraph();
+      this.emit('signRemoved', { sign, gx, gz, refund });
+      this.emit('roadChanged');
+    }
+    return { ok: true, refund };
   }
 
   placeInterchange(ox, oz) {
@@ -1266,8 +1338,8 @@ export class CityGame {
     if (this._trafficBlocksRemoval(nodeIds)) return { ok: false, reason: 'По дороге едет транспорт — подождите секунду' };
     const refund = t.bridge ? 1100 : 300 + (t.lanes - 2) * 500;
     const wasBridge = !!t.bridge;
-    delete t.bridge; delete t.lanes; delete t.sign; delete t.bot;
-    if (wasBridge && this.isRiverWater(gx, gz)) { t.k = 'water'; t.sign = null; }
+    delete t.bridge; delete t.lanes; delete t.sign; delete t.signRot; delete t.bot;
+    if (wasBridge && this.isRiverWater(gx, gz)) { t.k = 'water'; t.sign = null; delete t.signRot; }
     else t.k = 'rail' === t.k ? t.k : 'grass';
     if (!silent) { this._refund(refund); this.rebuildGraph(); this.syncBusSystem(false); this._updateBotConnections(false); this.emit('roadChanged'); }
     return { ok: true, refund };
@@ -1343,6 +1415,8 @@ export class CityGame {
       else { delete t.bId; this.roadDirty = true; res = { ok: true, refund: 0 }; }
     } else if (t.k === 'interchange') {
       res = this.removeInterchange(t.ix, t.iz);
+    } else if (t.k === 'road' && t.sign) {
+      res = this.removeSign(gx, gz);
     } else if (t.k === 'road') {
       res = this.removeRoadTile(gx, gz);
     } else if (t.k === 'rail') {
@@ -1372,7 +1446,7 @@ export class CityGame {
       const node = {
         id, kind: 'tile', gx: x, gz: z, x: w.x, z: w.z,
         lanes: t.lanes || 2, bridge: !!t.bridge, elev: t.bridge ? BRIDGE_H : 0,
-        signal: t.sign === 'signal', sign: t.sign || null, mainAxis: null, tile: t,
+        signal: t.sign === 'signal', sign: t.sign || null, signRot: t.signRot || 0, mainAxis: null, tile: t,
       };
       this.nodes.set(id, node);
     }
@@ -1699,7 +1773,9 @@ export class CityGame {
     if (!cfg || !cfg.cars) return;
     const models = [];
     for (const m of CAR_MODELS) for (let i = 0; i < m.weight; i++) models.push(m);
-    const count = Math.min(cfg.cars, home.slots.length);
+    // Neighbour towns keep a small local fleet so they add life without
+    // flooding the map or outgrowing the player's own city.
+    const count = Math.min(cfg.cars, home.slots.length, home.bot ? 2 : cfg.cars);
     for (let i = 0; i < count; i++) {
       const slot = home.slots[i];
       if (!slot) break;
@@ -2277,11 +2353,12 @@ export class CityGame {
     if (edge.type === 'ring') base = 7.4;
     else {
       const f = this.nodes.get(edge.from), t = this.nodes.get(edge.to);
-      // Sign at either end of the segment caps the speed. "Конец ограничения"
-      // explicitly restores the normal limit.
+      // A sign caps traffic moving towards its face near the sign tile. The
+      // same travel direction stays covered on the outgoing segment, while
+      // oncoming traffic on the other side is not affected.
       let cap = 99;
       for (const n of [f, t]) {
-        if (!n) continue;
+        if (!this._signAffectsEdge(n, edge)) continue;
         if (n.sign === 'speedend') continue;
         if (n.sign) cap = Math.min(cap, speedLimitFor(n.sign));
       }
