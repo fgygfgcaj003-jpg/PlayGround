@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { TILE, tileToWorld, GRID } from './config.js';
+import { TILE, tileToWorld, worldToTile, GRID, BUILDINGS } from './config.js';
+import { railDockLocal, buildingLocalToWorld } from './layouts.js';
 import { R_RING } from './sim.js';
 import { makeCanvasTexture, signTexture } from './textures.js';
 import { addTree, bench, addCyl, addSphere, mats } from './b3d_common.js';
@@ -210,6 +211,7 @@ export function buildRoads(game, parent) {
   const group = new THREE.Group();
   group.name = 'roads';
   const asphalt = [], ring = [], white = [], yellow = [], curbs = [], concrete = [], metal = [], green = [], water = [];
+  const railBed = [], railTies = [], railSteel = [];
   const nodeDirs = (node) => ({
     E: !!game.nodeIdAt(node.gx + 1, node.gz), W: !!game.nodeIdAt(node.gx - 1, node.gz),
     N: !!game.nodeIdAt(node.gx, node.gz - 1), S: !!game.nodeIdAt(node.gx, node.gz + 1),
@@ -456,6 +458,48 @@ export function buildRoads(game, parent) {
     icDetails.push({ x: c.x, z: c.z });
   }
 
+  // ---------------- railway tracks
+  const dockDirs = new Map();
+  for (const b of game.buildingOrder) {
+    if (b.type !== 'station' && b.type !== 'depot') continue;
+    const cfg = BUILDINGS[b.type];
+    const dock = railDockLocal(b.type, cfg.w, cfg.d);
+    if (!dock) continue;
+    const anchor = buildingLocalToWorld(b, dock.lx, dock.tileZ);
+    const pt = buildingLocalToWorld(b, dock.lx, dock.dockZ);
+    const cell = worldToTile(anchor.x, anchor.z);
+    const dx = pt.x - anchor.x, dz = pt.z - anchor.z;
+    const l = Math.hypot(dx, dz) || 1;
+    dockDirs.set(`${cell.gx},${cell.gz}`, { x: dx / l, z: dz / l });
+  }
+  const railAt = (gx, gz) => game.tileAt(gx, gz)?.k === 'rail';
+  for (let z = 0; z < GRID; z++) for (let x = 0; x < GRID; x++) {
+    const t = game.tiles[z][x];
+    if (!t || t.k !== 'rail') continue;
+    const c = tileToWorld(x, z);
+    const e = railAt(x + 1, z), w = railAt(x - 1, z), n = railAt(x, z - 1), s = railAt(x, z + 1);
+    const dock = dockDirs.get(`${x},${z}`);
+    let needX = e || w || (dock && Math.abs(dock.x) > Math.abs(dock.z));
+    let needZ = n || s || (dock && Math.abs(dock.z) >= Math.abs(dock.x));
+    if (!needX && !needZ) needX = true;
+    const buildAxis = (alongX) => {
+      const len = 8.12;
+      if (alongX) {
+        railBed.push(boxGeo(len, 0.12, 4.0, c.x, 0.06, c.z));
+        for (let i = -5; i <= 5; i++) railTies.push(boxGeo(0.28, 0.11, 2.75, c.x + i * 0.74, 0.17, c.z));
+        railSteel.push(boxGeo(len, 0.16, 0.15, c.x, 0.285, c.z - 0.76));
+        railSteel.push(boxGeo(len, 0.16, 0.15, c.x, 0.285, c.z + 0.76));
+      } else {
+        railBed.push(boxGeo(4.0, 0.12, len, c.x, 0.06, c.z));
+        for (let i = -5; i <= 5; i++) railTies.push(boxGeo(2.75, 0.11, 0.28, c.x, 0.17, c.z + i * 0.74));
+        railSteel.push(boxGeo(0.15, 0.16, len, c.x - 0.76, 0.285, c.z));
+        railSteel.push(boxGeo(0.15, 0.16, len, c.x + 0.76, 0.285, c.z));
+      }
+    };
+    if (needX) buildAxis(true);
+    if (needZ) buildAxis(false);
+  }
+
   // ---------------- materials & merged meshes
   const asphaltMat = new THREE.MeshStandardMaterial({ map: makeAsphaltTexture(), roughness: 0.94, metalness: 0.02 });
   const ringMat = new THREE.MeshStandardMaterial({ color: 0x363d43, roughness: 0.94, metalness: 0.02 });
@@ -465,7 +509,13 @@ export function buildRoads(game, parent) {
   const concreteMat = new THREE.MeshStandardMaterial({ color: 0xbfb9aa, roughness: 0.93, side: THREE.DoubleSide });
   const metalMat = new THREE.MeshStandardMaterial({ color: 0x97a3ab, roughness: 0.42, metalness: 0.65 });
   const greenMat = new THREE.MeshStandardMaterial({ color: 0x6f9a55, roughness: 1 });
+  const railBedMat = new THREE.MeshStandardMaterial({ color: 0x6e665c, roughness: 1 });
+  const railTieMat = new THREE.MeshStandardMaterial({ color: 0x5b4332, roughness: 0.94 });
+  const railSteelMat = new THREE.MeshStandardMaterial({ color: 0xa8b0b6, roughness: 0.34, metalness: 0.72 });
 
+  addMerged(group, railBed, railBedMat, { receive: true });
+  addMerged(group, railTies, railTieMat);
+  addMerged(group, railSteel, railSteelMat, { cast: true, receive: true });
   addMerged(group, asphalt, asphaltMat, { receive: true });
   addMerged(group, ring, ringMat, { receive: true });
   addMerged(group, white, whiteMat);
@@ -529,7 +579,10 @@ export function buildRoads(game, parent) {
     if (node.sign !== 'signal' && hasSignModel(node.sign)) {
       const inst = createSignInstance(node.sign);
       if (inst) {
-        inst.position.set(px, 0, pz);
+        const h = inst.userData.height || 1;
+        const base = 2.35;
+        pole(base + h * 0.45);
+        inst.position.set(px, base, pz + 0.05);
         inst.rotation.y = faceYaw;
         g.add(inst);
         group.add(g);

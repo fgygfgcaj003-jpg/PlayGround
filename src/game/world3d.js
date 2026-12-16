@@ -4,6 +4,8 @@ import { createEnvironment } from './env3d.js';
 import { buildRoads, updateSignals } from './road3d.js';
 import { createBuildingMesh, buildingVariant } from './buildings3d.js';
 import { createVehicleMesh } from './vehicle3d.js';
+import { createTrainCarMesh } from './train3d.js';
+import { createPedestrianMesh } from './ped3d.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
@@ -31,6 +33,8 @@ export class World3D {
     this.signals = [];
     this.buildingMeshes = new Map();
     this.vehicleMeshes = new Map();
+    this.trainMeshes = new Map();
+    this.pedMeshes = new Map();
     this.game = null;
 
     // hover footprint highlight pool
@@ -91,6 +95,10 @@ export class World3D {
     this.buildingMeshes.clear();
     for (const m of this.vehicleMeshes.values()) this.cityGroup.remove(m);
     this.vehicleMeshes.clear();
+    for (const m of this.trainMeshes.values()) this.cityGroup.remove(m);
+    this.trainMeshes.clear();
+    for (const m of this.pedMeshes.values()) this.cityGroup.remove(m);
+    this.pedMeshes.clear();
   }
 
   syncRoads(force = false) {
@@ -161,6 +169,58 @@ export class World3D {
     }
     for (const [id, mesh] of [...this.vehicleMeshes]) {
       if (!seen.has(id)) { this.cityGroup.remove(mesh); this.vehicleMeshes.delete(id); }
+    }
+  }
+
+  syncTrain() {
+    const game = this.game;
+    if (!game) return;
+    const cars = game.train?.cars || [];
+    const seen = new Set();
+    for (const c of cars) {
+      seen.add(c.key);
+      let mesh = this.trainMeshes.get(c.key);
+      if (!mesh || mesh.userData.kind !== c.kind) {
+        if (mesh) this.cityGroup.remove(mesh);
+        mesh = createTrainCarMesh(c.kind);
+        this.cityGroup.add(mesh);
+        this.trainMeshes.set(c.key, mesh);
+      }
+      mesh.position.set(c.x, c.y, c.z);
+      mesh.rotation.set(0, -c.yaw, 0);
+    }
+    for (const [k, mesh] of [...this.trainMeshes]) {
+      if (!seen.has(k)) { this.cityGroup.remove(mesh); this.trainMeshes.delete(k); }
+    }
+  }
+
+  syncPedestrians() {
+    const game = this.game;
+    if (!game) return;
+    const peds = game.pedestrians || [];
+    const seen = new Set();
+    for (const p of peds) {
+      seen.add(p.id);
+      let mesh = this.pedMeshes.get(p.id);
+      if (!mesh) {
+        mesh = createPedestrianMesh(p);
+        this.cityGroup.add(mesh);
+        this.pedMeshes.set(p.id, mesh);
+      }
+      const moving = !(p.pause > 0);
+      const swing = Math.sin(p.phase) * (moving ? 0.52 : 0.06);
+      const bob = moving ? Math.abs(Math.sin(p.phase)) * 0.045 : 0;
+      mesh.position.set(p.x, 0.14 + bob, p.z);
+      mesh.rotation.y = -p.yaw;
+      const legs = mesh.userData.legs || [];
+      if (legs[0]) legs[0].rotation.z = swing;
+      if (legs[1]) legs[1].rotation.z = -swing;
+      const arms = mesh.userData.arms || [];
+      if (arms[0]) arms[0].rotation.z = -swing * 0.75;
+      if (arms[1]) arms[1].rotation.z = swing * 0.75;
+    }
+    for (const [id, mesh] of [...this.pedMeshes]) {
+      if (!seen.has(id)) { this.cityGroup.remove(mesh); this.pedMeshes.delete(id); }
     }
   }
 
@@ -297,6 +357,8 @@ export class World3D {
       this.syncRoads(false);
       this.syncBuildings(false);
       this.syncVehicles(dt);
+      this.syncTrain();
+      this.syncPedestrians();
       updateSignals(this.signals, game);
     }
     // gentle hover pulse

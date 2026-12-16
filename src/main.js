@@ -25,6 +25,7 @@ import {
   fmtMoney, fmtNum, fmtTime, inGrid, tileToWorld, SAVE_VERSION,
 } from './game/config.js';
 import { icon } from './ui/icons.js';
+import { loadSignModels } from './game/signs3d.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('scene');
@@ -69,6 +70,9 @@ const state = {
   lastInspectKey: '',
   gameOverShown: false,
   savedFlashT: 0,
+  lastHonkPlay: 0,
+  lastHonkToast: 0,
+  botToastT: 0,
 };
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -88,6 +92,44 @@ function errorToast(text) {
   if (state.lastError.text === text && now - state.lastError.t < 1800) return;
   state.lastError = { text, t: now };
   toast(text, 'warn', 2400);
+}
+
+// ------------------------------------------------------------ audio (horns)
+let audioCtx = null;
+function ensureAudio() {
+  try {
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) audioCtx = new AC();
+    }
+    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+  } catch { /* audio is optional */ }
+  return audioCtx;
+}
+
+function playHonk(kind = 'car') {
+  const now = performance.now();
+  if (now - state.lastHonkPlay < 220) return;
+  state.lastHonkPlay = now;
+  const ctx = ensureAudio();
+  if (!ctx) return;
+  try {
+    const t0 = ctx.currentTime;
+    const g = ctx.createGain();
+    const base = kind === 'bus' ? 205 : 330 + Math.random() * 70;
+    const o1 = ctx.createOscillator();
+    const o2 = ctx.createOscillator();
+    o1.type = 'sawtooth'; o2.type = 'square';
+    o1.frequency.setValueAtTime(base, t0);
+    o2.frequency.setValueAtTime(base * 1.5, t0);
+    const dur = kind === 'bus' ? 0.42 : 0.28;
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(kind === 'bus' ? 0.035 : 0.028, t0 + 0.018);
+    g.gain.setValueAtTime(kind === 'bus' ? 0.035 : 0.028, t0 + dur - 0.11);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    o1.connect(g); o2.connect(g); g.connect(ctx.destination);
+    o1.start(t0); o2.start(t0); o1.stop(t0 + dur + 0.02); o2.stop(t0 + dur + 0.02);
+  } catch { /* ignore audio errors */ }
 }
 
 // ============================================================ LOBBY
@@ -134,7 +176,7 @@ function renderLobby() {
         </section>
       </div>
       <footer class="lobby-foot">
-        <span>МЕГАПОЛИС · открытый город без готовых шаблонов</span>
+        <span>МЕГАПОЛИС · открытый город без готовых шаблонов<br><span class="credit">Дорожные знаки: «Modular Russian Road Signs Pack (URBAN)» — Unka II, CC-BY-4.0</span></span>
         <button type="button" class="link-btn" data-act="controls">${icon('info')} Управление и правила</button>
       </footer>
     </div>`;
@@ -363,7 +405,7 @@ function selectItem(key) {
   cancelPlan();
   state.selected = key;
   if (TOOLS[key]) {
-    if (['road', 'bridge', 'upgrade'].includes(key)) state.category = 'roads';
+    if (['road', 'bridge', 'upgrade', 'rail'].includes(key)) state.category = 'roads';
     if (['signal', 'speed40', 'main'].includes(key)) state.category = 'signs';
   } else {
     state.category = BUILDINGS[key].cat;
@@ -383,7 +425,9 @@ function updateHudStats() {
   set('st-pop', fmtNum(s.pop));
   set('st-flow', `${Math.round((s.flow ?? 1) * 100)}%`);
   set('st-cars', fmtNum(s.cars));
-  set('st-buses', s.buses ? `авто · ${s.buses} авт.` : 'авто');
+  let carsSub = s.buses ? `авто · ${s.buses} авт.` : 'авто';
+  if (s.trainActive) carsSub += ' · поезд';
+  set('st-buses', carsSub);
   set('mini-time', fmtTime(s.time));
   set('hud-city-name', game.name || 'Новый город');
   const modeEl = $('hud-mode');
@@ -420,17 +464,21 @@ function updatePlanCard() {
   if (!game || !el) return;
   let homes = 0, shops = 0, roads = 0, roadTiles = 0;
   for (const b of game.buildingOrder) {
+    if (b.bot) continue;
     if (BUILDINGS[b.type].cat === 'homes') homes++;
     if (['shop', 'kiosk', 'farm', 'bath', 'factory'].includes(b.type)) shops++;
   }
-  for (const row of game.tiles) for (const t of row) if (t.k === 'road') roadTiles++;
+  for (const row of game.tiles) for (const t of row) if (t.k === 'road' && !t.bot) roadTiles++;
   roads = roadTiles;
   const dataPoints = game.stats.trips || 0;
+  const botConnected = Object.values(game.botConnections || {}).some(Boolean);
   const tasks = [
     { done: roads > 0, text: 'Проложите первые дороги', tip: 'Вкладка «Дороги» → «Дорога», тяните по земле' },
     { done: homes > 0, text: 'Постройте жильё', tip: 'Дом приводит жителей, налоги и автомобили' },
     { done: shops > 0, text: 'Постройте магазин или производство', tip: 'Жителям нужны места для поездок и работы' },
     { done: !!game.busSystemActive, text: 'Запустите автобусный маршрут', tip: 'Две остановки на связанных дорогах' },
+    { done: !!game.rail?.routeValid, text: 'Запустите поезд: вокзал, депо и путь', tip: 'Вкладка «Дороги» → «Ж/Д путь»: соедините вокзал и депо, вагоны докупаются в депо' },
+    { done: botConnected, text: 'Соедините город с соседями', tip: 'Проложите дорогу к магистрали любого из четырёх городов-соседей — они уже соединены между собой' },
     { done: dataPoints > 0 && (game.flow > 0.35 || game.pop < 10), text: 'Держите транспорт в движении', tip: 'Расширяйте узкие места и ставьте светофоры' },
   ];
   const firstOpen = tasks.findIndex(t => !t.done);
@@ -481,6 +529,15 @@ function updateInspectCard() {
       rows.push(['Ожидают', `${b.waiting || 0} чел.`]);
       rows.push(['Автобусы', `${[...game.vehicles.values()].filter(v => v.kind === 'bus').length} шт.`]);
       rows.push(['Посадки', fmtNum(game.stats.busRides || 0)]);
+    } else if (b.type === 'station' || b.type === 'depot') {
+      const rs = game.getRailSummary();
+      if (cfg.income) rows.push(['Доход', `${fmtMoney(cfg.income)} / ${Math.round((cfg.interval || 20000) / 1000)} с`]);
+      rows.push(['Ж/Д маршрут', rs.routeValid ? 'активен' : `не готов: ${rs.shortReason}`]);
+      rows.push(['Поезд', rs.trainState]);
+      rows.push(['Вагоны', `${rs.wagons} / ${rs.maxWagons} · ${rs.capacity} мест`]);
+      rows.push(['Пассажиры', b.type === 'station' ? `${rs.passengers} в поезде · ${Math.floor(b.waiting || 0)} ждут` : `${rs.passengers} в поезде`]);
+      rows.push(['Перевезено', `${fmtNum(rs.rides)} пасс. · ${fmtMoney(rs.income)}`]);
+      rows.push(['Парковка', `${freeSlots} из ${b.slots.length} своб.`]);
     } else {
       rows.push(['Доход', `${fmtMoney(cfg.income)} / ${Math.round((cfg.interval || 20000) / 1000)} с`]);
       rows.push(['Рабочих мест', `${cfg.job || 0}`]);
@@ -488,9 +545,16 @@ function updateInspectCard() {
       rows.push(['Посетителей', `${game.vehicles.size ? [...game.vehicles.values()].filter(v => v.destId === b.id).length : 0} в пути`]);
     }
     const refund = Math.round(cfg.cost * 0.4);
-    html = `<div class="inspect-head"><div><span class="inspect-kicker">${isHome ? 'Жильё' : b.type === 'busstop' ? 'Транспорт' : 'Сервис'}</span><h3>${cfg.name}</h3></div><button type="button" class="icon-btn ghost" data-act="close-inspect" title="Закрыть">${icon('close')}</button></div>
+    const rs = (b.type === 'station' || b.type === 'depot') ? game.getRailSummary() : null;
+    const buyBtn = (b.type === 'depot' && rs && rs.routeValid)
+      ? (rs.wagons < rs.maxWagons
+        ? `<button type="button" class="btn primary-ghost" data-act="buy-wagon">${icon('rail')}<span>Купить вагон (${fmtMoney(rs.wagonCost)})</span></button>`
+        : `<button type="button" class="btn ghost" disabled><span>Максимум вагонов</span></button>`)
+      : '';
+    const kicker = isHome ? 'Жильё' : b.type === 'busstop' ? 'Транспорт' : (b.type === 'station' || b.type === 'depot') ? 'Железная дорога' : 'Сервис';
+    html = `<div class="inspect-head"><div><span class="inspect-kicker">${kicker}</span><h3>${cfg.name}</h3></div><button type="button" class="icon-btn ghost" data-act="close-inspect" title="Закрыть">${icon('close')}</button></div>
       <div class="inspect-rows">${rows.map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join('')}</div>
-      <div class="inspect-actions"><button type="button" class="btn danger-ghost" data-act="inspect-bulldoze">${icon('bulldoze')}<span>Снести (+${fmtMoney(refund)})</span></button></div>`;
+      <div class="inspect-actions">${buyBtn}<button type="button" class="btn danger-ghost" data-act="inspect-bulldoze">${icon('bulldoze')}<span>Снести (+${fmtMoney(refund)})</span></button></div>`;
   } else if (t.k === 'road') {
     const nid = `t:${gx},${gz}`;
     const node = game.nodes.get(nid);
@@ -507,6 +571,16 @@ function updateInspectCard() {
         ${lanes < 4 ? `<button type="button" class="btn primary-ghost" data-act="inspect-upgrade">${icon('lanes')}<span>+ Полоса (${fmtMoney(upCost)})</span></button>` : ''}
         <button type="button" class="btn danger-ghost" data-act="inspect-bulldoze">${icon('bulldoze')}<span>Снести</span></button>
       </div>`;
+  } else if (t.k === 'rail') {
+    const rs = game.getRailSummary();
+    html = `<div class="inspect-head"><div><span class="inspect-kicker">Железная дорога</span><h3>Путь</h3></div><button type="button" class="icon-btn ghost" data-act="close-inspect" title="Закрыть">${icon('close')}</button></div>
+      <div class="inspect-rows">
+        <div><span>Маршрут</span><b>${rs.routeValid ? 'вокзал ↔ депо' : rs.shortReason}</b></div>
+        <div><span>Поезд</span><b>${rs.trainState}</b></div>
+        <div><span>Вагоны</span><b>${rs.wagons} / ${rs.maxWagons} · ${rs.capacity} мест</b></div>
+        <div><span>Перевезено</span><b>${fmtNum(rs.rides)} пасс.</b></div>
+      </div>
+      <div class="inspect-actions"><button type="button" class="btn danger-ghost" data-act="inspect-bulldoze">${icon('bulldoze')}<span>Снести путь</span></button></div>`;
   } else if (t.k === 'interchange') {
     html = `<div class="inspect-head"><div><span class="inspect-kicker">Развязка</span><h3>Кольцевой перекрёсток</h3></div><button type="button" class="icon-btn ghost" data-act="close-inspect" title="Закрыть">${icon('close')}</button></div>
       <div class="inspect-rows"><div><span>Пропускная способность</span><b>высокая</b></div><div><span>Подключение</span><b>со всех 4 сторон</b></div></div>
@@ -558,6 +632,7 @@ function drawMiniBase(game) {
     if (t.k === 'water') { miniBaseCtx.fillStyle = '#4a90b4'; miniBaseCtx.fillRect(x * cell, z * cell, cell + 0.35, cell + 0.35); }
     else if (t.k === 'road') { miniBaseCtx.fillStyle = t.bridge ? '#b9c1c8' : '#3b4249'; miniBaseCtx.fillRect(x * cell, z * cell, cell + 0.3, cell + 0.3); }
     else if (t.k === 'interchange') { miniBaseCtx.fillStyle = '#4b535a'; miniBaseCtx.fillRect(x * cell, z * cell, cell + 0.3, cell + 0.3); }
+    else if (t.k === 'rail') { miniBaseCtx.fillStyle = '#6d5238'; miniBaseCtx.fillRect(x * cell, z * cell, cell + 0.35, cell + 0.35); }
     if (t.bId) {
       const b = game.buildings.get(t.bId);
       if (b) {
@@ -585,6 +660,16 @@ function drawMinimap() {
     if (v.kind === 'bus') { ctx.fillStyle = '#ffcc33'; ctx.fillRect(px - 2.2, pz - 2.2, 4.4, 4.4); }
     else { ctx.fillStyle = v.state === 'drive' || v.state === 'transition' ? '#ffffff' : '#c7d2d9'; ctx.fillRect(px - 1.1, pz - 1.1, 2.2, 2.2); }
   }
+  for (const car of game.train?.cars || []) {
+    const tx = (car.x / TILE + GRID / 2) * cell, tz = (car.z / TILE + GRID / 2) * cell;
+    ctx.fillStyle = car.kind === 'loco' ? '#ffb347' : '#ffe08a';
+    ctx.fillRect(tx - 2, tz - 2, 4, 4);
+  }
+  for (const p of game.pedestrians || []) {
+    const px = (p.x / TILE + GRID / 2) * cell, pz = (p.z / TILE + GRID / 2) * cell;
+    ctx.fillStyle = 'rgba(255,255,255,0.8)';
+    ctx.fillRect(px - 0.7, pz - 0.7, 1.4, 1.4);
+  }
   // camera footprint
   const cc = world.cur;
   const px = (cc.tx / TILE + GRID / 2) * cell, pz = (cc.tz / TILE + GRID / 2) * cell;
@@ -597,7 +682,7 @@ function drawMinimap() {
 // PART2_MARKER
 // ============================================================ PART 2: INTERACTION, CAMERA, MENUS, LOOP
 
-const PLAN_KINDS = new Set(['road', 'bridge', 'upgrade', 'bulldoze']);
+const PLAN_KINDS = new Set(['road', 'bridge', 'upgrade', 'rail', 'bulldoze']);
 const DRAG_PAINT = PLAN_KINDS;
 
 function saveGameSilent() {
@@ -753,7 +838,12 @@ function openControlsModal(fromMenu = false) {
           <h3>${icon('leaf')} «Бесконечный город»</h3>
           <p>Тот же город и экономика, но без поражения: пробки не завершают игру. Стройте, экспериментируйте и сохраняйте город в любой момент. В обоих режимах прогресс хранится в браузере.</p>
         </section>
+        <section class="help-block">
+          <h3>${icon('rail')} Железная дорога и соседи</h3>
+          <p>Постройте вокзал и локомотивное депо, соедините их путями — поезд повезёт пассажиров, а вагоны докупаются в депо. Четыре города-соседа строятся сами: соедините свою дорогу с их магистралью у центральной развязки.</p>
+        </section>
       </div>
+      <p class="help-credit">3D-модели дорожных знаков: «Modular Russian Road Signs Pack (URBAN)» © <a href="https://sketchfab.com/UnkaII" target="_blank" rel="noopener">Unka II</a>, лицензия <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC-BY-4.0</a>.</p>
     </div>`, { id: 'help', onClose: fromMenu ? openMenuModal : null });
 }
 
@@ -816,6 +906,28 @@ function processEvents() {
         state.planHtml = '';
       } else if (e.type === 'busUnavailable') {
         toast('Остановки есть, но между ними нет дороги — автобус не вышел.', 'warn', 3200);
+      } else if (e.type === 'railLaunched') {
+        toast(`Поезд вышел на маршрут: вокзал ↔ депо · ${e.capacity} мест`, 'success', 3800);
+        state.planHtml = '';
+        state.inspectHtml = '';
+      } else if (e.type === 'wagonBought') {
+        toast(`Вагон прицеплен: ${e.wagons} ваг. · ${e.capacity} мест`, 'success', 3000);
+        state.inspectHtml = '';
+      } else if (e.type === 'botConnected') {
+        toast(`Город-сосед «${e.name}» соединён с вашей дорожной сетью`, 'success', 4000);
+      } else if (e.type === 'botBuilt') {
+        const now = performance.now();
+        if (now - (state.botToastT || 0) > 5000) {
+          state.botToastT = now;
+          toast(`${e.town}: построено «${e.name}»`, 'info', 2400);
+        }
+      } else if (e.type === 'honk') {
+        playHonk(e.kind);
+        const now = performance.now();
+        if (now - (state.lastHonkToast || 0) > 14000) {
+          state.lastHonkToast = now;
+          toast('Водители сигналят — транспорт подолгу стоит на месте', 'warn', 2800);
+        }
       } else if (e.type === 'gameover') {
         if (!state.gameOverShown) showGameOver(false);
       }
@@ -855,6 +967,11 @@ function updateHoverAt(clientX, clientY) {
   if (info.kind === 'upgrade') {
     const lanes = t.lanes || 2;
     const ok = t.k === 'road' && lanes < 4 && game.budget >= game.upgradeCost(t);
+    world.showHover(single, ok ? 'ok' : 'bad');
+    return;
+  }
+  if (info.kind === 'rail') {
+    const ok = t.k === 'grass' && !t.bId && game.budget >= TOOLS.rail.cost;
     world.showHover(single, ok ? 'ok' : 'bad');
     return;
   }
@@ -902,6 +1019,7 @@ function applyToolAt(gx, gz, opts = {}) {
   if (info.kind === 'road') res = game.placeRoad(gx, gz, false);
   else if (info.kind === 'bridge') res = game.placeRoad(gx, gz, true);
   else if (info.kind === 'upgrade') res = game.upgradeRoad(gx, gz);
+  else if (info.kind === 'rail') res = game.placeRail(gx, gz);
   else if (info.kind === 'interchange') res = game.placeInterchange(gx, gz);
   else if (info.kind === 'sign') res = game.placeSign(gx, gz, info.cfg.sign);
   else if (info.kind === 'building') res = game.placeBuildingNear(info.key, gx, gz);
@@ -986,6 +1104,7 @@ function planCellCost(info, cell) {
     if (t.bId || (t.k !== 'water' && t.k !== 'grass')) return { ok: false, cost: 0 };
     return { ok: true, cost: t.k === 'water' ? TOOLS.bridge.cost : TOOLS.road.cost };
   }
+  if (info.kind === 'rail') return { ok: t.k === 'grass' && !t.bId, cost: TOOLS.rail.cost };
   if (info.kind === 'upgrade') {
     const lanes = t.lanes || 2;
     return { ok: t.k === 'road' && lanes < 4, cost: game.upgradeCost(t) };
@@ -1041,7 +1160,7 @@ function updatePlan(tile) {
   if (!stroke) return;
   const info = currentToolInfo();
   if (stroke.tool !== state.selected) { cancelPlan(); return; }
-  const cells = (info.kind === 'road' || info.kind === 'bridge' || info.kind === 'upgrade')
+  const cells = (info.kind === 'road' || info.kind === 'bridge' || info.kind === 'upgrade' || info.kind === 'rail')
     ? roadPathCells(stroke.start, tile)
     : [...lineCells(stroke.start, tile)];
   if (cells.length > 192) cells.length = 192;
@@ -1184,6 +1303,7 @@ function cancelPointerWork() {
 }
 
 function onPointerDown(e) {
+  ensureAudio();
   if (state.screen !== 'game' || !state.game || state.modal) return;
   if (e.target !== canvas) return;
   if (state.game.status !== 'active') return;
@@ -1380,6 +1500,7 @@ function bindCanvas() {
 }
 
 function onKeyDown(e) {
+  ensureAudio();
   const tag = (e.target && e.target.tagName || '').toLowerCase();
   if (tag === 'input' || tag === 'textarea') {
     if (e.code === 'Enter' && state.screen === 'lobby') startNewGame();
@@ -1467,6 +1588,17 @@ function handleAction(el) {
     return;
   }
   if (act === 'inspect-bulldoze') { inspectAction('bulldoze'); return; }
+  if (act === 'buy-wagon') {
+    const game = state.game;
+    if (!game) return;
+    const res = game.buyWagon();
+    if (!res.ok) { if (res.reason) toast(res.reason, 'warn', 2800); return; }
+    state.inspectHtml = '';
+    updateInspectCard();
+    updatePaletteState();
+    state.planHtml = '';
+    return;
+  }
   if (act === 'inspect-upgrade') { inspectAction('upgrade'); return; }
   if (act === 'cam-zoom-in') { world?.zoomBy(0.8); return; }
   if (act === 'cam-zoom-out') { world?.zoomBy(1.25); return; }
@@ -1483,6 +1615,7 @@ function bindClickDelegation() {
       return;
     }
     e.preventDefault();
+    ensureAudio();
     if (document.activeElement === el && el.blur) el.blur();
     handleAction(el);
   });
@@ -1654,8 +1787,16 @@ function frame(now) {
 }
 
 // ------------------------------------------------------------ startup
-function init() {
+async function init() {
   if (!canvas) return;
+  // Load the GLTF road-sign pack before any road scene is built, otherwise
+  // buildRoads() falls back to procedural posters for the whole session.
+  try {
+    const res = await loadSignModels();
+    console.info(`[signs] loaded ${res.loaded}/${res.total} GLTF sign models`);
+  } catch (err) {
+    console.warn('GLTF sign pack unavailable, using procedural signs', err);
+  }
   try {
     world = new World3D(canvas);
   } catch (err) {

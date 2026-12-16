@@ -630,15 +630,6 @@ function buildBusGeos(len, wid, hgt) {
   const axleR = -len * 0.29;
   const wheelW = 0.34;
   const zWheel = wid / 2 - wheelW * 0.35;
-  // Rear-mounted spare wheel for the UAZ-style off-roader.
-  if (s.spare) {
-    const spareGeo = new THREE.CylinderGeometry(wheelR * 0.92, wheelR * 0.92, wheelW * 0.9, 14);
-    spareGeo.rotateX(Math.PI / 2);
-    part(dark, spareGeo, -len / 2 - 0.13, clear + bodyH * 0.55, 0);
-    const hubGeo = new THREE.CylinderGeometry(wheelR * 0.42, wheelR * 0.42, wheelW * 0.95, 12);
-    hubGeo.rotateX(Math.PI / 2);
-    part(chrome, hubGeo, -len / 2 - 0.14, clear + bodyH * 0.55, 0);
-  }
 
   return {
     body: mergeParts(body), glass: mergeParts(glass), dark: mergeParts(dark),

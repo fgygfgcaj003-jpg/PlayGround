@@ -161,12 +161,17 @@ export const DEST_WEIGHTS = {
 // Railway tuning: locomotives and wagons.
 export const TRAIN = {
   wagonCost: 24000, maxWagons: 8, cruise: 19.5, accel: 2.1, brake: 2.6,
-  locoLen: 15.2, locoWid: 3.05, wagonLen: 12.6, wagonWid: 3.05, gap: 1.35,
+  locoLen: 15.2, controlLen: 13.4, locoWid: 3.05, wagonLen: 12.6, wagonWid: 3.05, gap: 1.35,
   dwellDepot: 4.5, dwellStation: 6.0, fare: 18,
   locoCapacity: 16, wagonCapacity: 34,
   honkAfter: 5.5, honkAfterJam: 2.4,
   railCost: 900, minRouteLen: 46,
 };
+// Total length of the bidirectional consist: locomotive + control car + wagons.
+export const trainConsistLength = (wagons = 0) =>
+  TRAIN.locoLen + TRAIN.controlLen + wagons * TRAIN.wagonLen + (wagons + 1) * TRAIN.gap;
+export const trainCapacity = (wagons = 0) =>
+  TRAIN.locoCapacity + wagons * TRAIN.wagonCapacity;
 
 // Neighbouring bot towns. Positions are in tile coordinates on the 320×320
 // map; each town is generated deterministically in CityGame.initNew() and can
@@ -178,6 +183,10 @@ export const BOT_TOWNS = [
   { id: 'bot-se', name: 'Заречье', gx: 242, gz: 242, homes: ['three', 'panel', 'brezhnevka'], services: ['market', 'bath', 'polyclinic'], max: 26 },
 ];
 export const BOT_BUILD_INTERVAL = [24, 42];
+// Central junction where the four bot-town highways meet, just west of the
+// river near the player's starting view. Any player road touching this network
+// connects the city to its neighbours.
+export const BOT_HUB = { gx: 158, gz: 160, northZ: 152, southZ: 168 };
 
 export const TOOLS = {
   inspect: { id: 'inspect', name: 'Обзор', kind: 'inspect', icon: 'cursor' },
