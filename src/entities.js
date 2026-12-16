@@ -298,7 +298,10 @@ export function animateHuman(root, dt, moving, running = false, speedFactor = 1,
 export const VEHICLE_SPECS = {
   sedan: { name: 'Dinka Marbelle', shape: 'sedan', w: 2.05, l: 4.62, h: 1.46, color: 0x8d98a2, maxSpeed: 38, accel: 13.5, mass: 1.0, wheelR: 0.36 },
   taxi: { name: 'Такси Liberty Cab', shape: 'sedan', w: 2.05, l: 4.62, h: 1.52, color: 0xf0b51d, maxSpeed: 36, accel: 12.5, mass: 1.0, wheelR: 0.36 },
-  compact: { name: 'Karin Dilettante', shape: 'compact', w: 1.9, l: 4.15, h: 1.4, color: 0x6b8f71, maxSpeed: 34, accel: 12, mass: 0.9, wheelR: 0.34 },
+  compact: { name: 'Karin Dilettante', shape: 'hatch', w: 1.9, l: 4.15, h: 1.42, color: 0x6b8f71, maxSpeed: 34, accel: 12, mass: 0.9, wheelR: 0.34 },
+  muscle: { name: 'Bravado Gauntlet', shape: 'muscle', w: 2.12, l: 4.86, h: 1.36, color: 0x2f4f7a, maxSpeed: 44, accel: 17.5, mass: 1.12, wheelR: 0.37 },
+  wagon: { name: 'Obey Stratum', shape: 'wagon', w: 2.02, l: 4.92, h: 1.5, color: 0x3f5a48, maxSpeed: 36, accel: 12.8, mass: 1.15, wheelR: 0.36 },
+  jeep: { name: 'Canis Mesa', shape: 'jeep', w: 2.08, l: 4.42, h: 1.88, color: 0x6b6a52, maxSpeed: 32, accel: 11.5, mass: 1.38, wheelR: 0.44 },
   sports: { name: 'Banshee GT', shape: 'sports', w: 2.12, l: 4.45, h: 1.22, color: 0xb3212a, maxSpeed: 47, accel: 18.5, mass: 0.9, wheelR: 0.35 },
   van: { name: 'Speedo Cargo', shape: 'van', w: 2.25, l: 5.3, h: 2.2, color: 0xdde1e2, maxSpeed: 31, accel: 10.5, mass: 1.5, wheelR: 0.42 },
   suv: { name: 'Gallivanter Baller', shape: 'suv', w: 2.2, l: 5.0, h: 1.88, color: 0x2c3e50, maxSpeed: 39, accel: 14, mass: 1.5, wheelR: 0.42 },
@@ -309,10 +312,11 @@ export const VEHICLE_SPECS = {
   swat: { name: 'СБР · Броневик', shape: 'van', w: 2.5, l: 6.3, h: 2.58, color: 0x263540, maxSpeed: 30, accel: 8.5, mass: 2.3, wheelR: 0.46, lightbar: 'police', stripe: 0x0f151b, armored: true, police: true },
   fbi: { name: 'ФБР · Tahoe', shape: 'suv', w: 2.2, l: 5.0, h: 1.84, color: 0x11151a, maxSpeed: 44, accel: 16.5, mass: 1.55, wheelR: 0.42, lightbar: 'police', stripe: 0xcfd5da, police: true },
   humvee: { name: 'Нацгвардия · Humvee', shape: 'suv', w: 2.35, l: 5.2, h: 1.98, color: 0x55613f, maxSpeed: 36, accel: 12.5, mass: 2.2, wheelR: 0.46, lightbar: 'police', stripe: 0x2f3624, armored: true, military: true },
-  gazTiger: { name: 'ГАЗ Тигр', shape: 'suv', w: 2.3, l: 5.05, h: 1.95, color: 0x59613e, maxSpeed: 37, accel: 13.5, mass: 2.1, wheelR: 0.45, stripe: 0x2f3624, armored: true, military: true },
+  gazTiger: { name: 'ГАЗ Тигр', shape: 'jeep', w: 2.3, l: 5.05, h: 1.95, color: 0x59613e, maxSpeed: 37, accel: 13.5, mass: 2.1, wheelR: 0.45, stripe: 0x2f3624, armored: true, military: true },
   army: { name: 'M1A2 Abrams', shape: 'tank', w: 3.4, l: 7.2, h: 2.55, color: 0x6c6a4f, maxSpeed: 19, accel: 6.2, mass: 5.4, wheelR: 0.54, tankStyle: 'abrams' },
   t90: { name: 'Т-90М «Прорыв»', shape: 'tank', w: 3.3, l: 6.9, h: 2.45, color: 0x4d5a3a, maxSpeed: 20, accel: 6.5, mass: 5.0, wheelR: 0.52, tankStyle: 't90' },
-  bmd2: { name: 'БМД-2', shape: 'bmd', w: 2.9, l: 5.9, h: 2.15, color: 0x59613e, maxSpeed: 24, accel: 8.5, mass: 3.2, wheelR: 0.42, tankStyle: 'bmd' }
+  bmd2: { name: 'БМД-2', shape: 'bmd', w: 2.9, l: 5.9, h: 2.15, color: 0x59613e, maxSpeed: 24, accel: 8.5, mass: 3.2, wheelR: 0.42, tankStyle: 'bmd' },
+  btr: { name: 'БТР-82А', shape: 'btr', w: 2.98, l: 7.7, h: 2.62, color: 0x56603f, maxSpeed: 27, accel: 9.5, mass: 3.5, wheelR: 0.5 }
 };
 
 // One-draw-call wheel: tyre tread + alloy rim are painted into a single texture and
@@ -401,72 +405,343 @@ function sideProfileMesh(pts, width, mat, bevel = 0.06, cast = true) {
   return mesh;
 }
 
+// Tapered aerofoil-ish surface built from a top-view trapezoid. Produces a much
+// cleaner wing, stabiliser or rotor blade than stacking boxes, while staying cheap.
+function wingMesh(span, rootChord, tipChord, sweep, thickness, mat, dihedral = 0) {
+  const t = thickness / 2, yt = dihedral;
+  const p = [
+    0, -t, 0, 0, -t, rootChord, 0, t, rootChord, 0, t, 0,
+    span, -t + yt, sweep, span, -t + yt, sweep + tipChord,
+    span, t + yt, sweep + tipChord, span, t + yt, sweep
+  ];
+  const idx = [
+    0, 2, 1, 0, 3, 2,        // root cap
+    4, 5, 6, 4, 6, 7,        // tip cap
+    3, 6, 2, 3, 7, 6,        // upper surface
+    0, 1, 5, 0, 5, 4,        // lower surface
+    0, 4, 7, 0, 7, 3,        // leading edge
+    1, 2, 6, 1, 6, 5         // trailing edge
+  ];
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(p), 3));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  const m = new THREE.Mesh(geo, mat);
+  m.castShadow = true; m.receiveShadow = true;
+  return m;
+}
+
 function buildTank(root, spec, type, color) {
   const { w, l } = spec;
   const L = l / 2, W = w / 2;
   const style = spec.tankStyle || 'abrams';
-  const bmd = style === 'bmd';
-  const paint = std(color, 0.62, 0.24);
-  const dark = std(0x20251f, 0.8, 0.18);
-  const trackMat = std(0x181b18, 0.95, 0.08);
-  const steel = std(0x4b5544, 0.55, 0.45);
-  const headMat = new THREE.MeshStandardMaterial({ color: 0xfff4d8, emissive: 0xffe8b0, emissiveIntensity: 0.9, roughness: 0.3 });
+  const bmd = style === 'bmd', t90 = style === 't90';
+  const base = new THREE.Color(color);
+  const paint = std(color, 0.58, 0.3);
+  const paintDark = std(base.clone().multiplyScalar(0.68).getHex(), 0.66, 0.3);
+  const paintLight = std(base.clone().multiplyScalar(1.22).getHex(), 0.52, 0.32);
+  const steel = std(0x343d33, 0.52, 0.48);
+  const dark = std(0x151a16, 0.8, 0.26);
+  const black = std(0x0c0e0d, 0.92, 0.08);
+  const trackMat = std(0x272c26, 0.86, 0.34);
+  const rubber = std(0x101211, 0.96, 0.04);
+  const glass = glassMat();
+  const headMat = new THREE.MeshStandardMaterial({ color: 0xfff4d0, emissive: 0xffe6a8, emissiveIntensity: 0.95, roughness: 0.25 });
+  const tailMat = new THREE.MeshStandardMaterial({ color: 0x701216, emissive: 0xd41d28, emissiveIntensity: 0.85, roughness: 0.32 });
   const wheels = [];
-  const hullH = bmd ? 0.72 : 0.92;
-  const hullY = bmd ? 0.92 : 1.08;
-  const trackW = bmd ? 0.58 : 0.72;
-  const trackX = W - trackW / 2 - 0.02;
 
-  // tracks / road wheels
+  const roadR = bmd ? 0.3 : 0.35;
+  const trackW = bmd ? 0.6 : 0.72;
+  const trackX = W - trackW * 0.52;
+  const axleY = roadR + 0.03;
+  const topTrackY = bmd ? 1.18 : 1.38;
+  const trackLen = l * 0.98;
+
+  // ------------------------------------------------------------------ running gear
   for (const sx of [-1, 1]) {
-    addBox(root, trackW, hullH * 0.78, l * 0.97, trackMat, sx * trackX, 0.48, 0);
-    const n = bmd ? 5 : 6;
+    // lower and upper runs of the track
+    addBox(root, trackW, 0.1, trackLen, trackMat, sx * trackX, 0.12, 0);
+    addBox(root, trackW, 0.09, trackLen * 0.96, trackMat, sx * trackX, topTrackY, 0);
+    // sloped front and rear joins
+    addBox(root, trackW, 0.18, l * 0.36, trackMat, sx * trackX, 0.43, -L * 0.83, 0.62, 0, 0);
+    addBox(root, trackW, 0.18, l * 0.36, trackMat, sx * trackX, 0.43, L * 0.83, -0.62, 0, 0);
+    // road wheels with visible sidewall + suspension arms
+    const n = bmd ? 5 : 7;
     for (let i = 0; i < n; i++) {
-      const wz = -L * 0.76 + i * (l * 0.76 / (n - 1));
-      const wh = makeWheel(root, sx * trackX, spec.wheelR * 0.78, wz, spec.wheelR * 0.72, trackW * 0.92);
-      wheels.push(wh);
+      const wz = -L * 0.68 + i * (l * 0.68 / (n - 1));
+      wheels.push(makeWheel(root, sx * trackX, axleY, wz, roadR, trackW * 0.92));
+      addBox(root, trackW * 0.9, 0.12, 0.16, dark, sx * trackX, axleY - roadR * 0.72, wz + (i < n - 1 ? l * 0.1 : 0));
     }
-    addBox(root, trackW + 0.08, 0.15, l * 0.9, paint, sx * trackX, 0.9, 0); // side skirt / fender
-    addBox(root, trackW + 0.16, 0.16, l * 0.42, dark, sx * trackX, 0.28, 0); // lower track guard
-  }
-  // hull with sloped glacis
-  addBox(root, w * 0.62, hullH, l * 0.84, paint, 0, hullY, 0.06);
-  addBox(root, w * 0.6, 0.2, l * 0.3, paint, 0, hullY + hullH * 0.38, -L * 0.36, -0.42, 0, 0);
-  addBox(root, w * 0.58, 0.16, l * 0.22, paint, 0, hullY - hullH * 0.42, L * 0.38, 0.32, 0, 0);
-  // ERA / armor blocks
-  for (const sx of [-1, 1]) for (let i = 0; i < 4; i++) {
-    addBox(root, 0.16, 0.2, l * 0.15, steel, sx * (w * 0.31 + 0.02), hullY + 0.08, -L * 0.28 + i * l * 0.16);
-  }
-  // turret
-  const turret = new THREE.Group(); turret.position.set(0, hullY + hullH * 0.52, bmd ? -0.05 : -0.18); root.add(turret);
-  if (bmd) {
-    addCyl(turret, 0.66, 0.82, 0.42, paint, 0, 0.2, 0, 0, 0, 0, 16);
-    addCyl(turret, 0.44, 0.52, 0.22, steel, 0, 0.48, 0.05, 0, 0, 0, 14);
-    addCyl(turret, 0.075, 0.09, 2.6, dark, 0, 0.3, -1.45, Math.PI / 2, 0, 0, 10);
-    addCyl(turret, 0.12, 0.12, 0.5, dark, 0, 0.3, -2.6, Math.PI / 2, 0, 0, 10);
-    addBox(turret, 0.32, 0.22, 0.55, dark, 0.42, 0.5, 0.2);
-  } else {
-    addCyl(turret, 0.98, 1.12, 0.52, paint, 0, 0.26, 0, 0, 0, 0, 20);
-    addSphere(turret, 0.86, paint, 0, 0.42, 0.02, 1, 0.62, 1, 16);
-    addCyl(turret, 0.15, 0.2, 4.2, steel, 0, 0.42, -2.7, Math.PI / 2, 0, 0, 12);
-    addCyl(turret, 0.24, 0.24, 0.5, dark, 0, 0.42, -4.75, Math.PI / 2, 0, 0, 12);
-    addBox(turret, 0.46, 0.2, 0.5, dark, 0.58, 0.78, 0.12);
-    addCyl(turret, 0.035, 0.035, 2.2, dark, -0.62, 1.32, 0.35, 0, 0, 0, 6);
-    // smoke grenade launchers
-    for (const sx of [-1, 1]) for (let i = 0; i < 3; i++) addCyl(turret, 0.06, 0.06, 0.36, dark, sx * 0.7, 0.3, 0.55 + i * 0.14, Math.PI / 2, 0, 0, 6);
-    if (style === 't90') {
-      addBox(turret, 0.9, 0.14, 0.8, steel, 0, 0.72, 0.02); // commander sight
-      addCyl(turret, 0.12, 0.12, 0.32, steel, -0.42, 0.86, 0.25, 0, 0, 0, 8);
+    // drive sprocket, idler and track tensioner
+    wheels.push(makeWheel(root, sx * trackX, axleY + 0.08, -L * 0.84, roadR * 1.22, trackW * 0.94));
+    wheels.push(makeWheel(root, sx * trackX, axleY + 0.08, L * 0.86, roadR * 1.08, trackW * 0.94));
+    // segmented track links: subtle but catches the light
+    for (let i = 0; i < (bmd ? 12 : 15); i++) {
+      const z = -L * 0.9 + i * (l * 0.9 / ((bmd ? 12 : 15) - 1));
+      addBox(root, trackW * 1.015, 0.055, 0.2, rubber, sx * trackX, 0.185, z, 0, 0, 0, false);
     }
+    // fender / side skirt
+    addBox(root, trackW + 0.12, 0.12, l * 0.94, paintDark, sx * trackX, topTrackY + 0.08, 0);
+    addBox(root, trackW + 0.2, 0.08, l * 0.42, dark, sx * trackX, 0.2, 0);
   }
-  // head/tail lamps
+
+  // ------------------------------------------------------------------ hull
+  const lower = sideProfileMesh([
+    [-L * 0.97, 0.38], [-L * 0.99, 0.7], [-L * 0.9, 1.02], [-L * 0.64, 1.12],
+    [L * 0.66, 1.12], [L * 0.94, 0.95], [L * 0.98, 0.6], [L * 0.84, 0.36],
+    [L * 0.55, 0.28], [-L * 0.58, 0.28]
+  ], w * 0.76, paint, 0.055);
+  root.add(lower);
+  // upper hull deck, sloped glacis and rear engine deck
+  addBox(root, w * 0.7, 0.3, l * 0.7, paint, 0, 1.2, 0.05);
+  addBox(root, w * 0.68, 0.26, l * 0.32, paintLight, 0, 1.08, -L * 0.38, -0.46, 0, 0);
+  addBox(root, w * 0.74, 0.16, 0.55, paint, 0, 0.9, -L * 0.88, -0.35, 0, 0);
+  addBox(root, w * 0.64, 0.18, l * 0.28, paintDark, 0, 1.34, L * 0.3);
+  // engine grilles and access panels
+  for (let i = 0; i < 5; i++) addBox(root, w * 0.48, 0.035, 0.05, steel, 0, 1.44, L * 0.25 + i * 0.13, 0, 0, 0, false);
+  for (let i = 0; i < 4; i++) addBox(root, w * 0.46, 0.02, 0.28, paintDark, 0, 1.42, L * 0.12 + i * 0.3, 0, 0, 0, false);
+  // side armour / ERA tiles
   for (const sx of [-1, 1]) {
-    addBox(root, 0.34, 0.18, 0.08, headMat, sx * w * 0.3, hullY - 0.12, -L * 0.86, 0, 0, 0, false);
-    addBox(root, 0.18, 0.12, 0.06, new THREE.MeshStandardMaterial({ color: 0x7a1717, emissive: 0xcc2020, emissiveIntensity: 0.7 }), sx * w * 0.3, hullY - 0.12, L * 0.84, 0, 0, 0, false);
+    for (let i = 0; i < (bmd ? 3 : 5); i++) {
+      addBox(root, 0.16, 0.44, l * 0.14, steel, sx * (w * 0.38), 1.02, -L * 0.28 + i * l * 0.15, 0, 0.06 * sx, 0.04 * sx);
+    }
+    addBox(root, 0.12, 0.32, l * 0.72, paintDark, sx * (W - 0.05), 0.92, 0.02);
+    // side stowage boxes
+    addBox(root, 0.45, 0.34, 0.85, paintDark, sx * (W + 0.16), 1.14, L * 0.16);
   }
-  batchGroupMeshes(root); batchGroupMeshes(turret);
+  // front and rear lamps
+  for (const sx of [-1, 1]) {
+    addBox(root, 0.3, 0.16, 0.07, headMat, sx * w * 0.25, 0.88, -L * 0.97, 0, 0, 0, false);
+    addBox(root, 0.17, 0.11, 0.06, tailMat, sx * w * 0.26, 0.96, L * 0.96, 0, 0, 0, false);
+  }
+  // tow hooks, driver periscopes and splash guard
+  for (const sx of [-1, 1]) addBox(root, 0.1, 0.13, 0.26, steel, sx * w * 0.22, 0.72, -L * 0.99);
+  for (const sx of [-1, 1]) addBox(root, 0.2, 0.08, 0.16, glass, sx * w * 0.18, 1.38, -L * 0.62, 0, 0, 0, false);
+  addBox(root, w * 0.76, 0.18, 0.1, dark, 0, 0.62, -L * 0.99, 0, 0, 0, false);
+  // rear fuel drums and unditching log
+  if (!bmd) {
+    for (const sx of [-1, 1]) addCyl(root, 0.2, 0.2, 1.05, paintDark, sx * w * 0.19, 1.2, L * 0.83, 0, 0, Math.PI / 2, 12);
+    addCyl(root, 0.12, 0.12, w * 0.82, std(0x5b4430, 0.9), 0, 0.58, L * 0.92, 0, 0, Math.PI / 2, 8);
+  }
+
+  // ------------------------------------------------------------------ turret
+  const turret = new THREE.Group();
+  turret.position.set(0, bmd ? 1.42 : 1.58, bmd ? 0.06 : -0.08);
+  root.add(turret);
+  const barrelY = bmd ? 0.26 : 0.34;
+  let barrelZ = -1.9;
+  if (bmd) {
+    // low, compact BMD-2 turret with 30 mm autocannon and ATGM rail
+    addCyl(turret, 0.62, 0.76, 0.3, paint, 0, 0.12, 0, 0, 0, 0, 18);
+    addSphere(turret, 0.58, paint, 0, 0.32, 0.02, 1, 0.58, 1.0, 18);
+    addBox(turret, 0.42, 0.24, 0.34, steel, 0, 0.29, -0.5);
+    addCyl(turret, 0.055, 0.065, 2.5, dark, 0.05, 0.35, -1.65, Math.PI / 2, 0, 0, 10);
+    addCyl(turret, 0.085, 0.085, 0.36, steel, 0.05, 0.35, -2.88, Math.PI / 2, 0, 0, 10);
+    addBox(turret, 0.32, 0.3, 0.62, steel, 0.42, 0.34, 0.02);
+    addCyl(turret, 0.045, 0.045, 1.9, dark, -0.36, 0.55, -0.15, Math.PI / 2, 0, 0, 8);
+    addCyl(turret, 0.09, 0.09, 0.7, std(0xd4d2c4, 0.45, 0.3), -0.36, 0.55, -0.95, Math.PI / 2, 0, 0, 8);
+    addBox(turret, 0.3, 0.2, 0.48, dark, -0.38, 0.55, 0.3);
+    for (const sx of [-1, 1]) for (let i = 0; i < 2; i++) addCyl(turret, 0.05, 0.05, 0.26, dark, sx * 0.28, 0.48, -0.36 + i * 0.12, Math.PI / 2, 0, 0, 6);
+  } else if (t90) {
+    // rounded cast T-90M turret with wedge-shaped Relikt ERA cheeks
+    addCyl(turret, 1.02, 1.15, 0.24, paint, 0, 0.08, 0.02, 0, 0, 0, 22);
+    addSphere(turret, 0.92, paint, 0, 0.33, 0.0, 1, 0.62, 1.02, 22);
+    addCyl(turret, 0.78, 0.88, 0.2, paintLight, 0, 0.42, 0.03, 0, 0, 0, 20);
+    // front armour wedges
+    for (const sx of [-1, 1]) {
+      addBox(turret, 0.62, 0.34, 0.58, steel, sx * 0.44, 0.3, -0.55, 0, sx * 0.42, sx * 0.06);
+      addBox(turret, 0.42, 0.22, 0.36, paintDark, sx * 0.62, 0.35, -0.72, 0, sx * 0.3, 0);
+      for (let i = 0; i < 3; i++) addBox(turret, 0.2, 0.16, 0.24, steel, sx * (0.34 + i * 0.16), 0.51, -0.55 + i * 0.05, 0, sx * 0.3, 0);
+    }
+    // mantlet and 125 mm smoothbore with thermal sleeve, bore evacuator and muzzle brake
+    addBox(turret, 0.58, 0.42, 0.42, steel, 0, 0.34, -0.74, -0.03, 0, 0);
+    addCyl(turret, 0.13, 0.15, 2.4, steel, 0, 0.36, -1.85, Math.PI / 2, 0, 0, 14);
+    addCyl(turret, 0.2, 0.2, 1.1, paintDark, 0, 0.36, -1.45, Math.PI / 2, 0, 0, 14);
+    addCyl(turret, 0.18, 0.18, 0.75, steel, 0, 0.36, -2.55, Math.PI / 2, 0, 0, 14);
+    addCyl(turret, 0.12, 0.12, 1.25, dark, 0, 0.36, -3.4, Math.PI / 2, 0, 0, 12);
+    addCyl(turret, 0.19, 0.15, 0.42, dark, 0, 0.36, -4.1, Math.PI / 2, 0, 0, 12);
+    // commander cupola, periscopes and NSVT machine gun
+    addCyl(turret, 0.34, 0.38, 0.22, paintLight, 0.38, 0.7, 0.22, 0, 0, 0, 16);
+    addCyl(turret, 0.27, 0.29, 0.12, dark, 0.38, 0.87, 0.22, 0, 0, 0, 14);
+    addBox(turret, 0.28, 0.18, 0.22, glass, 0.38, 0.73, -0.04, 0, 0, 0, false);
+    addCyl(turret, 0.035, 0.045, 1.05, dark, 0.38, 0.96, -0.26, Math.PI / 2, 0, 0, 8);
+    addBox(turret, 0.22, 0.16, 0.5, dark, 0.38, 0.94, 0.12);
+    // gunner sight and Shtora dazzlers
+    addBox(turret, 0.34, 0.26, 0.36, steel, -0.42, 0.66, -0.22);
+    addBox(turret, 0.22, 0.18, 0.1, basic(0x8a1420), -0.42, 0.66, -0.42, 0, 0, 0, false);
+    for (const sx of [-1, 1]) {
+      addBox(turret, 0.2, 0.16, 0.12, basic(0xa01822), sx * 0.5, 0.48, -0.62, 0, 0, 0, false);
+      for (let i = 0; i < 3; i++) addCyl(turret, 0.055, 0.055, 0.28, dark, sx * 0.66, 0.38, 0.16 + i * 0.13, Math.PI / 2, 0, 0, 6);
+      addBox(turret, 0.3, 0.18, 0.4, paintDark, sx * 0.72, 0.4, 0.42);
+    }
+    // rear stowage basket, antennas and snorkel
+    addBox(turret, 0.9, 0.26, 0.34, dark, 0, 0.38, 0.8);
+    addBox(turret, 0.7, 0.16, 0.26, paintDark, 0, 0.55, 0.8);
+    for (const sx of [-1, 1]) addCyl(turret, 0.022, 0.022, 1.0, dark, sx * 0.55, 0.72, 0.75, 0, 0, sx * 0.1, 5);
+    addCyl(turret, 0.06, 0.06, 0.95, paintDark, 0.72, 0.42, 0.52, 0, 0, 0.12, 8);
+  } else {
+    // Abrams: broad angular turret with composite cheeks, bustle rack and TUSK tiles
+    addBox(turret, w * 0.58, 0.22, l * 0.32, paint, 0, 0.08, 0.05);
+    addBox(turret, w * 0.62, 0.38, l * 0.27, paint, 0, 0.28, 0.0);
+    addBox(turret, w * 0.52, 0.34, l * 0.22, paintLight, 0, 0.34, -l * 0.1, -0.1, 0, 0);
+    for (const sx of [-1, 1]) {
+      addBox(turret, 0.5, 0.4, 1.35, paint, sx * w * 0.28, 0.3, -0.12, 0, sx * 0.08, 0);
+      addBox(turret, 0.42, 0.26, 1.22, steel, sx * w * 0.36, 0.3, -0.1, 0, sx * 0.04, 0);
+      for (let i = 0; i < 3; i++) addBox(turret, 0.15, 0.18, 0.28, steel, sx * (w * 0.4), 0.37, -0.54 + i * 0.35);
+    }
+    // mantlet, 120 mm gun and thermal sleeve
+    addBox(turret, 0.62, 0.4, 0.4, steel, 0, 0.34, -0.62, -0.02, 0, 0);
+    addCyl(turret, 0.12, 0.14, 2.0, steel, 0, 0.36, -1.58, Math.PI / 2, 0, 0, 14);
+    addCyl(turret, 0.18, 0.18, 1.25, paintDark, 0, 0.36, -1.2, Math.PI / 2, 0, 0, 14);
+    addCyl(turret, 0.11, 0.11, 1.4, dark, 0, 0.36, -2.78, Math.PI / 2, 0, 0, 12);
+    addCyl(turret, 0.17, 0.14, 0.36, dark, 0, 0.36, -3.47, Math.PI / 2, 0, 0, 12);
+    // commander cupola, loader hatch and optics
+    addCyl(turret, 0.32, 0.36, 0.22, paintLight, 0.34, 0.67, 0.2, 0, 0, 0, 16);
+    addCyl(turret, 0.28, 0.3, 0.1, dark, 0.34, 0.83, 0.2, 0, 0, 0, 14);
+    addCyl(turret, 0.24, 0.27, 0.12, dark, -0.34, 0.68, 0.18, 0, 0, 0, 14);
+    addCyl(turret, 0.16, 0.18, 0.28, steel, 0.58, 0.52, -0.1, 0, 0, 0, 12);
+    addBox(turret, 0.22, 0.16, 0.3, glass, 0.58, 0.67, -0.16, 0, 0, 0, false);
+    // M2 heavy machine gun
+    addCyl(turret, 0.03, 0.04, 1.05, dark, 0.34, 0.96, -0.22, Math.PI / 2, 0, 0, 8);
+    addBox(turret, 0.22, 0.18, 0.5, dark, 0.34, 0.92, 0.15);
+    // bustle rack with stowage
+    addBox(turret, w * 0.5, 0.1, 0.9, dark, 0, 0.22, l * 0.23);
+    addBox(turret, w * 0.42, 0.34, 0.62, paintDark, 0, 0.44, l * 0.22);
+    for (const sx of [-1, 1]) addBox(turret, 0.1, 0.6, 0.75, dark, sx * w * 0.25, 0.3, l * 0.22);
+    // smoke launchers, antennas and rear grille
+    for (const sx of [-1, 1]) for (let i = 0; i < 4; i++) addCyl(turret, 0.05, 0.05, 0.26, dark, sx * 0.58, 0.42, 0.24 + i * 0.12, Math.PI / 2, 0, 0, 6);
+    for (const sx of [-1, 1]) addCyl(turret, 0.02, 0.02, 0.9, dark, sx * 0.6, 0.7, 0.55, 0, 0, sx * 0.08, 5);
+  }
+
+  // shared turret details: hatches, stowage and a rear bustle
+  if (bmd) {
+    for (const sx of [-1, 1]) addBox(turret, 0.24, 0.1, 0.36, paintDark, sx * 0.2, 0.63, 0.18);
+  }
+
+  batchGroupMeshes(turret);
+  batchGroupMeshes(root);
   root.userData.turret = turret;
   root.userData.wheels = wheels; root.userData.frontWheels = [];
+  root.userData.spec = spec; root.userData.lightbar = null;
+}
+
+// BTR-82A: eight-wheeled amphibious APC with a faceted welded hull, a small
+// 30 mm turret, firing ports, roof hatches and a proper eight-wheel chassis.
+function buildBTR(root, spec, type, color) {
+  const { w, l } = spec;
+  const L = l / 2, W = w / 2;
+  const base = new THREE.Color(color);
+  const paint = std(color, 0.58, 0.26);
+  const paintDark = std(base.clone().multiplyScalar(0.68).getHex(), 0.66, 0.26);
+  const paintLight = std(base.clone().multiplyScalar(1.18).getHex(), 0.5, 0.3);
+  const steel = std(0x38402f, 0.55, 0.42);
+  const dark = std(0x161b17, 0.82, 0.22);
+  const rubber = std(0x0f1110, 0.96, 0.04);
+  const glass = glassMat();
+  const headMat = new THREE.MeshStandardMaterial({ color: 0xfff2cc, emissive: 0xffe4a2, emissiveIntensity: 0.9, roughness: 0.3 });
+  const tailMat = new THREE.MeshStandardMaterial({ color: 0x651015, emissive: 0xd41d28, emissiveIntensity: 0.85, roughness: 0.35 });
+  const wheels = [], frontWheels = [];
+
+  // ------------------------------------------------------------------ chassis
+  const wheelZ = [-L * 0.64, -L * 0.22, L * 0.19, L * 0.6];
+  const wheelR = 0.5;
+  for (const sx of [-1, 1]) {
+    for (let wi = 0; wi < wheelZ.length; wi++) {
+      const z = wheelZ[wi];
+      const wh = makeWheel(root, sx * (W - 0.24), 0.52, z, wheelR, 0.32);
+      wheels.push(wh);
+      // the two forward axles steer, matching the real BTR-82A layout
+      if (wi < 2) frontWheels.push(wh);
+      // arched fender above each wheel and a mud flap behind it
+      addBox(root, 0.28, 0.16, 1.02, paintDark, sx * (W - 0.06), 1.14, z);
+      addBox(root, 0.17, 0.34, 0.92, dark, sx * (W - 0.2), 0.52, z, 0, 0, 0, false);
+      addBox(root, 0.18, 0.28, 0.06, rubber, sx * (W - 0.18), 0.48, z + 0.62, 0, 0, 0, false);
+    }
+    // side skirts between the axles and a full-length lower rub rail
+    addBox(root, 0.12, 0.22, l * 0.84, dark, sx * (W - 0.13), 0.42, 0);
+    addBox(root, 0.09, 0.12, l * 0.7, steel, sx * (W - 0.16), 0.86, 0);
+    // firing ports and vision blocks along the troop compartment
+    for (let i = 0; i < 3; i++) {
+      addBox(root, 0.08, 0.14, 0.22, steel, sx * (W - 0.02), 1.22, L * 0.08 + i * 0.55);
+      addBox(root, 0.035, 0.1, 0.14, dark, sx * (W + 0.01), 1.22, L * 0.08 + i * 0.55, 0, 0, 0, false);
+    }
+  }
+
+  // ------------------------------------------------------------------ hull
+  const hull = sideProfileMesh([
+    [-L * 0.99, 0.52], [-L * 0.92, 0.43], [-L * 0.62, 0.4], [L * 0.86, 0.4],
+    [L * 0.99, 0.54], [L * 0.99, 1.28], [L * 0.82, 1.4], [L * 0.3, 1.42],
+    [-L * 0.3, 1.42], [-L * 0.64, 1.26], [-L * 0.88, 0.94]
+  ], w * 0.86, paint, 0.055);
+  root.add(hull);
+  // faceted upper hull with a sloped glacis and a vertical rear troop wall
+  addBox(root, w * 0.84, 0.34, l * 0.6, paint, 0, 1.3, L * 0.08);
+  addBox(root, w * 0.78, 0.26, l * 0.26, paintLight, 0, 1.01, -L * 0.66, -0.5, 0, 0);
+  addBox(root, w * 0.82, 0.2, 0.26, paintDark, 0, 1.38, L * 0.82);
+  addBox(root, w * 0.72, 0.16, l * 0.14, paintDark, 0, 1.5, L * 0.2);
+  // lower nose and wave deflector
+  addBox(root, w * 0.8, 0.16, l * 0.12, paintDark, 0, 0.62, -L * 0.92, -0.3, 0, 0);
+  addBox(root, w * 0.88, 0.1, 0.14, dark, 0, 0.5, -L * 0.98);
+  // nose lights with brush guards
+  for (const sx of [-1, 1]) {
+    addBox(root, 0.28, 0.16, 0.08, headMat, sx * w * 0.24, 0.88, -L * 0.95, 0, 0, 0, false);
+    addBox(root, 0.34, 0.22, 0.03, dark, sx * w * 0.24, 0.88, -L * 0.96, 0, 0, 0, false);
+    addBox(root, 0.1, 0.22, 0.12, headMat, sx * w * 0.36, 0.98, -L * 0.84, 0, 0, 0, false);
+    addBox(root, 0.2, 0.12, 0.06, tailMat, sx * w * 0.3, 1.02, L * 0.96, 0, 0, 0, false);
+    // roof periscopes for the driver and commander
+    addBox(root, 0.24, 0.1, 0.18, glass, sx * w * 0.16, 1.55, -L * 0.5, 0, 0, 0, false);
+  }
+  // tow hooks, splash guard and rear doors
+  for (const sx of [-1, 1]) addBox(root, 0.12, 0.16, 0.3, steel, sx * w * 0.22, 0.6, -L * 0.99);
+  addBox(root, w * 0.8, 0.16, 0.1, dark, 0, 0.42, -L * 0.99);
+  addBox(root, w * 0.16, 0.62, 0.08, paintDark, -w * 0.18, 1.02, L * 0.995);
+  addBox(root, w * 0.16, 0.62, 0.08, paintDark, w * 0.18, 1.02, L * 0.995);
+  addBox(root, w * 0.09, 0.1, 0.1, steel, 0, 1.25, L * 1.0);
+  for (const sx of [-1, 1]) addBox(root, 0.22, 0.18, 0.06, glass, sx * w * 0.18, 1.25, L * 0.99, 0, 0, 0, false);
+  // roof hatches and rear stowage
+  addCyl(root, 0.34, 0.34, 0.08, paintDark, -w * 0.18, 1.6, L * 0.24, 0, 0, 0, 14);
+  addCyl(root, 0.34, 0.34, 0.08, paintDark, w * 0.18, 1.6, L * 0.24, 0, 0, 0, 14);
+  addBox(root, 0.4, 0.18, 0.75, paintDark, -w * 0.3, 1.58, L * 0.56);
+  addBox(root, 0.4, 0.18, 0.75, paintDark, w * 0.3, 1.58, L * 0.56);
+  // rear water-jet housing
+  addCyl(root, 0.26, 0.26, 0.5, dark, 0, 0.8, L * 1.0, Math.PI / 2, 0, 0, 12);
+  // side stowage and antennas
+  for (const sx of [-1, 1]) {
+    addBox(root, 0.3, 0.3, 0.85, paintDark, sx * (W + 0.14), 1.16, L * 0.28);
+    addCyl(root, 0.018, 0.018, 1.05, dark, sx * (W - 0.12), 1.7, L * 0.46, 0, 0, sx * 0.12, 5);
+  }
+
+  // ------------------------------------------------------------------ turret
+  const turret = new THREE.Group();
+  turret.position.set(0, 1.54, -L * 0.28);
+  root.add(turret);
+  // faceted low-profile turret
+  addCyl(turret, 0.62, 0.78, 0.22, paint, 0, 0.1, 0.04, 0, 0, 0, 14);
+  addSphere(turret, 0.6, paint, 0, 0.28, 0.04, 1.0, 0.55, 0.9, 14);
+  addBox(turret, 0.86, 0.3, 0.7, paint, 0, 0.3, -0.08, -0.06, 0, 0);
+  addBox(turret, 0.5, 0.24, 0.34, steel, 0, 0.32, -0.5);
+  // 30 mm 2A72 autocannon with a long thin barrel and muzzle brake
+  addCyl(turret, 0.045, 0.055, 2.35, dark, 0.06, 0.33, -1.55, Math.PI / 2, 0, 0, 9);
+  addCyl(turret, 0.085, 0.085, 0.36, steel, 0.06, 0.33, -2.72, Math.PI / 2, 0, 0, 9);
+  addCyl(turret, 0.06, 0.06, 0.2, dark, 0.06, 0.33, -2.95, Math.PI / 2, 0, 0, 8);
+  // coaxial PKTM
+  addCyl(turret, 0.025, 0.03, 0.95, dark, -0.2, 0.28, -0.95, Math.PI / 2, 0, 0, 7);
+  // ATGM launcher on the left cheek
+  addBox(turret, 0.32, 0.3, 0.55, steel, -0.44, 0.34, -0.12);
+  for (let i = 0; i < 2; i++) addCyl(turret, 0.075, 0.075, 0.75, dark, -0.44, 0.3 + i * 0.14, -0.42, Math.PI / 2, 0, 0, 7);
+  // gunner sight, commander panorama and smoke launchers
+  addBox(turret, 0.28, 0.2, 0.3, steel, 0.34, 0.5, -0.08);
+  addBox(turret, 0.2, 0.14, 0.1, glass, 0.34, 0.5, -0.25, 0, 0, 0, false);
+  addCyl(turret, 0.12, 0.14, 0.18, dark, -0.28, 0.5, 0.08, 0, 0, 0, 10);
+  for (const sx of [-1, 1]) for (let i = 0; i < 3; i++) {
+    addCyl(turret, 0.045, 0.045, 0.24, dark, sx * 0.45, 0.4, 0.3 + i * 0.1, Math.PI / 2, 0, 0, 5);
+  }
+  addCyl(turret, 0.02, 0.02, 0.8, dark, 0.36, 0.66, 0.28, 0, 0, 0.08, 5);
+
+  batchGroupMeshes(turret);
+  batchGroupMeshes(root);
+  root.userData.turret = turret;
+  root.userData.wheels = wheels; root.userData.frontWheels = frontWheels;
   root.userData.spec = spec; root.userData.lightbar = null;
 }
 
@@ -517,93 +792,182 @@ function buildBus(root, spec, color) {
 
 function buildCar(root, spec, color, type) {
   const { w, l } = spec, L = l / 2, shape = spec.shape;
-  const isSports = shape === 'sports', isSuv = shape === 'suv', isVan = shape === 'van', isPickup = shape === 'pickup';
+  const isSports = shape === 'sports', isMuscle = shape === 'muscle';
+  const isHatch = shape === 'hatch', isSuv = shape === 'suv', isVan = shape === 'van';
+  const isPickup = shape === 'pickup', isWagon = shape === 'wagon', isJeep = shape === 'jeep';
   const r = spec.wheelR;
-  const paint = std(color, isSports ? 0.23 : 0.3, 0.46);
+  const paint = std(color, isSports || isMuscle ? 0.23 : 0.32, 0.46);
   const trim = darkMat();
   const glass = glassMat();
+  const chrome = chromeMat();
   const headMat = new THREE.MeshStandardMaterial({ color: 0xfff6dd, emissive: 0xfff0c0, emissiveIntensity: 1.15, roughness: 0.22 });
   const tailMat = new THREE.MeshStandardMaterial({ color: 0xc91c27, emissive: 0xff1d2c, emissiveIntensity: 0.95, roughness: 0.28 });
   const wheels = [], frontWheels = [];
   const P = {
-    sedan:   { belt: 0.94, roof: 1.43, nose: 0.58, tail: 0.84, bottom: 0.31, wsB: -0.42, wsT: -0.17, rr: 0.2, rwB: 0.4 },
-    compact: { belt: 0.9,  roof: 1.38, nose: 0.54, tail: 0.8,  bottom: 0.3,  wsB: -0.4,  wsT: -0.15, rr: 0.19, rwB: 0.4 },
-    sports:  { belt: 0.78, roof: 1.2,  nose: 0.36, tail: 0.7,  bottom: 0.27, wsB: -0.36, wsT: -0.1,  rr: 0.16, rwB: 0.37 },
-    suv:     { belt: 1.12, roof: 1.88, nose: 0.72, tail: 1.02, bottom: 0.36, wsB: -0.4,  wsT: -0.14, rr: 0.36, rwB: 0.47 },
-    pickup:  { belt: 1.03, roof: 1.72, nose: 0.66, tail: 1.0,  bottom: 0.36, wsB: -0.34, wsT: -0.11, rr: 0.02, rwB: 0.13 },
-    van:     { belt: 1.22, roof: 2.18, nose: 0.82, tail: 1.12, bottom: 0.36, wsB: -0.44, wsT: -0.2,  rr: 0.1,  rwB: 0.2 }
+    sedan:  { belt: 0.94, roof: 1.43, nose: 0.58, tail: 0.84, bottom: 0.31, wsB: -0.42, wsT: -0.17, rr: 0.2,  rwB: 0.4 },
+    hatch:  { belt: 0.9,  roof: 1.42, nose: 0.56, tail: 0.92, bottom: 0.3,  wsB: -0.4,  wsT: -0.14, rr: 0.32, rwB: 0.44 },
+    sports: { belt: 0.78, roof: 1.2,  nose: 0.36, tail: 0.7,  bottom: 0.27, wsB: -0.36, wsT: -0.1,  rr: 0.16, rwB: 0.37 },
+    muscle: { belt: 0.86, roof: 1.27, nose: 0.6,  tail: 0.84, bottom: 0.29, wsB: -0.3,  wsT: -0.03, rr: 0.17, rwB: 0.35 },
+    suv:    { belt: 1.12, roof: 1.88, nose: 0.72, tail: 1.02, bottom: 0.36, wsB: -0.4,  wsT: -0.14, rr: 0.36, rwB: 0.47 },
+    wagon:  { belt: 0.96, roof: 1.5,  nose: 0.62, tail: 0.94, bottom: 0.32, wsB: -0.4,  wsT: -0.13, rr: 0.44, rwB: 0.48 },
+    pickup: { belt: 1.03, roof: 1.72, nose: 0.66, tail: 1.0,  bottom: 0.36, wsB: -0.34, wsT: -0.11, rr: 0.02, rwB: 0.13 },
+    van:    { belt: 1.22, roof: 2.18, nose: 0.82, tail: 1.12, bottom: 0.36, wsB: -0.44, wsT: -0.2,  rr: 0.1,  rwB: 0.2 },
+    jeep:   { belt: 1.06, roof: 1.86, nose: 0.7,  tail: 0.98, bottom: 0.46, wsB: -0.34, wsT: -0.27, rr: 0.34, rwB: 0.38 }
   }[shape] || { belt: 0.94, roof: 1.43, nose: 0.58, tail: 0.84, bottom: 0.31, wsB: -0.42, wsT: -0.17, rr: 0.2, rwB: 0.4 };
 
-  const lowerPts = [
+  const lowerPts = isJeep ? [
+    [-L, P.bottom + 0.05], [-L + 0.04, P.nose], [-L * 0.9, P.nose + 0.06], [-L * 0.8, P.belt - 0.03],
+    [L * 0.96, P.belt - 0.02], [L - 0.02, P.tail], [L - 0.05, P.bottom],
+    [L * 0.82, P.bottom - 0.03], [-L * 0.82, P.bottom - 0.03], [-L + 0.05, P.bottom + 0.02]
+  ] : [
     [-L, P.bottom + 0.1], [-L + 0.05, P.nose], [-L * 0.78, P.nose + (P.belt - P.nose) * 0.42],
     [-L * 0.4, P.belt - 0.025], [L * 0.36, P.belt + 0.01], [L * 0.76, P.tail],
     [L - 0.03, P.tail - 0.06], [L - 0.1, P.bottom], [L * 0.62, P.bottom - 0.04],
     [-L * 0.62, P.bottom - 0.04], [-L + 0.1, P.bottom + 0.02]
   ];
-  root.add(sideProfileMesh(lowerPts, w, paint, 0.065));
+  root.add(sideProfileMesh(lowerPts, w, paint, isJeep ? 0.045 : 0.065));
 
   // greenhouse / cabin
   if (!isPickup) {
     const wsB = L * P.wsB, wsT = L * P.wsT, rr = L * P.rr, rwB = L * P.rwB;
     const ghPts = [[wsB, P.belt - 0.03], [wsT, P.roof], [rr, P.roof], [rwB, P.belt - 0.03]];
-    root.add(sideProfileMesh(ghPts, w * 0.88, glass, 0.035, false));
+    root.add(sideProfileMesh(ghPts, w * 0.88, glass, isJeep ? 0.02 : 0.035, false));
     // roof panel
     const roofLen = Math.max(0.6, rr - wsT);
     addBox(root, w * 0.82, 0.07, roofLen + 0.12, paint, 0, P.roof + 0.015, (wsT + rr) / 2);
-    // A/B/C pillars
+    // A/B/C pillars (estates, SUVs, off-roaders and vans get an extra D pillar)
+    const dPillar = isWagon || isSuv || isJeep || isVan;
     for (const sx of [-1, 1]) {
       addBox(root, 0.075, P.roof - P.belt + 0.1, 0.09, paint, sx * w * 0.435, (P.belt + P.roof) / 2, wsT - 0.03);
       addBox(root, 0.07, P.roof - P.belt + 0.1, 0.08, paint, sx * w * 0.435, (P.belt + P.roof) / 2, (wsT + rr) * 0.5);
-      addBox(root, 0.075, P.roof - P.belt + 0.1, 0.09, paint, sx * w * 0.435, (P.belt + P.roof) / 2, rr + 0.03);
+      addBox(root, 0.075, P.roof - P.belt + 0.1, 0.09, paint, sx * w * 0.435, (P.belt + P.roof) / 2, rr - 0.02);
+      if (dPillar) addBox(root, 0.075, P.roof - P.belt + 0.1, 0.09, paint, sx * w * 0.435, (P.belt + P.roof) / 2, rwB - 0.04);
       // window trim
-      addBox(root, 0.025, 0.035, Math.max(0.4, rwB - wsB), chromeMat(), sx * (w * 0.442), P.belt + 0.005, (wsB + rwB) / 2, 0, 0, 0, false);
+      addBox(root, 0.025, 0.035, Math.max(0.4, rwB - wsB), chrome, sx * (w * 0.442), P.belt + 0.005, (wsB + rwB) / 2, 0, 0, 0, false);
       // door seam + handle
       addBox(root, 0.02, P.belt - P.bottom - 0.1, 0.02, trim, sx * (w / 2 + 0.005), (P.bottom + P.belt) / 2 + 0.04, -L * 0.06, 0, 0, 0, false);
-      addBox(root, 0.035, 0.035, 0.17, chromeMat(), sx * (w / 2 + 0.025), P.belt - 0.12, -L * 0.02, 0, 0, 0, false);
-      addBox(root, 0.035, 0.035, 0.17, chromeMat(), sx * (w / 2 + 0.025), P.belt - 0.12, L * 0.23, 0, 0, 0, false);
+      addBox(root, 0.035, 0.035, 0.17, chrome, sx * (w / 2 + 0.025), P.belt - 0.12, -L * 0.02, 0, 0, 0, false);
+      addBox(root, 0.035, 0.035, 0.17, chrome, sx * (w / 2 + 0.025), P.belt - 0.12, L * 0.23, 0, 0, 0, false);
     }
     // windshield / rear glass frames
     addBox(root, w * 0.8, 0.035, 0.06, trim, 0, P.belt + 0.01, wsB - 0.02, 0, 0, 0, false);
     addBox(root, w * 0.8, 0.035, 0.06, trim, 0, P.roof - 0.02, rr + 0.02, 0, 0, 0, false);
+    // hatchback / estate rear wiper and roof lip
+    if (isHatch) {
+      addBox(root, w * 0.78, 0.07, 0.28, paint, 0, P.roof - 0.01, rr + 0.12);
+      addBox(root, 0.025, 0.05, 0.3, trim, 0.18, P.roof - 0.15, rr + 0.15, -0.35, 0, 0, false);
+    }
+    if (isWagon) {
+      addBox(root, w * 0.8, 0.055, 0.2, paint, 0, P.roof + 0.035, rr + 0.05);
+      for (const sx of [-1, 1]) addBox(root, 0.055, 0.06, l * 0.62, chrome, sx * w * 0.36, P.roof + 0.1, L * 0.04);
+      for (const zz of [-0.16, 0.08, 0.3]) addBox(root, w * 0.72, 0.04, 0.05, trim, 0, P.roof + 0.14, L * zz);
+    }
   } else {
     // pickup cab: front half glasshouse, open bed behind
-    const wsB = -L * 0.34, wsT = -L * 0.1, rr = L * 0.04, rwB = L * 0.16;
+    const wsB = -L * 0.34, wsT = -L * 0.11, rr = L * 0.04, rwB = L * 0.16;
     root.add(sideProfileMesh([[wsB, P.belt - 0.03], [wsT, P.roof], [rr, P.roof], [rwB, P.belt - 0.03]], w * 0.9, glass, 0.03, false));
-    addBox(root, w * 0.84, 0.08, (rr - wsT) + 0.14, paint, 0, P.roof + 0.02, (wsT + rr) / 2);
+    addBox(root, w * 0.84, 0.08, (rr - wsT) + 0.16, paint, 0, P.roof + 0.02, (wsT + rr) / 2);
     for (const sx of [-1, 1]) {
       addBox(root, 0.08, P.roof - P.belt + 0.1, 0.09, paint, sx * w * 0.44, (P.belt + P.roof) / 2, wsT - 0.02);
+      addBox(root, 0.07, P.roof - P.belt + 0.1, 0.08, paint, sx * w * 0.44, (P.belt + P.roof) / 2, (wsT + rr) * 0.5);
       addBox(root, 0.08, P.roof - P.belt + 0.1, 0.09, paint, sx * w * 0.44, (P.belt + P.roof) / 2, rr + 0.02);
     }
+    // rear cab glass
+    addBox(root, w * 0.72, P.roof - P.belt - 0.18, 0.04, glass, 0, (P.belt + P.roof) / 2, rwB + 0.02, 0, 0, 0, false);
     // bed walls, tailgate and floor
     addBox(root, w * 0.94, 0.12, l * 0.46, std(0x1b2024, 0.8), 0, P.belt - 0.02, L * 0.28);
     for (const sx of [-1, 1]) addBox(root, 0.08, 0.5, l * 0.46, paint, sx * w * 0.47, P.belt + 0.2, L * 0.28);
     addBox(root, w * 0.94, 0.5, 0.08, paint, 0, P.belt + 0.2, L * 0.5);
     addBox(root, 0.12, 0.5, l * 0.46, paint, -L * 0.06, P.belt + 0.2, L * 0.28);
+    // roll bar, bed toolbox and tailgate handle
+    const rbZ = L * 0.17;
+    for (const sx of [-1, 1]) addBox(root, 0.08, 0.62, 0.1, trim, sx * w * 0.4, P.belt + 0.26, rbZ);
+    addBox(root, w * 0.86, 0.08, 0.12, trim, 0, P.belt + 0.58, rbZ);
+    addBox(root, w * 0.72, 0.2, l * 0.11, std(0x2b3034, 0.72, 0.25), 0, P.belt + 0.17, L * 0.27);
+    addBox(root, 0.26, 0.04, 0.05, chrome, 0, P.belt + 0.22, L * 0.545, 0, 0, 0, false);
+    for (const sx of [-1, 1]) addBox(root, 0.16, 0.07, l * 0.36, trim, sx * (w / 2 + 0.07), P.bottom + 0.03, 0);
   }
 
-  // van cargo box
+  // van cargo box: tall panel van with sliding door, roof vent and rear barn doors
   if (isVan) {
     const boxPts = [[-L * 0.18, P.belt - 0.04], [-L * 0.1, P.roof], [L * 0.94, P.roof], [L * 0.97, P.belt - 0.04]];
     root.add(sideProfileMesh(boxPts, w, paint, 0.055));
     addBox(root, w * 0.9, 0.07, l * 0.82, std(0xd8dde0, 0.5, 0.25), 0, P.roof + 0.02, L * 0.36);
-    addBox(root, w + 0.02, 0.8, l * 0.5, std(0x3f4a53, 0.78), 0, P.belt + 0.5, L * 0.28, 0, 0, 0, false);
-    addBox(root, w + 0.03, 0.05, 0.05, trim, 0, P.belt + 0.9, L * 0.03);
-    for (const sx of [-1, 1]) for (const pz of [-0.12, 0.18, 0.44]) addBox(root, 0.07, P.roof - P.belt - 0.1, 0.09, paint, sx * (w / 2 + 0.015), (P.belt + P.roof) / 2, l * pz);
+    addBox(root, 0.72, 0.18, 0.9, std(0x8f979d, 0.55, 0.25), 0, P.roof + 0.13, -L * 0.12);
+    addBox(root, w * 0.72, 0.1, 0.5, std(0x2e353a, 0.6, 0.2), 0, P.roof + 0.1, L * 0.38);
+    for (const sx of [-1, 1]) {
+      // sliding door seam and panel crease
+      addBox(root, 0.03, P.roof - P.belt - 0.12, 0.05, trim, sx * (w / 2 + 0.02), (P.belt + P.roof) / 2, L * 0.08, 0, 0, 0, false);
+      addBox(root, 0.03, P.roof - P.belt - 0.12, 0.05, trim, sx * (w / 2 + 0.02), (P.belt + P.roof) / 2, L * 0.46, 0, 0, 0, false);
+      addBox(root, 0.04, 0.1, 0.26, trim, sx * (w / 2 + 0.03), P.belt + 0.22, L * 0.1, 0, 0, 0, false);
+      for (const pz of [-0.12, 0.2, 0.48]) addBox(root, 0.07, P.roof - P.belt - 0.1, 0.09, paint, sx * (w / 2 + 0.015), (P.belt + P.roof) / 2, l * pz);
+      // cargo rub strip
+      addBox(root, 0.06, 0.08, l * 0.72, std(0x2f363c, 0.72, 0.2), sx * (w / 2 + 0.025), P.belt + 0.02, L * 0.28, 0, 0, 0, false);
+    }
+    // rear barn door seam and handle
+    addBox(root, 0.04, P.roof - P.belt - 0.07, 0.04, trim, 0, (P.belt + P.roof) / 2, L * 0.955, 0, 0, 0, false);
+    addBox(root, 0.16, 0.05, 0.04, chrome, 0.28, P.belt + 0.36, L * 0.965, 0, 0, 0, false);
   }
 
   // hood/trunk crease lines
-  if (!isVan) {
+  if (!isVan && !isJeep) {
     addBox(root, w * 0.55, 0.02, 0.025, std(0xe9ecec, 0.4, 0.5), 0, P.nose + 0.015, -L * 0.62, 0, 0, 0, false);
-    addBox(root, w * 0.55, 0.02, 0.025, std(0xe9ecec, 0.4, 0.5), 0, P.tail - 0.01, L * 0.62, 0, 0, 0, false);
+    if (!isMuscle) addBox(root, w * 0.55, 0.02, 0.025, std(0xe9ecec, 0.4, 0.5), 0, P.tail - 0.01, L * 0.62, 0, 0, 0, false);
   }
   if (isSports) {
-    addBox(root, 0.3, 0.025, l * 0.26, std(0xf0ede4, 0.35, 0.35), 0, P.nose + 0.08, -L * 0.62);
-    addBox(root, w * 0.9, 0.06, 0.34, trim, 0, P.belt + 0.08, L * 0.46);
-    for (const sx of [-1, 1]) addBox(root, 0.08, 0.22, 0.3, trim, sx * w * 0.3, P.belt - 0.02, L * 0.42);
+    // low wedge supercar: splitter, hood vents, side intakes, rear wing and centre exhaust
+    addBox(root, 0.3, 0.025, l * 0.24, std(0xf0ede4, 0.35, 0.35), 0, P.nose + 0.07, -L * 0.6);
+    addBox(root, w * 0.96, 0.06, 0.3, trim, 0, P.bottom - 0.04, -L - 0.08);
+    addBox(root, w * 0.86, 0.055, 0.36, paint, 0, P.belt + 0.25, L * 0.47);
+    for (const sx of [-1, 1]) {
+      addBox(root, 0.07, 0.22, 0.16, trim, sx * w * 0.34, P.belt + 0.12, L * 0.44);
+      addBox(root, 0.035, 0.22, 0.44, trim, sx * (w / 2 + 0.012), P.belt - 0.24, L * 0.2, 0, 0, 0, false);
+    }
+    addCyl(root, 0.06, 0.06, 0.22, chrome, 0, P.bottom + 0.06, L + 0.12, Math.PI / 2, 0, 0, 8);
+  }
+  if (isMuscle) {
+    // muscle car: scoop, twin stripes, side vents, ducktail lip and twin exhausts
+    addBox(root, w * 0.34, 0.13, l * 0.24, trim, 0, P.nose + 0.12, -L * 0.52, -0.04, 0, 0);
+    addBox(root, w * 0.22, 0.025, 0.06, std(0x111418, 0.5), 0, P.nose + 0.19, -L * 0.72, 0, 0, 0, false);
+    const stripe = std(0xf1eee4, 0.38, 0.25);
+    for (const sx of [-0.115, 0.115]) {
+      addBox(root, 0.13, 0.016, l * 0.34, stripe, sx * w, P.nose + 0.105, -L * 0.5, 0, 0, 0, false);
+      addBox(root, 0.13, 0.016, Math.max(0.5, (P.rr - P.wsT) * L), stripe, sx * w, P.roof + 0.045, (P.wsT + P.rr) * L * 0.5, 0, 0, 0, false);
+    }
+    addBox(root, w * 0.9, 0.055, 0.2, trim, 0, P.tail + 0.04, L * 0.92);
+    for (const sx of [-1, 1]) {
+      for (let i = 0; i < 3; i++) addBox(root, 0.035, 0.065, 0.28, trim, sx * (w / 2 + 0.012), P.belt - 0.28, -L * 0.28 + i * 0.1, 0, 0, 0, false);
+      addCyl(root, 0.06, 0.065, 0.26, chrome, sx * w * 0.26, P.bottom + 0.04, L + 0.13, Math.PI / 2, 0, 0, 8);
+    }
+  }
+  if (isSuv) {
+    addBox(root, w * 0.84, 0.06, 0.24, paint, 0, P.roof + 0.06, L * P.rwB + 0.13);
+    for (const sx of [-1, 1]) addBox(root, 0.16, 0.08, l * 0.42, trim, sx * (w / 2 + 0.035), P.bottom + 0.04, 0);
+  }
+  if (isJeep) {
+    // off-roader: round lamps, grille slats, bull bar, wide flares, side steps,
+    // roof rack, rear spare wheel and a snorkel up the windscreen pillar
+    for (const sx of [-1, 1]) {
+      addBox(root, 0.34, 0.07, l * 0.5, trim, sx * (w / 2 + 0.09), P.bottom - 0.04, 0);
+      addBox(root, 0.06, 0.58, 0.08, trim, sx * w * 0.3, P.nose + 0.08, -L - 0.16);
+    }
+    addBox(root, w * 0.7, 0.08, 0.09, trim, 0, P.nose + 0.2, -L - 0.16);
+    addBox(root, w * 0.7, 0.08, 0.09, trim, 0, P.nose - 0.08, -L - 0.16);
+    for (let i = -2; i <= 2; i++) addBox(root, 0.045, 0.25, 0.06, trim, i * w * 0.07, P.nose - 0.1, -L - 0.055, 0, 0, 0, false);
+    // roof rack basket
+    for (const sx of [-1, 1]) addBox(root, 0.06, 0.09, l * 0.5, trim, sx * w * 0.37, P.roof + 0.16, L * 0.03);
+    for (const zz of [-0.18, 0.02, 0.22]) addBox(root, w * 0.78, 0.05, 0.05, trim, 0, P.roof + 0.2, L * zz);
+    // snorkel
+    addBox(root, 0.1, P.roof - P.belt, 0.1, trim, w * 0.43, (P.belt + P.roof) / 2 + 0.1, L * P.wsT - 0.08);
+    addBox(root, 0.16, 0.14, 0.24, trim, w * 0.43, P.roof + 0.13, L * P.wsT - 0.05);
+    // spare wheel on tailgate
+    const spare = new THREE.Mesh(makeWheelGeometry(r * 0.96, 0.24), wheelMat());
+    spare.castShadow = true; spare.rotation.y = Math.PI / 2;
+    spare.position.set(0, P.belt + 0.2, L + 0.2); root.add(spare);
   }
   if (isSuv || isPickup) {
-    for (const sx of [-1, 1]) addBox(root, 0.06, 0.06, l * 0.44, chromeMat(), sx * w * 0.36, P.roof + 0.08, 0);
-    addBox(root, w * 0.7, 0.1, l * 0.2, std(0x1b2024, 0.8), 0, P.roof + 0.08, L * 0.05); // roof rack
+    for (const sx of [-1, 1]) addBox(root, 0.06, 0.06, l * 0.44, chrome, sx * w * 0.36, P.roof + 0.08, 0);
+    addBox(root, w * 0.7, 0.1, l * 0.2, std(0x1b2024, 0.8), 0, P.roof + 0.08, L * 0.05);
   }
 
   // bumpers, grille, lights
@@ -611,26 +975,30 @@ function buildCar(root, spec, color, type) {
   addBox(root, w * 0.96, 0.2, 0.25, trim, 0, P.bottom + 0.12, L + 0.05);
   addBox(root, w * 0.42, 0.17, 0.07, trim, 0, P.nose - 0.05, -L - 0.06, 0, 0, 0, false);
   for (const sx of [-1, 1]) {
-    addBox(root, w * 0.24, 0.14, 0.07, headMat, sx * w * 0.32, P.nose - 0.02, -L - 0.055, 0, 0, 0, false);
+    if (isJeep) {
+      addCyl(root, 0.16, 0.16, 0.09, headMat, sx * w * 0.3, P.nose - 0.02, -L - 0.085, Math.PI / 2, 0, 0, 14, false);
+    } else {
+      addBox(root, w * 0.24, 0.14, 0.07, headMat, sx * w * 0.32, P.nose - 0.02, -L - 0.055, 0, 0, 0, false);
+    }
     addBox(root, w * 0.23, 0.16, 0.07, tailMat, sx * w * 0.32, P.tail - 0.02, L + 0.05, 0, 0, 0, false);
-    addBox(root, 0.045, 0.055, l * 0.8, chromeMat(), sx * (w / 2 + 0.008), P.belt - 0.2, 0, 0, 0, 0, false);
-    addBox(root, 0.18, 0.1, 0.2, paint, sx * (w / 2 + 0.09), P.belt - 0.03, isVan ? -L * 0.42 : -L * 0.19); // mirror
+    addBox(root, 0.045, 0.055, l * 0.8, chrome, sx * (w / 2 + 0.008), P.belt - 0.2, 0, 0, 0, 0, false);
+    addBox(root, 0.18, 0.1, 0.2, paint, sx * (w / 2 + 0.09), P.belt - 0.03, isVan ? -L * 0.42 : isPickup ? -L * 0.3 : -L * 0.19); // mirror
   }
   addBox(root, 0.5, 0.12, 0.035, std(0xe8e8e0, 0.6), 0, P.bottom + 0.12, -L - 0.19);
   addBox(root, 0.5, 0.12, 0.035, std(0xe8e8e0, 0.6), 0, P.bottom + 0.22, L + 0.19);
 
   // wheels and fender lips
-  const axle = isPickup ? 0.3 : isSuv ? 0.31 : 0.31;
+  const axle = isPickup ? 0.3 : isJeep ? 0.325 : isWagon ? 0.32 : 0.31;
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
     const wz = sz * l * axle;
-    const wh = makeWheel(root, sx * (w / 2 - 0.045), r, wz, r, isSports ? 0.27 : 0.25);
+    const wh = makeWheel(root, sx * (w / 2 - 0.045), r, wz, r, (isSports || isMuscle) ? 0.28 : isJeep ? 0.29 : 0.25);
     wheels.push(wh); if (sz < 0) frontWheels.push(wh);
-    addBox(root, 0.055, r * 1.35, r * 2.25, trim, sx * (w / 2 + 0.005), r * 1.15, wz, 0, 0, 0, false);
+    const flareW = isJeep ? 0.13 : 0.055;
+    addBox(root, flareW, r * (isJeep ? 1.5 : 1.35), r * (isJeep ? 2.5 : 2.25), trim, sx * (w / 2 + 0.005 + (isJeep ? 0.03 : 0)), r * (isJeep ? 1.08 : 1.15), wz, 0, 0, 0, false);
   }
   root.userData.wheels = wheels; root.userData.frontWheels = frontWheels;
   return { paint, trim, headMat, tailMat };
 }
-
 export function createVehicleMesh(type, opts = {}) {
   const spec = VEHICLE_SPECS[type] || VEHICLE_SPECS.sedan;
   const color = opts.color ?? spec.color;
@@ -648,6 +1016,17 @@ export function createVehicleMesh(type, opts = {}) {
     return root;
   }
 
+  if (shape === 'btr') {
+    buildBTR(root, spec, type, color);
+    roofLocal = 2.2;
+    batchGroupMeshes(root);
+    root.userData.spec = spec;
+    root.userData.wheels = root.userData.wheels || [];
+    root.userData.frontWheels = root.userData.frontWheels || [];
+    root.userData.lightbar = null;
+    return root;
+  }
+
   if (shape === 'bus') {
     buildBus(root, spec, color);
     roofLocal = 3.05;
@@ -658,7 +1037,7 @@ export function createVehicleMesh(type, opts = {}) {
   }
 
   mats = buildCar(root, spec, color, type);
-  const P = { sedan: 1.43, compact: 1.38, sports: 1.2, suv: 1.88, pickup: 1.72, van: 2.18 }[shape] || 1.43;
+  const P = { sedan: 1.43, hatch: 1.42, sports: 1.2, muscle: 1.27, suv: 1.88, wagon: 1.5, pickup: 1.72, van: 2.18, jeep: 1.86 }[shape] || 1.43;
   roofLocal = P;
 
   // paint stripe / livery
@@ -758,46 +1137,125 @@ export function createPlaneMesh(livery = 0xf0f2f1, opts = {}) {
   return root;
 }
 
-// Su-24 style strike fighter: swept wings, twin afterburners, pylons and missiles.
+// Su-24M style strike fighter. Built around a welded side-profile fuselage so the
+// nose, cockpit hump, spine and tail boom read as one aerodynamic shape, with
+// tapered swept wings, twin afterburners, canted fins and underwing stores.
 export function createJetMesh(opts = {}) {
   const root = new THREE.Group();
-  const camo = std(opts.color ?? 0x5b6449, 0.5, 0.35);
-  const camo2 = std(0x39402f, 0.55, 0.3);
-  const dark = std(0x1c2022, 0.55, 0.4);
+  const base = new THREE.Color(opts.color ?? 0x5d6549);
+  const camo = std(base.getHex(), 0.52, 0.32);
+  const camo2 = std(base.clone().multiplyScalar(0.66).getHex(), 0.58, 0.28);
+  const camo3 = std(base.clone().multiplyScalar(1.22).getHex(), 0.48, 0.34);
+  const metal = std(0x737a6a, 0.4, 0.55);
+  const dark = std(0x171b1c, 0.55, 0.45);
+  const rubber = std(0x0f1110, 0.96, 0.04);
   const glass = glassMat();
-  const bodyY = 1.7;
-  addCapsule(root, 0.62, 7.0, camo, 0, bodyY, 0.2, 1, 0.9, 1, 18);
-  addSphere(root, 0.62, camo, 0, bodyY, -3.55, 1, 0.86, 1.5, 16);
-  addCyl(root, 0.6, 0.24, 2.8, camo, 0, bodyY + 0.05, 4.8, Math.PI / 2, 0, 0, 16);
-  // cockpit
-  addSphere(root, 0.52, glass, 0, bodyY + 0.3, -3.0, 1, 0.75, 1.1, 14);
-  addBox(root, 0.85, 0.06, 0.9, dark, 0, bodyY + 0.63, -3.0, 0.08, 0, 0, false);
-  // variable-geometry wings (swept)
-  for (const sx of [-1, 1]) {
-    const wing = addBox(root, 4.8, 0.13, 1.8, camo, sx * 3.0, bodyY - 0.12, 0.4, 0, sx * -0.52, 0);
-    addBox(root, 0.9, 0.11, 1.4, camo2, sx * 5.25, bodyY - 0.12, 1.15, 0, sx * -0.52, 0);
-    addCyl(root, 0.42, 0.38, 1.6, dark, sx * 1.15, bodyY - 0.38, 2.0, Math.PI / 2, 0, 0, 14);
-    addCyl(root, 0.31, 0.31, 0.1, std(0x111315, 0.4, 0.5), sx * 1.15, bodyY - 0.38, 1.18, Math.PI / 2, 0, 0, 12);
-    // pylons + missiles
-    for (const pz of [-0.8, 0.4]) {
-      addBox(root, 0.12, 0.25, 0.7, dark, sx * 2.6, bodyY - 0.36, pz);
-      addCyl(root, 0.12, 0.12, 2.4, std(0xd8d8cf, 0.45, 0.3), sx * 2.6, bodyY - 0.5, pz - 0.35, Math.PI / 2, 0, 0, 8);
-      addCyl(root, 0.12, 0.03, 0.4, std(0x9a9a90, 0.5, 0.3), sx * 2.6, bodyY - 0.5, pz - 1.72, Math.PI / 2, 0, 0, 8);
-    }
-    addBox(root, 0.1, 0.08, 1.2, dark, sx * 0.9, bodyY + 0.5, 3.8);
-  }
-  // twin tail fins
-  for (const sx of [-1, 1]) addBox(root, 0.13, 1.6, 1.1, camo, sx * 0.8, bodyY + 1.1, 4.15, -0.25, 0, sx * 0.1);
-  addBox(root, 2.2, 0.1, 0.8, camo, 0, bodyY + 0.55, 4.3);
-  // landing gear
+  const wingMat = camo.clone(); wingMat.side = THREE.DoubleSide;
+  const finMat = camo.clone(); finMat.side = THREE.DoubleSide;
   const wheels = [];
-  addCyl(root, 0.06, 0.06, 0.85, dark, 0, 0.75, -2.9, 0, 0, 0, 8);
-  wheels.push(makeWheel(root, 0, 0.3, -2.9, 0.3, 0.18));
-  for (const sx of [-1, 1]) { addCyl(root, 0.06, 0.06, 0.75, dark, sx * 1.15, 0.68, 0.5, 0, 0, 0, 8); wheels.push(makeWheel(root, sx * 1.15, 0.3, 0.5, 0.3, 0.18)); }
-  addSphere(root, 0.09, basic(0xff3b3b), -4.6, bodyY + 0.05, 0.2, 1, 1, 1, 6);
-  addSphere(root, 0.09, basic(0x39ff78), 4.6, bodyY + 0.05, 0.2, 1, 1, 1, 6);
+
+  // ------------------------------------------------------------------ fuselage
+  const fuselage = sideProfileMesh([
+    [-5.15, 1.38], [-4.7, 1.3], [-3.7, 1.25], [-2.4, 1.27], [-1.1, 1.31],
+    [1.2, 1.37], [3.2, 1.53], [4.5, 1.78], [5.02, 2.06],
+    [5.06, 2.34], [4.6, 2.46], [3.5, 2.38], [2.1, 2.18], [0.8, 2.14],
+    [-0.35, 2.26], [-1.35, 2.5], [-2.15, 2.62], [-2.9, 2.56],
+    [-3.5, 2.3], [-3.95, 1.99], [-4.6, 1.66]
+  ], 1.46, camo, 0.05);
+  root.add(fuselage);
+  // pointed radome and pitot boom
+  addCyl(root, 0.6, 0.16, 0.95, camo, 0, 1.76, -5.32, Math.PI / 2, 0, 0, 16);
+  addCyl(root, 0.045, 0.02, 1.15, metal, 0, 1.86, -6.15, Math.PI / 2, 0, 0, 8);
+  addCyl(root, 0.03, 0.03, 0.24, dark, 0, 1.86, -6.72, Math.PI / 2, 0, 0, 6);
+  // canopy: two framed bubbles, side-by-side crew
+  for (const sx of [-1, 1]) {
+    addSphere(root, 0.4, glass, sx * 0.37, 2.5, -2.7, 0.78, 0.46, 0.92, 14);
+    addBox(root, 0.05, 0.34, 0.7, camo2, sx * 0.72, 2.48, -2.7, 0.06, sx * 0.08, 0, false);
+  }
+  addBox(root, 1.0, 0.07, 0.1, camo2, 0, 2.75, -2.25, 0.06, 0, 0, false);
+  addBox(root, 0.07, 0.4, 0.08, camo2, 0, 2.5, -2.05, 0, 0, 0, false);
+  addBox(root, 0.86, 0.12, 0.6, camo2, 0, 2.62, -3.05, 0.2, 0, 0, false);
+  // nose avionics bay and refuelling probe
+  addBox(root, 0.56, 0.22, 0.9, camo2, 0, 1.6, -4.15);
+  addCyl(root, 0.035, 0.035, 0.72, metal, -0.2, 2.12, -3.6, 0.55, 0, -0.7, 6);
+  // dorsal spine, airbrakes and panel lines
+  addBox(root, 0.62, 0.18, 3.0, camo2, 0, 2.55, 1.5);
+  addBox(root, 0.9, 0.06, 1.25, camo3, -0.25, 2.5, 2.35, 0, 0, 0, false);
+  addBox(root, 0.9, 0.06, 1.25, camo3, 0.25, 2.5, 2.35, 0, 0, 0, false);
+  // side intakes with dark trunks
+  for (const sx of [-1, 1]) {
+    addBox(root, 0.46, 0.55, 2.35, camo, sx * 0.86, 1.5, 0.75);
+    addBox(root, 0.34, 0.36, 0.1, dark, sx * 0.88, 1.52, -0.45, 0, 0, 0, false);
+    addBox(root, 0.06, 0.32, 1.9, camo2, sx * 1.1, 1.5, 0.85, 0, 0, 0, false);
+  }
+  // twin engines, afterburner cans and exhaust nozzles
+  for (const sx of [-1, 1]) {
+    addCyl(root, 0.37, 0.32, 2.7, dark, sx * 0.5, 1.5, 3.3, Math.PI / 2, 0, 0, 14);
+    addCyl(root, 0.44, 0.4, 0.5, metal, sx * 0.5, 1.5, 4.7, Math.PI / 2, 0, 0, 16);
+    addCyl(root, 0.35, 0.35, 0.1, basic(0xff9a4a), sx * 0.5, 1.5, 4.96, Math.PI / 2, 0, 0, 12, false);
+    addBox(root, 0.16, 0.12, 0.9, metal, sx * 0.5, 1.9, 4.3);
+  }
+
+  // ------------------------------------------------------------------ wings
+  for (const sx of [-1, 1]) {
+    // pivoting glove and the swept outer panel
+    addBox(root, 0.72, 0.3, 2.3, camo2, sx * 0.92, 1.72, -0.15);
+    const wing = wingMesh(3.75, 2.85, 1.15, 2.25, 0.15, wingMat, -0.07);
+    wing.position.set(sx * 1.02, 1.78, -0.5); wing.scale.x = sx;
+    root.add(wing);
+    // wing fences and flap-track fairings
+    addBox(root, 0.08, 0.2, 1.6, camo3, sx * 2.15, 1.83, 0.55, 0, 0, 0, false);
+    for (const z of [0.1, 0.8]) addBox(root, 0.16, 0.2, 0.55, camo2, sx * 3.05, 1.7, z);
+    // wingtip rail and R-73
+    addBox(root, 0.14, 0.14, 1.0, dark, sx * 4.72, 1.79, 0.9);
+    addCyl(root, 0.08, 0.08, 1.25, std(0xd9d9cf, 0.45, 0.3), sx * 4.72, 1.76, 0.1, Math.PI / 2, 0, 0, 8);
+    // pylons: two heavy stores inboard and rocket pods outboard
+    for (const [px, pz] of [[2.1, 0.15], [3.25, 0.45]]) {
+      addBox(root, 0.16, 0.3, 0.85, dark, sx * px, 1.62, pz);
+      if (px < 2.5) {
+        addCyl(root, 0.14, 0.14, 2.5, std(0xd8d8ce, 0.45, 0.32), sx * px, 1.45, pz - 0.55, Math.PI / 2, 0, 0, 9);
+        addCyl(root, 0.14, 0.035, 0.45, std(0x9a9a90, 0.5, 0.3), sx * px, 1.45, pz - 2.0, Math.PI / 2, 0, 0, 9);
+        addBox(root, 0.05, 0.3, 0.5, metal, sx * px, 1.48, pz + 0.75, 0, 0, 0, false);
+      } else {
+        addCyl(root, 0.27, 0.27, 1.35, camo2, sx * px, 1.45, pz - 0.15, Math.PI / 2, 0, 0, 12);
+        addCyl(root, 0.2, 0.2, 0.08, dark, sx * px, 1.45, pz - 0.86, Math.PI / 2, 0, 0, 10, false);
+      }
+    }
+    // underwing drop tank on the inner station, offset behind the missile
+    addCapsule(root, 0.24, 1.7, camo3, sx * 1.55, 1.5, 0.95, 1, 1, 1, 12);
+  }
+
+  // ------------------------------------------------------------------ tail
+  for (const sx of [-1, 1]) {
+    const tail = wingMesh(1.95, 1.3, 0.62, 0.55, 0.12, wingMat);
+    tail.position.set(sx * 0.62, 2.02, 4.05); tail.scale.x = sx;
+    root.add(tail);
+    // canted twin fins with separate rudders
+    addBox(root, 0.14, 1.85, 1.3, finMat, sx * 0.98, 3.02, 3.95, -0.3, 0, sx * 0.15);
+    addBox(root, 0.16, 0.8, 1.05, camo2, sx * 1.03, 3.6, 4.22, -0.3, 0, sx * 0.15);
+    addBox(root, 0.18, 0.18, 0.45, metal, sx * 1.18, 3.96, 4.4, -0.3, 0, sx * 0.15, false);
+  }
+  addBox(root, 1.25, 0.2, 0.5, camo2, 0, 2.42, 4.25);
+  addCyl(root, 0.1, 0.05, 1.3, metal, 0, 2.24, 4.95, Math.PI / 2, 0, 0, 8);
+  addBox(root, 0.7, 0.1, 0.08, dark, 0, 2.1, 4.85, 0, 0, 0, false);
+
+  // ------------------------------------------------------------------ landing gear
+  const gear = (x, z, len, r) => {
+    addCyl(root, 0.07, 0.07, len, metal, x, len / 2 + 0.35, z, 0, 0, 0, 8);
+    addBox(root, 0.12, 0.1, 0.2, dark, x, 0.4, z);
+    wheels.push(makeWheel(root, x, 0.34, z, r, 0.2));
+  };
+  gear(0, -3.75, 0.95, 0.3);
+  for (const sx of [-1, 1]) gear(sx * 1.3, 0.85, 0.8, 0.34);
+
+  // nav lights, anti-collision beacon and formation strips
+  addSphere(root, 0.1, basic(0xff3b3b), -4.75, 1.85, 1.0, 1, 1, 1, 6);
+  addSphere(root, 0.1, basic(0x39ff78), 4.75, 1.85, 1.0, 1, 1, 1, 6);
+  addSphere(root, 0.09, basic(0xffd36a), 0, 2.7, 2.9, 1, 1, 1, 6);
+  addBox(root, 0.05, 0.04, 0.55, basic(0x9fe7ff), 0, 2.75, -1.4, 0, 0, 0, false);
+
   batchGroupMeshes(root);
-  root.userData.spec = { name: 'Су-24М', w: 10.5, l: 10.5, h: 3.4, type: 'jet' };
+  root.userData.spec = { name: 'Су-24М', w: 10.5, l: 10.9, h: 3.6, type: 'jet' };
   root.userData.wheels = wheels;
   return root;
 }
@@ -858,52 +1316,130 @@ export function createHeliMesh(police = false, opts = {}) {
   return root;
 }
 
-// Ka-52 style attack helicopter with coaxial rotors, stub wings and rocket pods.
+// Ka-52 "Alligator": side-by-side cockpit, angular fuselage, coaxial
+// three-blade rotors, stub wings with six Vikhr tubes and a 30 mm cannon.
 export function createAttackHeliMesh(opts = {}) {
   const root = new THREE.Group();
-  const camo = std(opts.color ?? 0x3e4934, 0.5, 0.35);
-  const camo2 = std(0x2a3226, 0.6, 0.3);
-  const dark = std(0x171b18, 0.6, 0.4);
+  const base = new THREE.Color(opts.color ?? 0x424b35);
+  const camo = std(base.getHex(), 0.54, 0.3);
+  const camo2 = std(base.clone().multiplyScalar(0.66).getHex(), 0.62, 0.26);
+  const camo3 = std(base.clone().multiplyScalar(1.2).getHex(), 0.48, 0.34);
+  const dark = std(0x151916, 0.7, 0.32);
+  const metal = std(0x656d5b, 0.4, 0.56);
   const glass = glassMat();
-  addCapsule(root, 0.66, 1.55, camo, 0, 1.62, -0.25, 0.92, 0.86, 1.3, 18);
-  addSphere(root, 0.58, glass, 0, 1.7, -1.05, 0.92, 0.76, 1.0, 16);
-  addBox(root, 1.25, 0.28, 1.1, camo2, 0, 1.2, 0.2);
-  // stub wings with rocket pods
+  const wingMat = camo.clone(); wingMat.side = THREE.DoubleSide;
+  const bladeMat = dark.clone(); bladeMat.side = THREE.DoubleSide;
+  const wheels = [];
+
+  // ------------------------------------------------------------------ fuselage
+  const fuselage = sideProfileMesh([
+    [-3.55, 1.5], [-3.4, 1.18], [-2.8, 1.02], [-1.8, 1.0], [-0.6, 1.05],
+    [1.2, 1.12], [2.4, 1.28], [3.45, 1.5], [3.76, 1.8], [3.7, 2.05],
+    [3.2, 2.18], [1.8, 2.16], [0.6, 2.25], [-0.8, 2.45], [-1.9, 2.55],
+    [-2.7, 2.42], [-3.22, 2.1], [-3.45, 1.8]
+  ], 1.5, camo, 0.05);
+  root.add(fuselage);
+  // stepped side armour and camo panels
   for (const sx of [-1, 1]) {
-    addBox(root, 1.7, 0.1, 0.75, camo, sx * 1.0, 1.52, 0.0);
-    addCyl(root, 0.2, 0.2, 0.85, dark, sx * 1.85, 1.42, -0.05, 0, 0, Math.PI / 2, 12);
-    for (let i = 0; i < 3; i++) addCyl(root, 0.055, 0.055, 0.1, std(0x111311, 0.5, 0.3), sx * 1.85, 1.42 + (i - 1) * 0.12, -0.48, Math.PI / 2, 0, 0, 6);
-    addCyl(root, 0.08, 0.08, 1.7, std(0x9a9a8a, 0.5, 0.3), sx * 1.65, 1.2, 0.2, Math.PI / 2, 0, 0, 8);
+    addBox(root, 0.18, 0.72, 3.3, camo2, sx * 0.82, 1.5, 0.35);
+    addBox(root, 0.12, 0.3, 1.0, camo3, sx * 0.86, 1.72, 1.35, 0, 0, 0, false);
+    addBox(root, 0.12, 0.22, 0.7, camo3, sx * 0.87, 1.18, -0.8, 0, 0, 0, false);
   }
-  // tail
-  addCyl(root, 0.15, 0.24, 3.5, camo, 0, 1.7, 2.9, Math.PI / 2, 0, 0, 12);
-  for (const sx of [-1, 1]) addBox(root, 0.1, 1.2, 0.8, camo, sx * 0.5, 2.15, 4.35, -0.35, 0, sx * 0.12);
-  addBox(root, 1.9, 0.08, 0.5, camo, 0, 1.78, 4.0);
-  // landing gear
+  // side-by-side cockpit: two glazed bubbles, a forward windshield and frames
   for (const sx of [-1, 1]) {
-    addCyl(root, 0.06, 0.06, 0.75, dark, sx * 0.6, 0.62, 0.4, 0, 0, 0, 8);
-    wheelsPush(root, sx * 0.6, 0.3, 0.4);
+    addSphere(root, 0.48, glass, sx * 0.37, 2.45, -2.28, 0.82, 0.52, 0.98, 14);
+    addBox(root, 0.06, 0.42, 0.95, camo2, sx * 0.76, 2.38, -2.2, 0.1, sx * 0.08, 0, false);
+    // slanted forward panes, so the nose reads as a cockpit from the front
+    addBox(root, 0.5, 0.46, 0.1, glass, sx * 0.34, 2.47, -2.86, 0.34, 0, sx * 0.05, false);
+    addBox(root, 0.035, 0.46, 0.09, camo2, sx * 0.62, 2.46, -2.86, 0.34, 0, sx * 0.05, false);
   }
-  wheelsPush(root, 0, 0.3, -1.4);
-  // coaxial rotors: two stacked, counter-rotating
-  addCyl(root, 0.14, 0.18, 1.1, dark, 0, 2.55, -0.2, 0, 0, 0, 10);
-  const rotor = new THREE.Group(); rotor.position.set(0, 2.86, -0.2); root.add(rotor);
-  const rotor2 = new THREE.Group(); rotor2.position.set(0, 3.04, -0.2); root.add(rotor2);
-  for (const r of [rotor, rotor2]) {
+  addBox(root, 1.12, 0.08, 0.12, camo2, 0, 2.69, -2.84, 0.3, 0, 0, false);
+  addBox(root, 0.06, 0.5, 0.09, camo2, 0, 2.44, -2.84, 0.32, 0, 0, false);
+  addBox(root, 0.05, 0.34, 0.06, camo2, 0, 2.43, -1.72, 0, 0, 0, false);
+  addBox(root, 1.12, 0.1, 0.12, camo2, 0, 2.79, -1.62, 0.04, 0, 0, false);
+  // nose sensor turret, FLIR and cannon
+  addSphere(root, 0.34, dark, 0, 1.55, -3.35, 1, 0.9, 1, 12);
+  addBox(root, 0.34, 0.24, 0.3, glass, 0, 1.55, -3.64, 0, 0, 0, false);
+  addBox(root, 0.42, 0.2, 0.5, camo2, 0, 1.3, -3.2);
+  addBox(root, 0.34, 0.32, 0.7, metal, 0.82, 1.32, -1.45);
+  addCyl(root, 0.07, 0.08, 1.65, dark, 0.82, 1.32, -2.55, Math.PI / 2, 0, 0, 8);
+  addCyl(root, 0.1, 0.1, 0.3, metal, 0.82, 1.32, -3.45, Math.PI / 2, 0, 0, 8);
+  // exhausts with IR-suppressor boxes
+  for (const sx of [-1, 1]) {
+    addCyl(root, 0.26, 0.3, 0.55, dark, sx * 0.58, 1.68, 2.55, Math.PI / 2, 0, 0, 12);
+    addBox(root, 0.42, 0.38, 0.5, camo2, sx * 0.58, 1.72, 2.2);
+  }
+  // dorsal spine and service panels
+  addBox(root, 0.5, 0.16, 2.1, camo2, 0, 2.42, 1.15);
+  addBox(root, 0.34, 0.1, 1.1, camo3, 0, 2.32, 1.25, 0, 0, 0, false);
+
+  // ------------------------------------------------------------------ stub wings
+  for (const sx of [-1, 1]) {
+    const wing = wingMesh(1.95, 1.4, 0.85, 0.18, 0.16, wingMat, 0.05);
+    wing.position.set(sx * 0.72, 1.96, 0.22); wing.scale.x = sx;
+    root.add(wing);
+    addBox(root, 0.5, 0.22, 1.5, camo2, sx * 1.2, 1.92, 0.3);
+    // inner pylon: six Vikhr tubes in two rows
+    addBox(root, 0.18, 0.2, 0.95, dark, sx * 1.62, 1.8, 0.28);
     for (let i = 0; i < 3; i++) {
-      const blade = addBox(r, 4.6, 0.04, 0.22, dark, 0, 0, 0, 0, i * Math.PI * 2 / 3, 0);
-      blade.geometry.translate(2.3, 0, 0);
+      addCyl(root, 0.07, 0.07, 1.55, metal, sx * 1.62, 1.62 + i * 0.12, 0.0, Math.PI / 2, 0, 0, 7);
+      addCyl(root, 0.09, 0.03, 0.22, camo3, sx * 1.62, 1.62 + i * 0.12, -0.85, Math.PI / 2, 0, 0, 7);
     }
-    addBox(r, 0.4, 0.08, 0.4, dark, 0, 0, 0, 0, 0, 0, false);
+    // outer pylon: B-8 rocket pod
+    addBox(root, 0.2, 0.2, 0.85, dark, sx * 2.38, 1.8, 0.32);
+    addCyl(root, 0.28, 0.28, 1.25, camo2, sx * 2.38, 1.58, 0.1, Math.PI / 2, 0, 0, 12);
+    addCyl(root, 0.21, 0.21, 0.06, dark, sx * 2.38, 1.58, -0.56, Math.PI / 2, 0, 0, 10, false);
+    // wingtip chaff/flare pod
+    addCyl(root, 0.14, 0.16, 0.65, dark, sx * 2.92, 1.96, 0.34, Math.PI / 2, 0, 0, 10);
   }
-  // sensors and lights
-  addSphere(root, 0.16, dark, 0, 1.25, -1.25, 1, 1, 1, 10);
-  addSphere(root, 0.08, basic(0xff3b3b), -0.62, 1.35, 0.35, 1, 1, 1, 6);
-  addSphere(root, 0.08, basic(0x3cff7a), 0.62, 1.35, 0.35, 1, 1, 1, 6);
+
+  // ------------------------------------------------------------------ tail
+  for (const sx of [-1, 1]) {
+    addBox(root, 0.13, 1.35, 0.95, camo, sx * 0.58, 2.32, 3.35, -0.28, 0, sx * 0.2);
+    addBox(root, 0.15, 0.55, 0.72, camo2, sx * 0.62, 2.82, 3.57, -0.28, 0, sx * 0.2);
+  }
+  addBox(root, 2.05, 0.1, 0.55, camo, 0, 2.1, 3.22);
+  addBox(root, 0.4, 0.18, 0.7, camo2, 0, 2.04, 3.62);
+  addCyl(root, 0.05, 0.05, 1.0, metal, 0, 2.12, 3.9, Math.PI / 2, 0, 0, 6);
+  // antennas
+  for (const sx of [-1, 1]) addCyl(root, 0.016, 0.016, 1.0, dark, sx * 0.6, 2.5, 0.55, 0, 0, sx * 0.16, 4);
+  addCyl(root, 0.02, 0.02, 0.8, dark, 0, 2.1, -2.9, 0.5, 0, 0, 4);
+
+  // ------------------------------------------------------------------ rotors
+  addCyl(root, 0.2, 0.28, 1.0, dark, 0, 2.72, 0.08, 0, 0, 0, 12);
+  addCyl(root, 0.36, 0.36, 0.16, metal, 0, 3.02, 0.08, 0, 0, 0, 14);
+  const rotor = new THREE.Group(); rotor.position.set(0, 3.14, 0.08); root.add(rotor);
+  const rotor2 = new THREE.Group(); rotor2.position.set(0, 3.36, 0.08); root.add(rotor2);
+  for (const [r, dir] of [[rotor, 1], [rotor2, -1]]) {
+    for (let i = 0; i < 3; i++) {
+      const blade = wingMesh(5.9, 0.56, 0.36, 0.04, 0.07, bladeMat);
+      blade.rotation.y = i * Math.PI * 2 / 3;
+      r.add(blade);
+      // blade grip and pitch horn
+      addCyl(r, 0.13, 0.13, 0.26, metal, Math.cos(i * Math.PI * 2 / 3) * 0.55, 0, -Math.sin(i * Math.PI * 2 / 3) * 0.55, 0, 0, 0, 8);
+    }
+    addCyl(r, 0.3, 0.3, 0.2, dark, 0, 0, 0, 0, 0, 0, 12);
+    addCyl(r, 0.1, 0.1, 0.34, metal, 0, 0.14, 0, 0, 0, 0, 8);
+  }
+
+  // ------------------------------------------------------------------ landing gear
+  const strut = (x, z, len) => {
+    addCyl(root, 0.055, 0.055, len, metal, x, len / 2 + 0.3, z, 0, 0, 0, 8);
+    addBox(root, 0.1, 0.09, 0.18, dark, x, 0.34, z);
+  };
+  strut(0, -2.45, 0.8); wheels.push(makeWheel(root, 0, 0.3, -2.45, 0.29, 0.18));
+  for (const sx of [-1, 1]) { strut(sx * 0.82, 0.95, 0.7); wheels.push(makeWheel(root, sx * 0.82, 0.3, 0.95, 0.31, 0.2)); }
+
+  // lights and formation strips
+  addSphere(root, 0.08, basic(0xff3b3b), -0.78, 1.9, 0.5, 1, 1, 1, 6);
+  addSphere(root, 0.08, basic(0x39ff78), 0.78, 1.9, 0.5, 1, 1, 1, 6);
+  addBox(root, 0.05, 0.04, 0.5, basic(0x9fe7ff), 0, 2.5, 2.4, 0, 0, 0, false);
+
   batchGroupMeshes(root); batchGroupMeshes(rotor); batchGroupMeshes(rotor2);
-  root.userData.spec = { name: 'Ка-52 «Аллигатор»', w: 4.4, l: 8.0, h: 3.2, type: 'heli' };
+  root.userData.spec = { name: 'Ка-52 «Аллигатор»', w: 4.6, l: 8.2, h: 3.5, type: 'heli' };
   root.userData.rotor = rotor; root.userData.rotor2 = rotor2; root.userData.tailRotor = null;
-  root.userData.lightbar = null; root.userData.rotorRadius = 4.6; root.userData.rotorY = 2.86;
+  root.userData.lightbar = null; root.userData.rotorRadius = 5.9; root.userData.rotorY = 3.14;
+  root.userData.wheels = wheels;
   return root;
 }
 function wheelsPush(root, x, y, z) { root.userData.wheels = root.userData.wheels || []; root.userData.wheels.push(makeWheel(root, x, y, z, 0.3, 0.18)); }

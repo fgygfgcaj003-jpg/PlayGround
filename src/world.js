@@ -17,6 +17,7 @@ export const ROAD_XS = [-150, -90, -30, 30, 90, 150];
 export const ROAD_ZS = [-180, -120, -60, 0, 60, 120, 180];
 export const AIRPORT = { x1: 220, x2: 575, z1: 255, z2: 515, runwayZ: 410, runwayX1: 278, runwayX2: 602 };
 
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 let seed = 20261215;
 const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
 
@@ -26,7 +27,10 @@ export const LAND = [
   { name: 'east', label: 'BROKER · DUKES', x1: 250, x2: 510, z1: -175, z2: 115 },
   { name: 'west', label: 'ALDERNEY', x1: -505, x2: -250, z1: -135, z2: 195 },
   { name: 'airport', label: 'LIBERTY AIRPORT', x1: AIRPORT.x1, x2: AIRPORT.x2, z1: AIRPORT.z1, z2: AIRPORT.z2 },
-  { name: 'port', label: 'CHARGE PORT', x1: -340, x2: -105, z1: 300, z2: 455 }
+  { name: 'port', label: 'CHARGE PORT', x1: -340, x2: -105, z1: 300, z2: 455 },
+  { name: 'south', label: 'PALETO BAY', x1: -420, x2: -60, z1: 480, z2: 730 },
+  { name: 'east2', label: 'SEASIDE', x1: 560, x2: 820, z1: -170, z2: 170 },
+  { name: 'northwest', label: 'NORTHWOOD', x1: -780, x2: -535, z1: -170, z2: 170 }
 ];
 
 export const BRIDGES = [
@@ -34,7 +38,10 @@ export const BRIDGES = [
   { name: 'East Bridge', x1: 184, x2: 262, z1: -68, z2: -52, axis: 'x' },
   { name: 'North Bridge', x1: 22, x2: 38, z1: -297, z2: -203, axis: 'z' },
   { name: 'Airport Bridge', x1: 372, x2: 388, z1: 103, z2: 267, axis: 'z' },
-  { name: 'Port Bridge', x1: -328, x2: -312, z1: 183, z2: 312, axis: 'z' }
+  { name: 'Port Bridge', x1: -328, x2: -312, z1: 183, z2: 312, axis: 'z' },
+  { name: 'South Bridge', x1: -328, x2: -312, z1: 455, z2: 482, axis: 'z' },
+  { name: 'Seaside Bridge', x1: 505, x2: 568, z1: -105, z2: -91, axis: 'x' },
+  { name: 'Northwood Bridge', x1: -545, x2: -499, z1: 53, z2: 67, axis: 'x' }
 ];
 
 const STYLES = [
@@ -382,6 +389,18 @@ export function createWorld(scene) {
   addRoad(380, -98, 266, 14); addRoad(380, 58, 266, 14); addRoad(455, -20, 14, 270);
   addRoad(380, 345, 14, 180); addRoad(380, 380, 250, 14);
   addRoad(-320, 334, 14, 240); addRoad(-320, 376, 240, 14);
+  // Paleto Bay (southern residential island)
+  addRoad(-320, 601, 14, 238);
+  addRoad(-240, 520, 340, 12); addRoad(-240, 590, 340, 12); addRoad(-240, 660, 340, 12);
+  addRoad(-360, 598, 12, 176); addRoad(-250, 598, 12, 176); addRoad(-140, 598, 12, 176);
+  // Seaside (eastern coastal town)
+  addRoad(684, -98, 232, 14);
+  addRoad(684, 0, 250, 12); addRoad(684, 98, 250, 12);
+  addRoad(610, 0, 12, 320); addRoad(690, 0, 12, 320); addRoad(770, 0, 12, 320);
+  // Northwood (north-western suburb)
+  addRoad(-657, 60, 225, 14);
+  addRoad(-657, -60, 232, 12); addRoad(-657, 135, 232, 12);
+  addRoad(-600, 0, 12, 320); addRoad(-680, 0, 12, 320); addRoad(-755, 0, 12, 320);
 
   // ---------------- bridges ----------------
   const deckMat = new THREE.MeshStandardMaterial({ map: asphaltNoise.clone(), roughness: 0.88, metalness: 0.08, color: 0xb4bdc1 });
@@ -589,6 +608,258 @@ export function createWorld(scene) {
     const sock = new THREE.Mesh(new THREE.ConeGeometry(0.7, 3.2, 10, 1, true), new THREE.MeshStandardMaterial({ color: 0xff6a2a, side: THREE.DoubleSide })); sock.rotation.z = Math.PI / 2; sock.position.set(602, 8.6, 393); scene.add(sock);
   }
 
+  // ---------------- residential houses ----------------
+  // Shared material palettes keep the hundreds of houses batchable while giving
+  // every street a varied look: plaster, brick, timber, siding, tiled or flat roofs.
+  const houseWallMats = [
+    [0xd8cbb4, 0.9, 0.02], [0xc9a98a, 0.92, 0.02], [0xb7c4c6, 0.88, 0.04], [0xd9b39a, 0.9, 0.02],
+    [0xe3dccb, 0.88, 0.03], [0x94a58f, 0.92, 0.02], [0xc4b6a2, 0.9, 0.02], [0xa7b1bc, 0.86, 0.05],
+    [0xd6c6a2, 0.9, 0.02], [0xb98f74, 0.92, 0.03], [0xa6b8bf, 0.86, 0.06], [0xc7b9a8, 0.92, 0.02]
+  ].map(([c, rough, metal]) => new THREE.MeshStandardMaterial({ map: noiseTexture(c, 9, 64, 1, 1), roughness: rough, metalness: metal }));
+  const houseRoofMats = [0x5a3c34, 0x3f4b55, 0x6b3d38, 0x4a4f45, 0x7d5a45, 0x39434b, 0x6a4a3c, 0x4f5b52].map(c => std(c, 0.86, 0.04));
+  const houseDoorMats = [0x5a3b28, 0x2f4a5e, 0x6b2d2d, 0x3e5a3e, 0x30343a, 0x8a6a3a].map(c => std(c, 0.68, 0.1));
+  const houseTrimMat = std(0xe7e1d6, 0.72, 0.04);
+  const houseFoundationMat = new THREE.MeshStandardMaterial({ map: noiseTexture(0x858681, 10, 64, 1, 1), roughness: 0.94 });
+  const houseWindowMat = new THREE.MeshStandardMaterial({ color: 0x203a4a, roughness: 0.12, metalness: 0.72 });
+  const houseWindowLitMat = new THREE.MeshBasicMaterial({ color: 0xffdd96 });
+  const houseChimneyMat = new THREE.MeshStandardMaterial({ map: noiseTexture(0x7c4d3d, 9, 64, 1, 1), roughness: 0.92 });
+  const houseGarageMat = std(0x9da3a3, 0.55, 0.35);
+  const houseACMat = std(0x8a9398, 0.6, 0.3);
+
+  function addGableRoof(cx, cz, span, len, baseY, rise, ridgeAlongX, mat) {
+    const shape = new THREE.Shape();
+    shape.moveTo(-span / 2, 0); shape.lineTo(span / 2, 0); shape.lineTo(0, rise); shape.closePath();
+    const geo = new THREE.ExtrudeGeometry(shape, { depth: len, bevelEnabled: false, steps: 1, curveSegments: 1 });
+    geo.translate(0, 0, -len / 2);
+    if (ridgeAlongX) geo.rotateY(Math.PI / 2);
+    geo.computeVertexNormals();
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(cx, baseY, cz); m.castShadow = true; m.receiveShadow = true; scene.add(m);
+  }
+
+  function addHipRoof(cx, cz, w, d, baseY, rise, mat) {
+    const geo = new THREE.ConeGeometry(1, 1, 4, 1);
+    geo.rotateY(Math.PI / 4);
+    geo.scale((w + 0.95) / 1.4142, rise, (d + 0.95) / 1.4142);
+    geo.computeVertexNormals();
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(cx, baseY + rise / 2, cz); m.castShadow = true; m.receiveShadow = true; scene.add(m);
+  }
+
+  // face: 0 = +Z, 1 = +X, 2 = -Z, 3 = -X
+  function faceIsX(face) { return face === 1 || face === 3; }
+
+  function addHouse(cx, cz, w, d, floors, face = 0) {
+    const baseY = 1.04;
+    const floorH = 2.68 + rnd() * 0.42;
+    const bodyH = floors * floorH;
+    const wallMat = houseWallMats[Math.floor(rnd() * houseWallMats.length)];
+    const roofMat = houseRoofMats[Math.floor(rnd() * houseRoofMats.length)];
+    const doorMat = houseDoorMats[Math.floor(rnd() * houseDoorMats.length)];
+    const bottomY = baseY + 0.28;
+    const topY = bottomY + bodyH;
+    const box = (bw, bh, bd, mat, x, y, z) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bd), mat);
+      m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; scene.add(m); return m;
+    };
+    // foundation and main walls
+    box(w + 0.26, 0.3, d + 0.26, houseFoundationMat, cx, baseY + 0.15, cz);
+    box(w, bodyH, d, wallMat, cx, bottomY + bodyH / 2, cz);
+    for (let f = 1; f < floors; f++) box(w + 0.08, 0.16, d + 0.08, houseTrimMat, cx, bottomY + f * floorH, cz);
+    // corner quoins / downpipes add a little depth
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) box(0.16, bodyH, 0.16, houseTrimMat, cx + sx * (w / 2 - 0.06), bottomY + bodyH / 2, cz + sz * (d / 2 - 0.06));
+
+    // roof ----------------------------------------------------------------
+    let roofRise = 0;
+    const roofKindRoll = rnd();
+    const roofKind = roofKindRoll < 0.14 ? 'flat' : roofKindRoll < 0.56 ? 'hip' : 'gable';
+    if (roofKind === 'flat') {
+      box(w + 0.56, 0.3, d + 0.56, roofMat, cx, topY + 0.15, cz);
+      // parapet + rooftop AC unit
+      box(w + 0.66, 0.34, 0.2, roofMat, cx, topY + 0.42, cz + d / 2 + 0.22);
+      box(w + 0.66, 0.34, 0.2, roofMat, cx, topY + 0.42, cz - d / 2 - 0.22);
+      box(0.2, 0.34, d + 0.66, roofMat, cx + w / 2 + 0.22, topY + 0.42, cz);
+      box(0.2, 0.34, d + 0.66, roofMat, cx - w / 2 - 0.22, topY + 0.42, cz);
+      box(1.5 + rnd() * 0.7, 0.55, 1.1 + rnd() * 0.5, houseACMat, cx + (rnd() - 0.5) * w * 0.4, topY + 0.58, cz + (rnd() - 0.5) * d * 0.3);
+      roofRise = 0.8;
+    } else if (roofKind === 'hip') {
+      const span = Math.min(w, d) * 0.34;
+      roofRise = clamp(span, 1.15, 2.5);
+      addHipRoof(cx, cz, w, d, topY - 0.05, roofRise, roofMat);
+    } else {
+      const ridgeAlongX = w > d;
+      const across = ridgeAlongX ? d : w;
+      const along = ridgeAlongX ? w : d;
+      roofRise = clamp(across * 0.34, 1.15, 2.75);
+      addGableRoof(cx, cz, across + 0.85, along + 0.85, topY - 0.05, roofRise, ridgeAlongX, roofMat);
+      // fascia board at the eaves
+      if (ridgeAlongX) {
+        for (const sz of [-1, 1]) box(w + 0.95, 0.14, 0.16, houseTrimMat, cx, topY - 0.06, cz + sz * (d / 2 + 0.44));
+      } else {
+        for (const sx of [-1, 1]) box(0.16, 0.14, d + 0.95, houseTrimMat, cx + sx * (w / 2 + 0.44), topY - 0.06, cz);
+      }
+      // brick chimney
+      if (rnd() < 0.62) {
+        const off = (rnd() < 0.5 ? -1 : 1) * across * 0.22;
+        const chH = roofRise * 0.8 + 1.15;
+        const chX = ridgeAlongX ? cx + (rnd() - 0.5) * w * 0.5 : cx + off;
+        const chZ = ridgeAlongX ? cz + off : cz + (rnd() - 0.5) * d * 0.5;
+        box(0.62, chH, 0.62, houseChimneyMat, chX, topY + chH / 2 - 0.1, chZ);
+        box(0.76, 0.14, 0.76, houseChimneyMat, chX, topY + chH - 0.02, chZ);
+      }
+    }
+    colliders.push({
+      x: cx, z: cz, minX: cx - w / 2 - 0.32, maxX: cx + w / 2 + 0.32,
+      minZ: cz - d / 2 - 0.32, maxZ: cz + d / 2 + 0.32,
+      w: w + 0.64, d: d + 0.64, h: bodyH + roofRise + 2.4
+    });
+
+    // face helpers --------------------------------------------------------
+    const faces = [
+      { id: 0, alongX: true, nx: 0, nz: 1, span: w, ox: cx, oz: cz + d / 2 },
+      { id: 1, alongX: false, nx: 1, nz: 0, span: d, ox: cx + w / 2, oz: cz },
+      { id: 2, alongX: true, nx: 0, nz: -1, span: w, ox: cx, oz: cz - d / 2 },
+      { id: 3, alongX: false, nx: -1, nz: 0, span: d, ox: cx - w / 2, oz: cz }
+    ];
+    const appendage = (fc, along, y, alongSize, height, depth, mat, out = 0.05) => {
+      if (fc.alongX) return box(alongSize, height, depth, mat, fc.ox + along, y, fc.oz + fc.nz * (out + depth / 2));
+      return box(depth, height, alongSize, mat, fc.ox + fc.nx * (out + depth / 2), y, fc.oz + along);
+    };
+    const windowAt = (fc, along, y, ww, wh) => {
+      const mat = rnd() < 0.16 ? houseWindowLitMat : houseWindowMat;
+      appendage(fc, along, y, ww, wh, 0.09, mat, 0.01);
+      appendage(fc, along, y - wh / 2 - 0.07, ww + 0.24, 0.09, 0.13, houseTrimMat, 0.01);
+    };
+
+    // door on the road-facing side
+    const doorFace = faces[((face % 4) + 4) % 4];
+    const doorAlong = doorFace.span > 10 ? -doorFace.span * 0.2 : (doorFace.span > 8 ? -doorFace.span * 0.16 : 0);
+    appendage(doorFace, doorAlong, bottomY + 1.08, 1.28, 2.24, 0.1, houseTrimMat, 0.01);
+    appendage(doorFace, doorAlong, bottomY + 1.04, 0.96, 2.08, 0.14, doorMat, 0.01);
+    appendage(doorFace, doorAlong + 0.28, bottomY + 1.0, 0.07, 0.07, 0.05, std(0xd9b84a, 0.4, 0.7), 0.16);
+    // doorstep
+    appendage(doorFace, doorAlong, baseY + 0.12, 1.8, 0.16, 0.85, houseFoundationMat, 0.0);
+    // small porch canopy and posts on most houses
+    if (rnd() < 0.62) {
+      const pW = Math.min(3.0, doorFace.span * 0.45);
+      appendage(doorFace, doorAlong, bottomY + 2.32, pW, 0.14, 1.35, roofMat, 0.0);
+      const side = pW / 2 - 0.16;
+      if (doorFace.alongX) {
+        for (const s of [-1, 1]) box(0.13, 2.24, 0.13, houseTrimMat, doorFace.ox + doorAlong + s * side, baseY + 0.28 + 1.12, doorFace.oz + doorFace.nz * 1.28);
+      } else {
+        for (const s of [-1, 1]) box(0.13, 2.24, 0.13, houseTrimMat, doorFace.ox + doorFace.nx * 1.28, baseY + 0.28 + 1.12, doorFace.oz + doorAlong + s * side);
+      }
+    }
+    // garage door on the road-facing side of wider houses
+    if (w >= 11.6 && doorFace.span >= 10.5 && rnd() < 0.7) {
+      const gAlong = doorFace.span * 0.25;
+      appendage(doorFace, gAlong, bottomY + 1.05, 2.55, 2.1, 0.12, houseGarageMat, 0.01);
+      for (let i = 0; i < 4; i++) appendage(doorFace, gAlong, bottomY + 0.45 + i * 0.42, 2.3, 0.04, 0.06, houseTrimMat, 0.11);
+    }
+
+    // windows on all four sides
+    for (const fc of faces) {
+      const usable = fc.span - 2.2;
+      if (usable < 1.4) continue;
+      const count = Math.max(1, Math.floor(fc.span / 3.1));
+      for (let f = 0; f < floors; f++) {
+        const yWin = bottomY + f * floorH + floorH * 0.56;
+        for (let i = 0; i < count; i++) {
+          const along = -usable / 2 + (i + 0.5) * usable / count;
+          if (f === 0 && fc.id === doorFace.id && Math.abs(along - doorAlong) < 1.65) continue;
+          if (f === 0 && fc.id === doorFace.id && w >= 11.6 && doorFace.span >= 10.5 && Math.abs(along - doorFace.span * 0.25) < 1.7) continue;
+          windowAt(fc, along, yWin, 1.0 + rnd() * 0.22, 1.22 + rnd() * 0.16);
+        }
+      }
+    }
+    // upper-floor balcony over the entrance on some two-storey homes
+    if (floors >= 2 && rnd() < 0.4) {
+      const bAlong = doorFace.span > 10 ? 0 : 0;
+      const bw = Math.min(3.6, doorFace.span * 0.55);
+      const by = bottomY + floorH + 0.08;
+      appendage(doorFace, bAlong, by, bw, 0.14, 1.25, houseTrimMat, 0.0);
+      appendage(doorFace, bAlong, by + 0.55, bw, 0.08, 0.08, houseTrimMat, 1.17);
+      if (doorFace.alongX) {
+        for (const s of [-1, 1]) box(0.07, 0.72, 0.07, houseTrimMat, doorFace.ox + bAlong + s * (bw / 2 - 0.05), by + 0.42, doorFace.oz + doorFace.nz * 1.18);
+        for (let i = -2; i <= 2; i++) box(0.05, 0.52, 0.05, houseTrimMat, doorFace.ox + bAlong + i * bw * 0.17, by + 0.38, doorFace.oz + doorFace.nz * 1.18);
+      } else {
+        for (const s of [-1, 1]) box(0.07, 0.72, 0.07, houseTrimMat, doorFace.ox + doorFace.nx * 1.18, by + 0.42, doorFace.oz + bAlong + s * (bw / 2 - 0.05));
+        for (let i = -2; i <= 2; i++) box(0.05, 0.52, 0.05, houseTrimMat, doorFace.ox + doorFace.nx * 1.18, by + 0.38, doorFace.oz + bAlong + i * bw * 0.17);
+      }
+    }
+  }
+
+  function nearestFaceDir(cx, cz) {
+    let best = null, bestD = Infinity;
+    for (const r of roads) {
+      const qx = Math.max(Math.abs(cx - r.cx) - r.w / 2, 0);
+      const qz = Math.max(Math.abs(cz - r.cz) - r.d / 2, 0);
+      const dd = Math.hypot(qx, qz);
+      if (dd < bestD) { bestD = dd; best = r; }
+    }
+    if (!best) return 0;
+    if (best.w >= best.d) return cz > best.cz ? 2 : 0;
+    return cx > best.cx ? 3 : 1;
+  }
+
+  function houseCollides(x, z, w, d, pad = 1.2) {
+    for (const c of colliders) {
+      if (x + w / 2 + pad > c.minX && x - w / 2 - pad < c.maxX && z + d / 2 + pad > c.minZ && z - d / 2 - pad < c.maxZ) return true;
+    }
+    return false;
+  }
+
+  function tryHouse(cx, cz, w, d, floors, opts = {}) {
+    const pad = 2.1;
+    const corners = [
+      [cx - w / 2 - pad, cz - d / 2 - pad], [cx + w / 2 + pad, cz - d / 2 - pad],
+      [cx - w / 2 - pad, cz + d / 2 + pad], [cx + w / 2 + pad, cz + d / 2 + pad]
+    ];
+    for (const [x, z] of corners) if (!isLandRaw(x, z)) return false;
+    if (nearTrack(cx, cz, Math.max(w, d) / 2 + 7.5)) return false;
+    for (const r of roads) {
+      const gap = 2.0;
+      if (cx + w / 2 + gap > r.cx - r.w / 2 && cx - w / 2 - gap < r.cx + r.w / 2 &&
+          cz + d / 2 + gap > r.cz - r.d / 2 && cz - d / 2 - gap < r.cz + r.d / 2) return false;
+    }
+    if (houseCollides(cx, cz, w, d, 1.4)) return false;
+    const face = nearestFaceDir(cx, cz);
+    addHouse(cx, cz, w, d, floors, face);
+    return true;
+  }
+
+  function scatterHouses(x1, x2, z1, z2, step, chance = 0.88) {
+    for (let z = z1 + 8; z <= z2 - 6; z += step) {
+      for (let x = x1 + 8; x <= x2 - 6; x += step) {
+        if (rnd() > chance) continue;
+        const roll = rnd();
+        let w, d, floors;
+        if (roll < 0.34) {
+          // narrow townhouse
+          w = 7.6 + rnd() * 1.8; d = 10.4 + rnd() * 3.2; floors = 2 + (rnd() < 0.32 ? 1 : 0);
+        } else if (roll < 0.74) {
+          // family house
+          w = 10.0 + rnd() * 2.7; d = 9.0 + rnd() * 2.6; floors = rnd() < 0.55 ? 1 : 2;
+        } else {
+          // larger villa / small apartment
+          w = 12.4 + rnd() * 3.0; d = 10.0 + rnd() * 2.4; floors = rnd() < 0.3 ? 3 : (rnd() < 0.75 ? 2 : 1);
+        }
+        const jx = x + (rnd() - 0.5) * 5.0, jz = z + (rnd() - 0.5) * 4.2;
+        tryHouse(jx, jz, w, d, floors);
+      }
+    }
+  }
+
+  // dense residential towns on the three new islands
+  scatterHouses(-420, -60, 480, 730, 15, 0.92);   // Paleto Bay
+  scatterHouses(560, 820, -170, 170, 15, 0.92);   // Seaside
+  scatterHouses(-780, -535, -170, 170, 15, 0.92); // Northwood
+  // fill remaining residential pockets on the original islands
+  scatterHouses(-505, -250, -135, 195, 18, 0.8);  // Alderney
+  scatterHouses(250, 510, -175, 115, 18, 0.8);    // Broker / Dukes
+  scatterHouses(-95, 95, -420, -285, 16, 0.78);   // Bohan
+  scatterHouses(-340, -105, 300, 455, 18, 0.7);   // Charge Port
+
   // ---------------- traffic signals ----------------
   const signalMats = {
     x: { red: new THREE.MeshBasicMaterial({ color: 0xff2b2b }), yellow: new THREE.MeshBasicMaterial({ color: 0x3a2e12 }), green: new THREE.MeshBasicMaterial({ color: 0x123a1e }) },
@@ -670,6 +941,9 @@ export function createWorld(scene) {
         if (l.name === 'west') return 'Олдерни';
         if (l.name === 'bohan') return 'Бохан';
         if (l.name === 'airport') return 'Аэропорт Либерти';
+        if (l.name === 'south') return 'Палето-Бей · Прибрежные кварталы';
+        if (l.name === 'east2') return 'Сисайд · Курортный город';
+        if (l.name === 'northwest') return 'Нортвуд · Пригород';
         return 'Порт Чардж';
       }
     }
