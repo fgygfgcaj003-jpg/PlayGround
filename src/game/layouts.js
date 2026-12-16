@@ -6,12 +6,18 @@ export const PARKING_Z = {
   cottage: 1.55, townhouse: 2.3, three: 1.95, panel: 5.25, dorm: 5.15, stalin: 5.35,
   brezhnevka: 5.2, metropolis: 5.25,
   shop: 4.95, kiosk: 3.4, farm: 4.9, bath: 4.9, factory: 4.9,
+  school: 4.7, kindergarten: 4.5, hospital: 5.2, polyclinic: 4.7, market: 4.8,
+  station: 2.3, depot: 4.7,
 };
 export const SLOT_SPACING = {
   cottage: 2.2, townhouse: 3.8, three: 2.3, panel: 2.16, dorm: 2.35, stalin: 2.22,
   brezhnevka: 1.98, metropolis: 1.94,
   shop: 2.3, kiosk: 2.1, farm: 3.0, bath: 2.4, factory: 3.0,
+  school: 2.25, kindergarten: 2.25, hospital: 2.15, polyclinic: 2.25, market: 2.3,
+  station: 2.35, depot: 2.6,
 };
+export const SLOT_ROWS = { station: 3 };
+export const SLOT_ROW_GAP = { station: 4.15 };
 
 export function slotLayout(type) {
   const cfg = BUILDINGS[type];
@@ -19,9 +25,18 @@ export function slotLayout(type) {
   const slots = [];
   if (n > 0) {
     const spacing = SLOT_SPACING[type] || 2.3;
-    const z = PARKING_Z[type] ?? 2;
-    for (let i = 0; i < n; i++) {
-      slots.push({ lx: (i - (n - 1) / 2) * spacing, lz: z, lyaw: -Math.PI / 2 });
+    const baseZ = PARKING_Z[type] ?? 2;
+    const rows = SLOT_ROWS[type] || 1;
+    const gap = SLOT_ROW_GAP[type] || 4.5;
+    const perRow = Math.ceil(n / rows);
+    let remaining = n;
+    for (let r = 0; r < rows && remaining > 0; r++) {
+      const count = Math.min(perRow, remaining);
+      remaining -= count;
+      const z = baseZ + r * gap;
+      for (let i = 0; i < count; i++) {
+        slots.push({ lx: (i - (count - 1) / 2) * spacing, lz: z, lyaw: -Math.PI / 2, row: r });
+      }
     }
   }
   const bay = type === 'busstop' ? { lx: 0, lz: 2.5, lyaw: Math.PI } : null;

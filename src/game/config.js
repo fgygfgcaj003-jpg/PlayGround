@@ -1,8 +1,9 @@
 // Core tuning and catalogue for МЕГАПОЛИС.
-// Open world: 160 × 160 tiles = 1280 × 1280 m with no artificial walls.
-export const GRID = 160;
+// Open world: 320 × 320 tiles = 2560 × 2560 m. The buildable valley is
+// surrounded by forest, hills and the continuation of the river.
+export const GRID = 320;
 export const TILE = 8;
-export const WORLD = GRID * TILE; // 1280 m playable square
+export const WORLD = GRID * TILE; // 2560 m playable square
 export const HALF = WORLD / 2;
 export const START_VIEW = { tx: 46, tz: 0 };
 export const BRIDGE_H = 2.35;
@@ -112,17 +113,78 @@ export const BUILDINGS = {
     id: 'busstop', cat: 'services', name: 'Автобусная остановка', sub: 'Маршрут · до 16 мест',
     cost: 16000, w: 1, d: 1, unlockPop: 0, capacity: 0, cars: 0, slots: 0, desc: 'Постройте две остановки — между ними выйдет автобус. Жители поблизости оставят машины дома и поедут на автобусе.',
   },
+  school: {
+    id: 'school', cat: 'services', name: 'Школа', sub: 'Образование · 10 мест',
+    cost: 185000, w: 3, d: 2, unlockPop: 80, capacity: 0, cars: 0, slots: 10, dwell: [10000, 16000],
+    income: 900, interval: 22000, job: 18, desc: 'Трёхэтажная кирпичная школа с флагштоком, спортплощадкой и парковкой для учителей и родителей.',
+  },
+  kindergarten: {
+    id: 'kindergarten', cat: 'services', name: 'Детский сад', sub: 'Дошкольное · 6 мест',
+    cost: 120000, w: 2, d: 2, unlockPop: 40, capacity: 0, cars: 0, slots: 6, dwell: [8500, 14000],
+    income: 650, interval: 21000, job: 12, desc: 'Уютный двухэтажный детский сад с верандами, песочницами, качелями и ограждённой площадкой.',
+  },
+  hospital: {
+    id: 'hospital', cat: 'services', name: 'Больница', sub: 'Медицина · 14 мест',
+    cost: 360000, w: 4, d: 2, unlockPop: 180, capacity: 0, cars: 0, slots: 14, dwell: [12000, 20000],
+    income: 2600, interval: 24000, job: 34, desc: 'Городская больница с приёмным покоем, стеклянным переходом, скорой помощью и парковкой на 14 машин.',
+  },
+  polyclinic: {
+    id: 'polyclinic', cat: 'services', name: 'Поликлиника', sub: 'Медицина · 8 мест',
+    cost: 150000, w: 2, d: 2, unlockPop: 100, capacity: 0, cars: 0, slots: 8, dwell: [9000, 15000],
+    income: 1100, interval: 22000, job: 16, desc: 'Районная поликлиника с панорамными окнами, красной вывеской и пандусом у входа.',
+  },
+  market: {
+    id: 'market', cat: 'services', name: 'Рынок', sub: 'Торговля · 10 мест',
+    cost: 140000, w: 3, d: 2, unlockPop: 70, capacity: 0, cars: 0, slots: 10, dwell: [7000, 13000],
+    income: 1600, interval: 20000, job: 20, desc: 'Крытый колхозный рынок с башней-часами, полосатыми навесами и рядом торговых палаток.',
+  },
+  station: {
+    id: 'station', cat: 'services', name: 'Вокзал', sub: 'Ж/Д узел · 28 мест',
+    cost: 520000, w: 4, d: 3, unlockPop: 220, capacity: 0, cars: 0, slots: 28, dwell: [9000, 16000],
+    income: 3200, interval: 22000, job: 36, desc: 'Гигантский железнодорожный вокзал с часовой башней, залами ожидания, перронами и огромной парковкой на 28 машин. Постройте депо, чтобы пустить поезд.',
+  },
+  depot: {
+    id: 'depot', cat: 'services', name: 'Локомотивное депо', sub: 'Депо · 4 места',
+    cost: 240000, w: 3, d: 2, unlockPop: 160, capacity: 0, cars: 0, slots: 4, dwell: [15000, 25000],
+    income: 0, interval: 60000, job: 22, desc: 'Депо с ремонтными цехами, поворотным кругом и путями. Вместе с вокзалом запускает поезд: докупайте вагоны в депо.',
+  },
 };
 
 export const HOME_IDS = ['cottage', 'townhouse', 'three', 'panel', 'dorm', 'stalin', 'brezhnevka', 'metropolis'];
-export const SERVICE_IDS = ['shop', 'kiosk', 'farm', 'bath', 'factory', 'busstop'];
-export const DEST_IDS = ['shop', 'kiosk', 'farm', 'bath', 'factory'];
+export const SERVICE_IDS = ['shop', 'kiosk', 'farm', 'bath', 'factory', 'busstop', 'kindergarten', 'school', 'polyclinic', 'hospital', 'market', 'station', 'depot'];
+export const DEST_IDS = ['shop', 'kiosk', 'farm', 'bath', 'factory', 'school', 'kindergarten', 'hospital', 'polyclinic', 'market', 'station'];
+export const DEST_WEIGHTS = {
+  shop: 5.0, kiosk: 2.4, farm: 3.0, bath: 1.6, factory: 2.8,
+  school: 2.4, kindergarten: 2.0, hospital: 1.8, polyclinic: 1.8, market: 2.6, station: 2.2,
+};
+
+// Railway tuning: locomotives and wagons.
+export const TRAIN = {
+  wagonCost: 24000, maxWagons: 8, cruise: 19.5, accel: 2.1, brake: 2.6,
+  locoLen: 15.2, locoWid: 3.05, wagonLen: 12.6, wagonWid: 3.05, gap: 1.35,
+  dwellDepot: 4.5, dwellStation: 6.0, fare: 18,
+  locoCapacity: 16, wagonCapacity: 34,
+  honkAfter: 5.5, honkAfterJam: 2.4,
+  railCost: 900, minRouteLen: 46,
+};
+
+// Neighbouring bot towns. Positions are in tile coordinates on the 320×320
+// map; each town is generated deterministically in CityGame.initNew() and can
+// be connected to the player's road network.
+export const BOT_TOWNS = [
+  { id: 'bot-nw', name: 'Сосновка', gx: 82, gz: 70, homes: ['cottage', 'townhouse', 'three'], services: ['shop', 'kiosk', 'school'], max: 22 },
+  { id: 'bot-ne', name: 'Восточный', gx: 246, gz: 82, homes: ['townhouse', 'three', 'panel'], services: ['market', 'factory', 'hospital'], max: 26 },
+  { id: 'bot-sw', name: 'Южные Сады', gx: 86, gz: 248, homes: ['cottage', 'townhouse', 'three'], services: ['farm', 'shop', 'kindergarten'], max: 22 },
+  { id: 'bot-se', name: 'Заречье', gx: 242, gz: 242, homes: ['three', 'panel', 'brezhnevka'], services: ['market', 'bath', 'polyclinic'], max: 26 },
+];
+export const BOT_BUILD_INTERVAL = [24, 42];
 
 export const TOOLS = {
   inspect: { id: 'inspect', name: 'Обзор', kind: 'inspect', icon: 'cursor' },
   road: { id: 'road', name: 'Дорога', kind: 'road', cost: 600, icon: 'road', tileCost: true, hint: 'Коснитесь начала и конца или ведите по карте — дорога сама сделает плавный поворот' },
   bridge: { id: 'bridge', name: 'Мост', kind: 'bridge', cost: 3200, icon: 'bridge', tileCost: true, hint: 'Ведите от дороги через реку: вода станет мостом, а съезды сами примкнут к дороге под уклон' },
   interchange: { id: 'interchange', name: 'Развязка', kind: 'interchange', cost: 48000, icon: 'interchange', hint: 'Кольцевая развязка 3×3. Подключите к ней дороги со всех сторон' },
+  rail: { id: 'rail', name: 'Ж/Д путь', kind: 'rail', cost: 900, icon: 'rail', tileCost: true, hint: 'Железная дорога: ведите путь от депо к вокзалу. Поезд повезёт пассажиров, а вагоны докупаются в депо' },
   upgrade: { id: 'upgrade', name: '+ Полоса', kind: 'upgrade', cost: 1800, icon: 'lanes', tileCost: true, hint: 'Тяните по существующей дороге: 2 → 3 → 4 полосы' },
   bulldoze: { id: 'bulldoze', name: 'Снести', kind: 'bulldoze', cost: 0, icon: 'bulldoze', hint: 'Сносите здания, дороги и знаки. Часть стоимости возвращается' },
   signal: { id: 'signal', name: 'Светофор', kind: 'sign', sign: 'signal', cost: 3200, icon: 'signal', hint: 'Поставьте на плитку дороги — перекрёсток начнёт работать по светофору' },
@@ -137,28 +199,72 @@ export const TOOLS = {
   children: { id: 'children', name: 'Дети', kind: 'sign', sign: 'children', cost: 850, icon: 'children', hint: 'Школа и детская площадка рядом — машины едут осторожно' },
   roadworks: { id: 'roadworks', name: 'Ремонт', kind: 'sign', sign: 'roadworks', cost: 850, icon: 'roadworks', hint: 'Дорожные работы: узкий участок и низкая скорость' },
   noparking: { id: 'noparking', name: 'Стоянка запрещена', kind: 'sign', sign: 'noparking', cost: 700, icon: 'noparking', hint: 'Запрещает парковку у обочины — двор разгружается' },
+  // Signs from the Russian road sign pack (urban set).
+  noentry: { id: 'noentry', name: 'Въезд запрещён', kind: 'sign', sign: 'noentry', cost: 1000, icon: 'noentry', hint: '«Кирпич»: водители сбрасывают скорость и осторожно проезжают участок' },
+  noleft: { id: 'noleft', name: 'Поворот налево запрещён', kind: 'sign', sign: 'noleft', cost: 900, icon: 'noleft', hint: 'Запрещает левый поворот — машины проходят перекрёсток медленнее' },
+  noright: { id: 'noright', name: 'Поворот направо запрещён', kind: 'sign', sign: 'noright', cost: 900, icon: 'noright', hint: 'Запрещает правый поворот — машины проезжают перекрёсток осторожно' },
+  noturn: { id: 'noturn', name: 'Разворот запрещён', kind: 'sign', sign: 'noturn', cost: 850, icon: 'noturn', hint: 'Запрещает разворот на участке и успокаивает поток' },
+  oneway: { id: 'oneway', name: 'Одностороннее движение', kind: 'sign', sign: 'oneway', cost: 950, icon: 'oneway', hint: 'Указывает направление одностороннего движения' },
+  parking: { id: 'parking', name: 'Парковка', kind: 'sign', sign: 'parking', cost: 800, icon: 'parking', hint: 'Обозначает разрешённую парковку у дороги' },
+  speedbump: { id: 'speedbump', name: 'Лежачий полицейский', kind: 'sign', sign: 'speedbump', cost: 1100, icon: 'speedbump', hint: 'Искусственная неровность: машины сбрасывают скорость до 15 км/ч' },
+  hospitalSign: { id: 'hospitalSign', name: 'Больница', kind: 'sign', sign: 'hospitalSign', cost: 800, icon: 'hospitalSign', hint: 'Предупреждает о больнице рядом — тихий ход и осторожность' },
+  bussign: { id: 'bussign', name: 'Остановка автобуса', kind: 'sign', sign: 'bussign', cost: 700, icon: 'bussign', hint: 'Знак автобусной остановки для ориентира водителей' },
+  tramsign: { id: 'tramsign', name: 'Трамвайная остановка', kind: 'sign', sign: 'tramsign', cost: 700, icon: 'tramsign', hint: 'Знак трамвайной остановки' },
+  disabled: { id: 'disabled', name: 'Парковка для инвалидов', kind: 'sign', sign: 'disabled', cost: 700, icon: 'disabled', hint: 'Выделяет место для автомобилей с инвалидами' },
+  notrucks: { id: 'notrucks', name: 'Грузовым запрещено', kind: 'sign', sign: 'notrucks', cost: 900, icon: 'notrucks', hint: 'Ограничивает проезд грузовикам и успокаивает поток' },
+  gasSign: { id: 'gasSign', name: 'АЗС', kind: 'sign', sign: 'gasSign', cost: 900, icon: 'gasSign', hint: 'Указывает автозаправку рядом с дорогой' },
+  nostopping: { id: 'nostopping', name: 'Остановка запрещена', kind: 'sign', sign: 'nostopping', cost: 750, icon: 'nostopping', hint: 'Запрещает остановку и стоянку у обочины' },
+  novehicles: { id: 'novehicles', name: 'Движение запрещено', kind: 'sign', sign: 'novehicles', cost: 950, icon: 'novehicles', hint: '«Кирпич» для всех ТС: машины проезжают участок на минимальной скорости' },
+  roundtraffic: { id: 'roundtraffic', name: 'Круговое движение', kind: 'sign', sign: 'roundtraffic', cost: 850, icon: 'roundtraffic', hint: 'Предупреждает о круговом движении впереди — водители сбрасывают скорость' },
+  goStraight: { id: 'goStraight', name: 'Движение прямо', kind: 'sign', sign: 'goStraight', cost: 800, icon: 'goStraight', hint: 'Разрешает движение только прямо — поворачивающие сбрасывают скорость' },
+  turnright: { id: 'turnright', name: 'Поворот направо', kind: 'sign', sign: 'turnright', cost: 800, icon: 'turnright', hint: 'Направление движения направо' },
+  yard: { id: 'yard', name: 'Жилая зона', kind: 'sign', sign: 'yard', cost: 800, icon: 'yard', hint: 'Жилая зона: скорость до 20 км/ч во дворах' },
+  underground: { id: 'underground', name: 'Подземный переход', kind: 'sign', sign: 'underground', cost: 800, icon: 'underground', hint: 'Предупреждает о пешеходном переходе — снизьте скорость' },
 };
 
 // What each of the four bottom-dock tabs shows.
 export const CATEGORY_ITEMS = {
-  roads: ['road', 'upgrade', 'bridge'],
+  roads: ['road', 'upgrade', 'bridge', 'rail'],
   homes: HOME_IDS,
   services: SERVICE_IDS,
-  signs: ['signal', 'speed20', 'speed40', 'speed60', 'speedend', 'main', 'yield', 'stop', 'crosswalk', 'children', 'roadworks', 'noparking'],
+  signs: ['signal', 'speed20', 'speed40', 'speed60', 'speedend', 'main', 'yield', 'stop', 'crosswalk', 'children', 'roadworks', 'noparking', 'noentry', 'noleft', 'noright', 'noturn', 'oneway', 'parking', 'speedbump', 'hospitalSign', 'bussign', 'tramsign', 'disabled', 'notrucks', 'gasSign', 'nostopping', 'novehicles', 'roundtraffic', 'goStraight', 'turnright', 'yard', 'underground'],
 };
 
 export const CAR_MODELS = [
   { name: 'sedan', len: 4.5, wid: 1.8, hgt: 1.44, weight: 6 },
   { name: 'hatch', len: 4.05, wid: 1.76, hgt: 1.5, weight: 5 },
   { name: 'wagon', len: 4.68, wid: 1.8, hgt: 1.52, weight: 4 },
-  { name: 'crossover', len: 4.4, wid: 1.84, hgt: 1.63, weight: 5 },
-  { name: 'suv', len: 4.75, wid: 1.88, hgt: 1.76, weight: 4 },
+  { name: 'crossover', len: 4.4, wid: 1.84, hgt: 1.63, weight: 4 },
+  { name: 'suv', len: 4.75, wid: 1.88, hgt: 1.76, weight: 3 },
   { name: 'pickup', len: 5.15, wid: 1.9, hgt: 1.78, weight: 2 },
   { name: 'van', len: 5.0, wid: 1.9, hgt: 2.05, weight: 3 },
   { name: 'coupe', len: 4.4, wid: 1.82, hgt: 1.34, weight: 2 },
   { name: 'classic', len: 4.15, wid: 1.64, hgt: 1.42, weight: 3 },
   { name: 'compact', len: 3.82, wid: 1.68, hgt: 1.52, weight: 3 },
   { name: 'taxi', len: 4.5, wid: 1.8, hgt: 1.46, weight: 2 },
+  // CIS legends: Lada, Niva, Volga, Moskvich, Gazelle, UAZ.
+  { name: 'lada', region: 'cis', len: 4.15, wid: 1.62, hgt: 1.43, weight: 4 },
+  { name: 'niva', region: 'cis', len: 3.72, wid: 1.68, hgt: 1.64, weight: 3 },
+  { name: 'volga', region: 'cis', len: 4.73, wid: 1.8, hgt: 1.49, weight: 3 },
+  { name: 'moskvich', region: 'cis', len: 4.08, wid: 1.55, hgt: 1.4, weight: 2 },
+  { name: 'gazelle', region: 'cis', len: 5.5, wid: 1.98, hgt: 2.15, weight: 2 },
+  { name: 'uaz', region: 'cis', len: 4.1, wid: 1.78, hgt: 1.95, weight: 2 },
+  // Chinese brands on the streets of the CIS.
+  { name: 'chery', region: 'cn', len: 4.55, wid: 1.86, hgt: 1.66, weight: 4 },
+  { name: 'geely', region: 'cn', len: 4.72, wid: 1.86, hgt: 1.47, weight: 3 },
+  { name: 'haval', region: 'cn', len: 4.65, wid: 1.88, hgt: 1.73, weight: 3 },
+  { name: 'byd', region: 'cn', len: 4.78, wid: 1.88, hgt: 1.49, weight: 3 },
+  { name: 'changan', region: 'cn', len: 4.42, wid: 1.84, hgt: 1.6, weight: 2 },
+];
+
+export const CAR_COLORS_CIS = [
+  0xf2efe8, 0xd8cfbd, 0x8f2f28, 0x5b2a2f, 0x2a4b33, 0x27466e,
+  0x8c9296, 0xbfc3c2, 0x1e2226, 0x4a6f8a, 0xb98b3c, 0xede3d0,
+];
+
+export const CAR_COLORS_CN = [
+  0xf4f5f7, 0xc9ccd0, 0x7f868e, 0x33383e, 0x16181b, 0x2f4f7f,
+  0xa32c2c, 0x2f7d5a, 0xd7c7a6, 0x5a6b72, 0x3a7fa8, 0xe6e1d6,
 ];
 
 export const CAR_COLORS = [
@@ -190,6 +296,9 @@ export const START_BUILDINGS = [];
 export const SIGN_SPEED = {
   speed20: 5.0, speed40: 7.2, speed60: 9.4, speedend: 11.2,
   yield: 7.4, stop: 5.8, crosswalk: 7.0, children: 6.2, roadworks: 5.6,
+  noentry: 4.6, noleft: 6.0, noright: 6.0, noturn: 6.2, speedbump: 4.2,
+  hospitalSign: 6.0, notrucks: 6.4,
+  nostopping: 8.4, novehicles: 4.8, roundtraffic: 7.6, goStraight: 7.4, turnright: 7.8, yard: 5.0, underground: 6.4,
 };
 export const speedLimitFor = (sign) => SIGN_SPEED[sign] ?? 11.2;
 

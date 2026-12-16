@@ -116,12 +116,6 @@ function addParkingLot(group, type, { pad = '#3b4147', lines = true, curb = true
   const cfg = BUILDINGS[type];
   const { slots } = slotLayout(type);
   if (!slots.length) return;
-  const lz = slots[0].lz;
-  const minLx = slots[0].lx, maxLx = slots[slots.length - 1].lx;
-  const spacing = slots.length > 1 ? (maxLx - minLx) / (slots.length - 1) : 2.6;
-  const lotW = cfg.w * 8;
-  const w = Math.min(lotW - 1.0, (maxLx - minLx) + spacing + 0.5);
-  const d = 4.45;
   const lotMat = textured(`lot:${pad}`, () => makeCanvasTexture(256, 256, (ctx, W, H) => {
     ctx.fillStyle = pad; ctx.fillRect(0, 0, W, H);
     let a = 991;
@@ -131,23 +125,38 @@ function addParkingLot(group, type, { pad = '#3b4147', lines = true, curb = true
       ctx.fillRect(rnd() * W, rnd() * H, 1 + rnd() * 4, 1 + rnd() * 4);
     }
   }), { roughness: 0.95 });
-  addBox(group, w, 0.09, d, lotMat, 0, 0.045, lz, { cast: false });
-  if (curb) {
-    addBox(group, w + 0.24, 0.13, 0.18, M().sidewalk, 0, 0.065, lz - d / 2 - 0.06, { cast: false });
-    addBox(group, w + 0.24, 0.13, 0.18, M().sidewalk, 0, 0.065, lz + d / 2 + 0.06, { cast: false });
-    addBox(group, 0.18, 0.13, d, M().sidewalk, -w / 2 - 0.06, 0.065, lz, { cast: false });
-    addBox(group, 0.18, 0.13, d, M().sidewalk, w / 2 + 0.06, 0.065, lz, { cast: false });
+  const paint = new THREE.MeshStandardMaterial({ color: 0xf3efe5, roughness: 0.8 });
+  // Group stalls by row so multi-row parking lots (station, hospitals) render
+  // one tidy pad per row instead of one giant slab.
+  const rows = new Map();
+  for (const s of slots) {
+    if (!rows.has(s.lz)) rows.set(s.lz, []);
+    rows.get(s.lz).push(s.lx);
   }
-  if (lines) {
-    const paint = new THREE.MeshStandardMaterial({ color: 0xf3efe5, roughness: 0.8 });
-    const lineLen = 4.0;
-    for (let i = 0; i <= slots.length; i++) {
-      const lx = (minLx - spacing / 2) + i * spacing;
-      if (Math.abs(lx) > w / 2 - 0.1) continue;
-      addBox(group, 0.11, 0.025, lineLen, paint, lx, 0.105, lz, { cast: false });
+  for (const [lz, xs] of rows) {
+    xs.sort((a, b) => a - b);
+    const minLx = xs[0], maxLx = xs[xs.length - 1];
+    const spacing = xs.length > 1 ? (maxLx - minLx) / (xs.length - 1) : 2.6;
+    const lotW = cfg.w * 8;
+    const w = Math.min(lotW - 1.0, (maxLx - minLx) + spacing + 0.5);
+    const d = 4.15;
+    addBox(group, w, 0.09, d, lotMat, 0, 0.045, lz, { cast: false });
+    if (curb) {
+      addBox(group, w + 0.24, 0.13, 0.18, M().sidewalk, 0, 0.065, lz - d / 2 - 0.06, { cast: false });
+      addBox(group, w + 0.24, 0.13, 0.18, M().sidewalk, 0, 0.065, lz + d / 2 + 0.06, { cast: false });
+      addBox(group, 0.18, 0.13, d, M().sidewalk, -w / 2 - 0.06, 0.065, lz, { cast: false });
+      addBox(group, 0.18, 0.13, d, M().sidewalk, w / 2 + 0.06, 0.065, lz, { cast: false });
     }
-    // front stop ticks
-    addBox(group, w - 0.9, 0.025, 0.1, paint, 0, 0.105, lz - 2.02, { cast: false });
+    if (lines) {
+      const lineLen = 4.0;
+      for (let i = 0; i <= xs.length; i++) {
+        const lx = (minLx - spacing / 2) + i * spacing;
+        if (Math.abs(lx) > w / 2 - 0.1) continue;
+        addBox(group, 0.11, 0.025, lineLen, paint, lx, 0.105, lz, { cast: false });
+      }
+      // front stop ticks
+      addBox(group, w - 0.9, 0.025, 0.1, paint, 0, 0.105, lz - 2.02, { cast: false });
+    }
   }
 }
 
@@ -955,6 +964,385 @@ function buildBusStop() {
   return g;
 }
 
+// -------------------------------------------------------------------- CIS public & transport buildings
+function addRedCross(g, x, y, z, size = 1.2) {
+  const red = new THREE.MeshStandardMaterial({ color: 0xc32828, roughness: 0.55 });
+  addBox(g, size, size * 0.32, 0.12, red, x, y, z, { cast: false });
+  addBox(g, size * 0.32, size, 0.12, red, x, y, z, { cast: false });
+}
+
+function buildSchool(variant = 0) {
+  const g = new THREE.Group();
+  const bodyW = 20.4, bodyD = 7.8, floors = 3, floorH = 3.05;
+  const bodyH = floors * floorH;
+  const cz = -4.35, frontZ = cz + bodyD / 2;
+  addBox(g, bodyW + 0.45, 0.52, bodyD + 0.45, M().foundation, 0, 0.26, cz);
+  const body = facadeBox(bodyW, bodyH, bodyD, { style: 'school', baysX: 8, floors, seed: 121 + variant * 5, front: true, doorBay: 3 });
+  body.position.set(0, 0.42 + bodyH / 2, cz); g.add(body);
+  addBox(g, bodyW + 0.65, 0.34, bodyD + 0.65, concreteMat('#c7bdac'), 0, 0.42 + bodyH + 0.14, cz);
+  addFlatRoofDetails(g, bodyW, bodyD, 0.42 + bodyH + 0.28, cz, variant);
+  // central pediment and school sign
+  addBox(g, 6.2, 0.42, 0.5, M().trim, 0, 0.42 + bodyH + 0.55, frontZ - 0.1);
+  addGable(g, 6.8, 1.1, 0.65, roofMat('red'), 0, 0.42 + bodyH + 0.7, frontZ - 0.1);
+  const sign = signPlane('ШКОЛА № 12', { bg: '#234b7a', fg: '#fff8e8', border: '#ffd35a', sub: 'СРЕДНЯЯ ОБЩЕОБРАЗОВАТЕЛЬНАЯ', width: 640, height: 190 }, 8.2, 2.35);
+  sign.position.set(0, 0.42 + bodyH + 1.75, frontZ - 0.45); g.add(sign);
+  addBox(g, 8.35, 2.5, 2.2, concreteMat('#b9b2a2'), 0, 0.42 + bodyH + 0.55, frontZ - 1.5);
+  // entrance porch
+  const doorX = (3 - 3.5) / 8 * bodyW;
+  addBox(g, 4.4, 0.22, 2.4, concreteMat('#b9b4a7'), doorX, 0.42, frontZ + 1.0);
+  addBox(g, 3.0, 0.16, 0.7, concreteMat('#aaa598'), doorX, 0.18, frontZ + 2.25);
+  addBox(g, 3.8, 0.18, 1.6, M().trim, doorX, 0.42 + 2.85, frontZ + 0.75);
+  for (const sx of [-1.75, 1.75]) addBox(g, 0.2, 2.82, 0.2, M().trim, doorX + sx, 0.42 + 1.42, frontZ + 1.38);
+  addBox(g, 2.3, 2.4, 0.14, M().doorWood, doorX, 0.42 + 1.2, frontZ + 0.06, { cast: false });
+  // gym / assembly wing
+  addBox(g, 5.4, 6.6, 8.6, brickMat('#a35b45'), -13.3, 3.3, -1.8);
+  addBox(g, 5.9, 0.38, 9.1, concreteMat('#bfb6a5'), -13.3, 6.75, -1.8);
+  addGable(g, 6.3, 1.65, 9.4, roofMat('brown'), -13.3, 6.95, -1.8);
+  for (let i = 0; i < 3; i++) addBox(g, 0.12, 2.2, 2.2, M().glass, -10.55, 3.8, -3.6 + i * 2.7, { cast: false });
+  // flagpole
+  addCyl(g, 0.055, 0.08, 8.8, M().metal, -10.6, 4.4, 1.9, { seg: 7 });
+  const flagMat = new THREE.MeshStandardMaterial({ color: 0xf2f2f0, roughness: 0.8, side: THREE.DoubleSide });
+  addBox(g, 0.06, 0.85, 1.75, flagMat, -10.6, 8.1, 2.72, { cast: false });
+  addBox(g, 0.07, 0.85, 0.64, M().blue, -10.6, 8.1, 2.16, { cast: false });
+  addBox(g, 0.075, 0.85, 0.42, M().red, -10.6, 8.1, 1.84, { cast: false });
+  // sports ground behind
+  addBox(g, 13.0, 0.07, 2.9, concreteMat('#b65a48'), 5.8, 0.08, -10.3, { cast: false });
+  const lineMat = new THREE.MeshStandardMaterial({ color: 0xf6f2e6, roughness: 0.8 });
+  addBox(g, 13.0, 0.02, 0.1, lineMat, 5.8, 0.13, -10.3, { cast: false });
+  addBox(g, 0.1, 0.02, 2.7, lineMat, 5.8, 0.13, -10.3, { cast: false });
+  for (const x of [-1.0, 12.6]) addBox(g, 0.12, 1.7, 0.12, M().trim, x, 0.9, -10.3, { cast: false });
+  addBox(g, 5.0, 0.12, 0.12, M().trim, 5.8, 1.75, -10.3, { cast: false });
+  // grounds
+  addParkingLot(g, 'school', { pad: '#3c4146' });
+  addDriveway(g, doorX, 0.35, 2.2, 2.8, concreteMat('#bdb8ab'));
+  fenceLine(g, 11.9, -10.8, 11.9, 1.0, { h: 1.05, color: 'darkWood' });
+  fenceLine(g, 11.9, 1.0, 11.9, 7.4, { h: 1.05, color: 'darkWood' });
+  for (const x of [-11.0, 9.4]) { addTree(g, x, -9.4, 0.78, variant + (x > 0 ? 1 : 0), 0.05); }
+  addTree(g, 11.0, 1.0, 0.62, 2, 0.05);
+  addLampPost(g, -9.6, 1.3, 3.3); addLampPost(g, 9.6, 1.3, 3.3);
+  bench(g, -7.4, 1.2, 0.35); bench(g, 7.4, 1.2, -0.35);
+  return g;
+}
+
+function buildKindergarten(variant = 0) {
+  const g = new THREE.Group();
+  const bodyW = 9.6, bodyD = 5.9, floors = 2, floorH = 2.95;
+  const bodyH = floors * floorH;
+  const cz = -4.55, frontZ = cz + bodyD / 2;
+  addBox(g, bodyW + 0.4, 0.45, bodyD + 0.4, M().foundation, 0, 0.225, cz);
+  const body = facadeBox(bodyW, bodyH, bodyD, { style: 'kindergarten', baysX: 4, floors, seed: 141 + variant * 4, front: true, doorBay: 1 });
+  body.position.set(0, 0.4 + bodyH / 2, cz); g.add(body);
+  addBox(g, bodyW + 0.55, 0.3, bodyD + 0.55, concreteMat('#e4d7bd'), 0, 0.4 + bodyH + 0.14, cz);
+  // playful roof and turret
+  addBox(g, bodyW + 0.72, 0.3, 0.34, M().red, 0, 0.4 + bodyH + 0.45, frontZ + 0.02);
+  addBox(g, bodyW + 0.72, 0.3, 0.34, M().blue, 0, 0.4 + bodyH + 0.45, cz - bodyD / 2 - 0.02);
+  addCyl(g, 1.15, 1.3, 2.2, textured('plaster:pink', () => makeCanvasTexture(64, 64, (ctx, W, H) => { ctx.fillStyle = '#e8b7a6'; ctx.fillRect(0, 0, W, H); })), bodyW / 2 - 1.0, 0.4 + bodyH + 1.05, cz - 1.3, { seg: 12 });
+  const coneM = new THREE.MeshStandardMaterial({ color: 0xd8624a, roughness: 0.75 });
+  const cone = new THREE.Mesh(new THREE.ConeGeometry(1.5, 1.9, 12), coneM);
+  cone.position.set(bodyW / 2 - 1.0, 0.4 + bodyH + 3.05, cz - 1.3); cone.castShadow = true; g.add(cone);
+  // entrance canopy + sign
+  const doorX = (1 - 1.5) / 4 * bodyW;
+  addBox(g, 2.9, 0.2, 1.7, M().porchWood, doorX, 0.4, frontZ + 0.85);
+  addBox(g, 2.2, 0.14, 0.55, M().porchWood, doorX, 0.18, frontZ + 1.75);
+  addBox(g, 1.5, 2.1, 0.12, M().doorWood, doorX, 0.4 + 1.05, frontZ + 0.06, { cast: false });
+  for (const sx of [-1.25, 1.25]) addBox(g, 0.16, 2.45, 0.16, M().trim, doorX + sx, 0.4 + 1.22, frontZ + 1.15);
+  addGable(g, 3.3, 0.7, 2.0, roofMat('red'), doorX, 0.4 + 2.42, frontZ + 0.65);
+  const sign = signPlane('ДЕТСКИЙ САД', { bg: '#f4e5b8', fg: '#8a3b2c', border: '#d6943c', sub: 'СОЛНЫШКО', width: 512, height: 180 }, 4.6, 1.6);
+  sign.position.set(doorX, 0.4 + 3.55, frontZ + 0.24); g.add(sign);
+  // playground bits
+  addBox(g, 1.5, 0.18, 1.3, textured('sand', () => makeCanvasTexture(64, 64, (ctx, W, H) => { ctx.fillStyle = '#dcc27d'; ctx.fillRect(0, 0, W, H); })), 6.5, 0.2, -1.4, { cast: false });
+  addBox(g, 1.78, 0.24, 0.16, M().porchWood, 6.5, 0.34, -0.72); addBox(g, 1.78, 0.24, 0.16, M().porchWood, 6.5, 0.34, -2.08);
+  for (const x of [-7.0, -6.1]) addBox(g, 0.13, 2.0, 0.13, M().metalDark, x, 1.15, -2.1, { cast: false });
+  addBox(g, 1.2, 0.13, 0.13, M().metalDark, -6.55, 2.12, -2.1, { cast: false });
+  for (const x of [-6.9, -6.2]) { addCyl(g, 0.025, 0.025, 1.5, M().metalDark, x, 1.2, -2.1, { seg: 5, cast: false }); addBox(g, 0.38, 0.08, 0.24, M().red, x, 0.55, -2.1, { cast: false }); }
+  // side veranda
+  addBox(g, 0.16, 2.2, 4.4, textured('plaster:cream', () => makeCanvasTexture(32, 32, (ctx, W, H) => { ctx.fillStyle = '#efe4c8'; ctx.fillRect(0, 0, W, H); })), -bodyW / 2 - 1.1, 1.35, -1.0);
+  addGable(g, 2.3, 0.55, 4.8, roofMat('green'), -bodyW / 2 - 1.1, 2.5, -1.0);
+  for (const z of [-2.9, -0.9, 1.1]) addBox(g, 0.13, 2.2, 0.13, M().trim, -bodyW / 2 - 2.15, 1.2, z);
+  // grounds
+  addParkingLot(g, 'kindergarten', { pad: '#43484d' });
+  addDriveway(g, doorX, 0.35, 2.0, 2.5, concreteMat('#c0bbae'));
+  fenceLine(g, 7.6, -7.6, 7.6, 0.8, { h: 0.9, color: 'white' });
+  fenceLine(g, -7.6, -7.6, -7.6, 0.8, { h: 0.9, color: 'white' });
+  fenceLine(g, -7.6, 7.3, 7.6, 7.3, { h: 0.9, color: 'white' });
+  addTree(g, -6.4, -6.1, 0.72, variant, 0.05); addTree(g, 6.6, -6.2, 0.7, variant + 1, 0.05);
+  addShrub(g, 2.6, 0.7, 0.9); addShrub(g, -2.8, 0.7, 0.9);
+  bench(g, 3.5, 0.85, -0.2);
+  return g;
+}
+
+function buildPolyclinic(variant = 0) {
+  const g = new THREE.Group();
+  const bodyW = 11.2, bodyD = 7.0, floors = 3, floorH = 3.05;
+  const bodyH = floors * floorH;
+  const cz = -4.35, frontZ = cz + bodyD / 2;
+  addBox(g, bodyW + 0.4, 0.45, bodyD + 0.4, M().foundation, 0, 0.225, cz);
+  const body = facadeBox(bodyW, bodyH, bodyD, { style: 'hospital', baysX: 4, floors, seed: 171 + variant * 5, front: true, doorBay: 1 });
+  body.position.set(0, 0.42 + bodyH / 2, cz); g.add(body);
+  addBox(g, bodyW + 0.55, 0.3, bodyD + 0.55, concreteMat('#c7d0cb'), 0, 0.42 + bodyH + 0.15, cz);
+  addFlatRoofDetails(g, bodyW, bodyD, 0.42 + bodyH + 0.3, cz, variant);
+  // red sign band with cross
+  const sign = signPlane('ПОЛИКЛИНИКА', { bg: '#f4f6f4', fg: '#b72f2f', border: '#b72f2f', sub: 'ФИЛИАЛ № 4', width: 640, height: 190 }, 7.4, 2.15);
+  sign.position.set(0, 0.42 + bodyH + 1.45, frontZ + 0.14); g.add(sign);
+  addBox(g, 7.7, 2.35, 2.5, concreteMat('#d8dfdb'), 0, 0.42 + bodyH + 0.55, frontZ - 1.25);
+  addRedCross(g, -2.25, 0.42 + bodyH + 1.45, frontZ + 0.19, 1.0);
+  // canopy and ramp
+  addBox(g, 4.2, 0.2, 2.0, concreteMat('#d4dbd7'), 0, 3.15, frontZ + 0.95);
+  for (const sx of [-1.9, 1.9]) addBox(g, 0.17, 3.0, 0.17, M().trim, sx, 1.55, frontZ + 1.72);
+  addBox(g, 1.8, 2.15, 0.12, M().glass, 0, 1.45, frontZ + 0.06, { cast: false });
+  addBox(g, 2.1, 2.32, 0.1, M().frame, 0, 1.45, frontZ + 0.01, { cast: false });
+  addBox(g, 2.5, 0.2, 2.3, concreteMat('#b8bfbb'), 2.45, 0.34, frontZ + 1.0, { rx: 0.08 });
+  // grounds
+  addParkingLot(g, 'polyclinic', { pad: '#3d4348' });
+  addDriveway(g, 0, 0.35, 2.3, 2.5, concreteMat('#c2c7c3'));
+  addTree(g, -6.8, -6.2, 0.72, variant, 0.05); addTree(g, 6.9, -6.3, 0.68, variant + 1, 0.05);
+  addLampPost(g, -6.7, 1.2, 3.1); addLampPost(g, 6.7, 1.2, 3.1);
+  bench(g, 4.6, 1.05, -0.35);
+  return g;
+}
+
+function buildHospital(variant = 0) {
+  const g = new THREE.Group();
+  const bodyW = 25.0, bodyD = 8.0, floors = 4, floorH = 3.1;
+  const bodyH = floors * floorH;
+  const cz = -4.95, frontZ = cz + bodyD / 2;
+  addBox(g, bodyW + 0.45, 0.52, bodyD + 0.45, M().foundation, 0, 0.26, cz);
+  const body = facadeBox(bodyW, bodyH, bodyD, { style: 'hospital', baysX: 8, floors, seed: 191 + variant * 6, front: true, doorBay: 4 });
+  body.position.set(0, 0.45 + bodyH / 2, cz); g.add(body);
+  addBox(g, bodyW + 0.65, 0.34, bodyD + 0.65, concreteMat('#c5cec9'), 0, 0.45 + bodyH + 0.15, cz);
+  addFlatRoofDetails(g, bodyW, bodyD, 0.45 + bodyH + 0.32, cz, variant);
+  // helipad on the roof (rear left)
+  const padM = concreteMat('#4a5450');
+  addCyl(g, 2.4, 2.4, 0.18, padM, -6.0, 0.45 + bodyH + 0.75, cz - 1.2, { seg: 20 });
+  const whiteM = new THREE.MeshStandardMaterial({ color: 0xf4f4ee, roughness: 0.8 });
+  addBox(g, 1.2, 0.03, 0.25, whiteM, -6.0, 0.45 + bodyH + 0.86, cz - 1.2, { cast: false });
+  addBox(g, 0.25, 0.03, 1.5, whiteM, -6.55, 0.45 + bodyH + 0.86, cz - 1.2, { cast: false });
+  addBox(g, 0.25, 0.03, 1.5, whiteM, -5.45, 0.45 + bodyH + 0.86, cz - 1.2, { cast: false });
+  // main entrance glass canopy
+  addBox(g, 8.0, 0.24, 2.5, concreteMat('#d2dad6'), 0, 3.55, frontZ + 0.75);
+  addBox(g, 7.2, 0.1, 2.1, M().glass, 0, 3.72, frontZ + 0.75, { cast: false });
+  for (const sx of [-3.5, 3.5]) addBox(g, 0.2, 3.45, 0.2, M().trim, sx, 1.85, frontZ + 1.72);
+  addBox(g, 3.4, 2.55, 0.12, M().glass, 0, 1.62, frontZ + 0.06, { cast: false });
+  addBox(g, 3.8, 2.78, 0.11, M().frame, 0, 1.62, frontZ + 0.01, { cast: false });
+  // sign band with red cross
+  const sign = signPlane('БОЛЬНИЦА', { bg: '#f7faf7', fg: '#b92c2c', border: '#b92c2c', sub: 'ПРИЁМНОЕ ОТДЕЛЕНИЕ 24 Ч', width: 700, height: 190 }, 10.4, 2.7);
+  sign.position.set(0, 0.45 + bodyH + 1.6, frontZ + 0.2); g.add(sign);
+  addBox(g, 10.7, 2.9, 1.6, concreteMat('#d6dfdb'), 0, 0.45 + bodyH + 1.15, frontZ - 0.7);
+  addRedCross(g, -3.9, 0.45 + bodyH + 1.6, frontZ + 0.24, 1.5);
+  // emergency wing on the left
+  addBox(g, 4.8, 3.8, 6.4, concreteMat('#e0e7e3'), -13.4, 2.3, -1.4);
+  addBox(g, 5.2, 0.3, 6.8, concreteMat('#c3ccc7'), -13.4, 4.32, -1.4);
+  addBox(g, 2.4, 2.1, 0.14, M().doorWood, -13.4, 1.65, 1.82, { cast: false });
+  addBox(g, 3.5, 0.16, 1.9, concreteMat('#c7cec9'), -13.4, 3.05, 2.1);
+  // ambulance
+  const amb = new THREE.Group();
+  addBox(amb, 4.6, 2.1, 1.95, M().white, 0, 1.45, 0);
+  addBox(amb, 1.3, 1.45, 1.9, M().white, 2.35, 1.15, 0);
+  addBox(amb, 1.15, 0.85, 0.06, M().glass, 2.55, 1.5, 0.98, { cast: false });
+  addBox(amb, 1.15, 0.85, 0.06, M().glass, 2.55, 1.5, -0.98, { cast: false });
+  addBox(amb, 3.0, 0.24, 2.0, M().red, -0.3, 1.05, 0, { cast: false });
+  addBox(amb, 0.8, 0.18, 0.55, M().blue, 0.8, 2.58, 0);
+  for (const sx of [-1.35, 1.35]) for (const sz of [-0.95, 0.95]) addCyl(amb, 0.36, 0.36, 0.25, M().metalDark, sx, 0.38, sz, { seg: 10, rx: Math.PI / 2, cast: false });
+  amb.position.set(-7.8, 0.02, 1.45); amb.rotation.y = Math.PI / 2; g.add(amb);
+  // grounds
+  addParkingLot(g, 'hospital', { pad: '#3b4146' });
+  addDriveway(g, 0, 0.35, 2.35, 3.4, concreteMat('#c1c7c3'));
+  addTree(g, -14.0, -7.0, 0.8, variant, 0.05); addTree(g, 14.2, -7.2, 0.78, variant + 1, 0.05);
+  addTree(g, 14.4, 0.2, 0.55, 2, 0.05);
+  addLampPost(g, -12.0, 1.35, 3.3); addLampPost(g, 12.0, 1.35, 3.3);
+  bench(g, 6.8, 1.25, -0.35); bench(g, -5.2, 1.25, 0.35);
+  return g;
+}
+
+function buildMarket(variant = 0) {
+  const g = new THREE.Group();
+  const bodyW = 16.6, bodyD = 7.2, floors = 2, floorH = 3.2;
+  const bodyH = floors * floorH;
+  const cz = -4.65, frontZ = cz + bodyD / 2;
+  const wall = brickMat('#a35941');
+  addBox(g, bodyW + 0.4, 0.45, bodyD + 0.4, M().foundation, 0, 0.225, cz);
+  const body = facadeBox(bodyW, bodyH, bodyD, { style: 'podium', baysX: 6, floors, seed: 211 + variant * 5, front: true, doorBay: 3 });
+  body.position.set(0, 0.42 + bodyH / 2, cz); g.add(body);
+  addBox(g, bodyW + 0.6, 0.35, bodyD + 0.6, concreteMat('#c3b8a0'), 0, 0.42 + bodyH + 0.16, cz);
+  addBox(g, bodyW + 0.8, 0.28, 0.38, M().trim, 0, 0.42 + bodyH + 0.44, frontZ + 0.02);
+  // clock tower on the left
+  const tx = -bodyW / 2 + 1.9, tz = -2.9, th = 8.6;
+  addBox(g, 3.0, th, 3.0, wall, tx, 0.42 + th / 2, tz);
+  addBox(g, 3.35, 0.32, 3.35, M().trim, tx, 0.42 + th + 0.16, tz);
+  addGable(g, 3.8, 1.8, 3.8, roofMat('green'), tx, 0.42 + th + 0.32, tz);
+  addCyl(g, 0.05, 0.08, 2.2, M().gold, tx, 0.42 + th + 2.6, tz, { seg: 6 });
+  const clockTex = makeCanvasTexture(128, 128, (ctx, W, H) => {
+    ctx.fillStyle = '#f7eed7'; ctx.beginPath(); ctx.arc(W / 2, H / 2, 56, 0, 7); ctx.fill();
+    ctx.strokeStyle = '#3d2b1f'; ctx.lineWidth = 7; ctx.stroke();
+    ctx.fillStyle = '#3d2b1f';
+    for (let i = 0; i < 12; i++) { const a = i * Math.PI / 6; ctx.fillRect(64 + Math.cos(a) * 44 - 3, 64 + Math.sin(a) * 44 - 3, 6, 6); }
+    ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(64, 64); ctx.lineTo(64, 26); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(64, 64); ctx.lineTo(92, 74); ctx.stroke();
+  });
+  const clockMat = new THREE.MeshBasicMaterial({ map: clockTex });
+  for (const [dx, dz, ry] of [[0, 1.53, 0], [0, -1.53, Math.PI], [1.53, 0, Math.PI / 2], [-1.53, 0, -Math.PI / 2]]) {
+    const c = new THREE.Mesh(new THREE.CircleGeometry(0.82, 24), clockMat);
+    c.position.set(tx + dx, 0.42 + th - 1.1, tz + dz); c.rotation.y = ry; g.add(c);
+  }
+  // entrance
+  addBox(g, 3.2, 2.65, 0.14, M().doorWood, 0, 1.72, frontZ + 0.07, { cast: false });
+  addBox(g, 3.6, 0.2, 1.8, M().trim, 0, 3.25, frontZ + 0.72);
+  addBox(g, 2.6, 0.12, 0.4, concreteMat('#bab2a0'), 0, 0.18, frontZ + 1.65);
+  // striped market stalls along the facade
+  for (let i = 0; i < 5; i++) {
+    if (i === 2) continue;
+    const sx = -6.2 + i * 3.05;
+    const stripeM = i % 2 === 0 ? M().awning : M().trim;
+    addBox(g, 2.4, 1.0, 0.16, M().porchWood, sx, 0.52, frontZ + 2.3);
+    for (let k = 0; k < 3; k++) addBox(g, 0.85, 0.1, 1.6, k % 2 ? M().trim : M().awning, sx - 0.82 + k * 0.82, 2.55, frontZ + 2.25, { rx: 0.22 });
+    for (const px of [-1.05, 1.05]) addBox(g, 0.1, 2.15, 0.1, M().metalDark, sx + px, 1.32, frontZ + 2.9);
+    for (let k = 0; k < 4; k++) addBox(g, 0.38, 0.3, 0.38, k % 2 ? M().green : M().red, sx - 0.75 + k * 0.5, 1.16, frontZ + 2.28, { cast: false });
+  }
+  // sign
+  const sign = signPlane('РЫНОК', { bg: '#7b2e25', fg: '#fff3d6', border: '#e8b85d', sub: 'КОЛХОЗНЫЙ · ФЕРМЕРСКИЙ', width: 640, height: 180 }, 8.0, 2.25);
+  sign.position.set(1.0, 0.42 + bodyH + 1.75, frontZ + 0.24); g.add(sign);
+  addBox(g, 8.3, 2.4, 1.9, brickMat('#8f4a36'), 1.0, 0.42 + bodyH + 1.15, frontZ - 0.85);
+  // grounds
+  addParkingLot(g, 'market', { pad: '#3e4449' });
+  addDriveway(g, 0, 0.35, 2.4, 2.7, concreteMat('#c0bbae'));
+  addTree(g, -9.2, -7.0, 0.7, variant, 0.05); addTree(g, 9.4, -7.0, 0.72, variant + 1, 0.05);
+  addLampPost(g, -9.0, 1.2, 3.2); addLampPost(g, 9.0, 1.2, 3.2);
+  return g;
+}
+
+function buildStation(variant = 0) {
+  const g = new THREE.Group();
+  const bodyW = 24.0, bodyD = 8.2, floors = 3, floorH = 3.55;
+  const bodyH = floors * floorH;
+  const cz = -6.75, frontZ = cz + bodyD / 2; // back ~ -10.85, front ~ -2.65
+  addBox(g, bodyW + 0.5, 0.55, bodyD + 0.5, M().foundation, 0, 0.275, cz);
+  const body = facadeBox(bodyW, bodyH, bodyD, { style: 'station', baysX: 9, floors, seed: 231 + variant * 6, front: true, doorBay: 4 });
+  body.position.set(0, 0.48 + bodyH / 2, cz); g.add(body);
+  addBox(g, bodyW + 0.75, 0.4, bodyD + 0.75, concreteMat('#d8c7a7'), 0, 0.48 + bodyH + 0.18, cz);
+  addBox(g, bodyW + 1.0, 0.38, 0.48, M().trim, 0, 0.48 + bodyH + 0.55, frontZ + 0.03);
+  // central clock tower
+  const towerW = 5.6, towerD = 3.3, towerH = 16.2, tz = -2.05;
+  addBox(g, towerW, towerH, towerD, textured('stationTower', () => makeCanvasTexture(64, 64, (ctx, W, H) => { ctx.fillStyle = '#d8b77d'; ctx.fillRect(0, 0, W, H); }), { roughness: 0.85 }), 0, 0.48 + towerH / 2, tz);
+  addBox(g, towerW + 0.5, 0.36, towerD + 0.5, M().trim, 0, 0.48 + towerH + 0.18, tz);
+  addBox(g, towerW + 0.26, 0.34, towerD + 0.26, concreteMat('#d6c39f'), 0, 0.48 + bodyH + 0.6, tz);
+  // tower windows
+  for (let f = 0; f < 4; f++) for (const sx of [-1.5, 1.5]) addBox(g, 1.0, 1.7, 0.12, M().glass, sx, 3.4 + f * 3.35, tz + towerD / 2 + 0.04, { cast: false });
+  // big station clock
+  const clockTex = makeCanvasTexture(192, 192, (ctx, W, H) => {
+    ctx.fillStyle = '#fbf2d9'; ctx.beginPath(); ctx.arc(W / 2, H / 2, 86, 0, 7); ctx.fill();
+    ctx.strokeStyle = '#4a3626'; ctx.lineWidth = 10; ctx.stroke();
+    ctx.fillStyle = '#4a3626';
+    ctx.font = 'bold 26px Arial'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (let i = 1; i <= 12; i++) { const a = (i - 3) * Math.PI / 6; ctx.fillText(String(i), 96 + Math.cos(a) * 64, 96 + Math.sin(a) * 64); }
+    ctx.lineWidth = 8; ctx.beginPath(); ctx.moveTo(96, 96); ctx.lineTo(96, 34); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(96, 96); ctx.lineTo(146, 112); ctx.stroke();
+  });
+  const clockMat = new THREE.MeshBasicMaterial({ map: clockTex });
+  for (const [dz, ry] of [[towerD / 2 + 0.06, 0], [-towerD / 2 - 0.06, Math.PI]]) {
+    const cl = new THREE.Mesh(new THREE.CircleGeometry(1.65, 28), clockMat);
+    cl.position.set(0, 12.4, tz + dz); cl.rotation.y = ry; g.add(cl);
+  }
+  // spire and star
+  addRoofMat(g, roofMat('green'), pyramidGeometry(towerW + 0.7, 4.3, towerD + 0.7), 0, 0.48 + towerH + 0.36, tz);
+  addCyl(g, 0.07, 0.14, 3.8, M().gold, 0, 0.48 + towerH + 4.3 + 1.9, tz, { seg: 6 });
+  const starMat = new THREE.MeshStandardMaterial({ color: 0xe8c246, metalness: 0.7, roughness: 0.25, emissive: 0x7a5310, emissiveIntensity: 0.5 });
+  addSphere(g, 0.36, starMat, 0, 0.48 + towerH + 4.3 + 4.1, tz, { cast: false });
+  // columned entrance portico
+  const pZ = frontZ + 0.15;
+  addBox(g, 8.6, 0.42, 3.0, concreteMat('#d3c3a2'), 0, 0.28, pZ + 1.2);
+  addBox(g, 4.2, 0.2, 1.0, concreteMat('#c5b492'), 0, 0.18, pZ + 3.0);
+  for (const sx of [-3.4, -1.8, 1.8, 3.4]) {
+    addCyl(g, 0.28, 0.34, 6.7, M().trim, sx, 0.48 + 3.35, pZ + 1.7, { seg: 12 });
+    addBox(g, 0.82, 0.22, 0.82, M().trim, sx, 0.58, pZ + 1.7);
+    addBox(g, 0.82, 0.24, 0.82, M().trim, sx, 0.48 + 6.75, pZ + 1.7);
+  }
+  addBox(g, 8.4, 0.5, 2.6, M().trim, 0, 0.48 + 7.12, pZ + 1.2);
+  addGable(g, 8.9, 1.75, 2.8, roofMat('green'), 0, 0.48 + 7.37, pZ + 1.2, Math.PI / 2);
+  addBox(g, 2.9, 3.4, 0.16, M().doorWood, 0, 0.48 + 1.72, frontZ + 0.07, { cast: false });
+  addBox(g, 2.3, 2.6, 0.18, M().glassWarm, -2.6, 0.48 + 1.65, frontZ + 0.08, { cast: false });
+  addBox(g, 2.3, 2.6, 0.18, M().glassWarm, 2.6, 0.48 + 1.65, frontZ + 0.08, { cast: false });
+  const sign = signPlane('ВОКЗАЛ', { bg: '#e9d6a8', fg: '#3d2a1c', border: '#8c6a3d', sub: 'ЖЕЛЕЗНОДОРОЖНЫЙ УЗЕЛ', width: 640, height: 190 }, 7.8, 2.35);
+  sign.position.set(0, 0.48 + 7.15, pZ + 2.55); g.add(sign);
+  // platform behind the station, facing the tracks
+  addBox(g, 24.5, 0.32, 1.45, concreteMat('#b8b3a7'), 0, 0.16, -11.25);
+  addBox(g, 24.5, 0.12, 0.25, M().yellow, 0, 0.37, -10.72, { cast: false });
+  addBox(g, 22.0, 0.22, 2.2, M().metalDark, 0, 4.35, -11.15);
+  for (const sx of [-9.5, -4.75, 0, 4.75, 9.5]) addBox(g, 0.18, 4.1, 0.18, M().metal, sx, 2.2, -11.15);
+  for (const sx of [-7.2, -2.4, 2.4, 7.2]) bench(g, sx, -11.1, Math.PI);
+  // rear wing / luggage hall
+  addBox(g, 5.2, 4.4, 2.8, textured('stationWing', () => makeCanvasTexture(64, 64, (ctx, W, H) => { ctx.fillStyle = '#c9a468'; ctx.fillRect(0, 0, W, H); }), { roughness: 0.88 }), 14.5, 2.6, -10.1);
+  addBox(g, 5.6, 0.28, 3.2, roofMat('green'), 14.5, 4.94, -10.1);
+  // three-row parking in front
+  addParkingLot(g, 'station', { pad: '#383e44' });
+  addDriveway(g, 0, 0.35, 1.6, 3.2, concreteMat('#bcb7aa'));
+  // side plaza, trees, lamps
+  for (const sx of [-14.0, 14.0]) {
+    addTree(g, sx, -8.4, 0.85, variant + (sx > 0 ? 1 : 0), 0.05);
+    addTree(g, sx, -4.8, 0.65, 2, 0.05);
+    addLampPost(g, sx * 0.92, -1.2, 3.8);
+  }
+  bench(g, -12.2, -1.6, 0.4); bench(g, 12.2, -1.6, -0.4);
+  addFlowerBed(g, -12.4, -3.0, 1.8, 0.8); addFlowerBed(g, 12.4, -3.0, 1.8, 0.8);
+  return g;
+}
+
+function buildDepot(variant = 0) {
+  const g = new THREE.Group();
+  const shedW = 15.0, shedD = 6.4, shedH = 8.2;
+  const cz = -4.6;
+  addBox(g, shedW + 0.5, 0.55, shedD + 0.5, M().foundation, 0, 0.275, cz);
+  addBox(g, shedW, shedH, shedD, brickMat('#9b503d'), 0, 0.45 + shedH / 2, cz);
+  addBox(g, shedW + 0.55, 0.36, shedD + 0.55, concreteMat('#bfb7a5'), 0, 0.45 + shedH + 0.18, cz);
+  // three arched locomotive bays facing the yard (back side, -z)
+  const backZ = cz - shedD / 2 - 0.03;
+  const bayW = 3.8;
+  for (let i = 0; i < 3; i++) {
+    const bx = -4.7 + i * 4.7;
+    addBox(g, bayW, 5.4, 0.2, M().metalDark, bx, 3.1, backZ - 0.02, { cast: false });
+    addBox(g, bayW - 0.5, 4.6, 0.24, M().doorWood, bx, 2.75, backZ - 0.04, { cast: false });
+    for (let k = 0; k < 4; k++) addBox(g, 0.14, 4.4, 0.12, M().metal, bx - bayW / 2 + 0.25 + k * ((bayW - 0.5) / 3), 2.75, backZ - 0.16, { cast: false });
+    // arch hint
+    addBox(g, bayW + 0.4, 0.35, 0.34, M().trim, bx, 5.95, backZ - 0.08);
+  }
+  // roundhouse roof ridge
+  addGable(g, shedW + 0.8, 2.5, shedD + 0.8, roofMat('metal'), 0, 0.45 + shedH + 0.34, cz);
+  // high windows on the front walls
+  for (const sx of [-5.2, -1.7, 1.7, 5.2]) {
+    addBox(g, 2.3, 2.8, 0.12, M().frame, sx, 5.8, cz + shedD / 2 + 0.04, { cast: false });
+    addBox(g, 1.95, 2.45, 0.14, M().glass, sx, 5.8, cz + shedD / 2 + 0.08, { cast: false });
+  }
+  // brick chimney / boiler stack
+  addCyl(g, 0.55, 0.8, 12.4, brickMat('#8c4536'), -8.0, 6.2, -5.8, { seg: 12 });
+  addCyl(g, 0.72, 0.58, 0.42, M().metalDark, -8.0, 12.6, -5.8, { seg: 12 });
+  // workshop annex on the right
+  addBox(g, 5.2, 4.8, 5.2, concreteMat('#bdb6a7'), 9.8, 2.45, -4.9);
+  addBox(g, 5.5, 0.3, 5.5, M().roofDark, 9.8, 4.98, -4.9);
+  addBox(g, 2.6, 2.9, 0.14, M().metalDark, 9.8, 1.75, -2.27, { cast: false });
+  addBox(g, 2.9, 0.14, 1.3, M().metal, 9.8, 3.4, -1.7);
+  // turntable pit in the side yard left
+  const ttX = -9.7, ttZ = -1.4;
+  addCyl(g, 3.1, 3.2, 0.35, concreteMat('#8d8a82'), ttX, 0.18, ttZ, { seg: 24 });
+  addCyl(g, 2.55, 2.55, 0.12, M().metalDark, ttX, 0.4, ttZ, { seg: 24, cast: false });
+  addBox(g, 5.3, 0.2, 0.72, M().metal, ttX, 0.5, ttZ);
+  addBox(g, 0.22, 0.1, 0.55, M().yellow, ttX, 0.62, ttZ, { cast: false });
+  // water tower
+  for (const [dx, dz] of [[-1.1, -1.1], [1.1, -1.1], [-1.1, 1.1], [1.1, 1.1]]) addCyl(g, 0.09, 0.12, 5.0, M().metalDark, 7.2 + dx, 2.5, -8.5 + dz, { seg: 6 });
+  addCyl(g, 1.5, 1.5, 2.0, M().metal, 7.2, 5.8, -8.5, { seg: 16 });
+  addCone(g, 1.68, 1.1, M().metalDark, 7.2, 7.35, -8.5, { seg: 16 });
+  // sign board
+  const sign = signPlane('ЛОКОМОТИВНОЕ ДЕПО', { bg: '#23384d', fg: '#fff2d0', border: '#e0b257', sub: 'ТЯГОВЫЙ ЦЕХ · ПУТЕВОЕ ХОЗЯЙСТВО', width: 760, height: 190 }, 8.8, 2.25);
+  sign.position.set(0, 0.45 + shedH + 1.58, cz + shedD / 2 + 0.32); g.add(sign);
+  addBox(g, 9.1, 2.4, 0.24, M().metalDark, 0, 0.45 + shedH + 1.58, cz + shedD / 2 + 0.16);
+  for (const sx of [-4.2, 4.2]) addBox(g, 0.16, 1.6, 0.16, M().metalDark, sx, 0.45 + shedH + 0.55, cz + shedD / 2 + 0.16, { cast: false });
+  // front parking (4 spaces) and small yard
+  addParkingLot(g, 'depot', { pad: '#41464b' });
+  addDriveway(g, 0, 0.35, 2.2, 2.6, concreteMat('#c0bbae'));
+  addTree(g, -10.8, 0.8, 0.7, variant, 0.05); addTree(g, 10.7, 0.8, 0.72, variant + 1, 0.05);
+  addLampPost(g, -6.4, 1.0, 3.2); addLampPost(g, 6.4, 1.0, 3.2);
+  bench(g, 5.2, -1.0, -0.3);
+  return g;
+}
+
 export function createBuildingMesh(type, variant = 0) {
   let g;
   switch (type) {
@@ -972,6 +1360,13 @@ export function createBuildingMesh(type, variant = 0) {
     case 'bath': g = buildBath(variant); break;
     case 'factory': g = buildFactory(variant); break;
     case 'busstop': g = buildBusStop(); break;
+    case 'school': g = buildSchool(variant); break;
+    case 'kindergarten': g = buildKindergarten(variant); break;
+    case 'hospital': g = buildHospital(variant); break;
+    case 'polyclinic': g = buildPolyclinic(variant); break;
+    case 'market': g = buildMarket(variant); break;
+    case 'station': g = buildStation(variant); break;
+    case 'depot': g = buildDepot(variant); break;
     default: g = new THREE.Group();
   }
   g.traverse(o => {

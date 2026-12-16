@@ -21,7 +21,7 @@ export class World3D {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(42, 1, 0.5, 3200);
+    this.camera = new THREE.PerspectiveCamera(42, 1, 0.5, 7000);
     this.env = createEnvironment(this.scene);
 
     this.cityGroup = new THREE.Group();

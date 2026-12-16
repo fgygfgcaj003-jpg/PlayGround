@@ -150,6 +150,69 @@ const STYLE_INFO = {
       ctx.fillStyle = '#31465b'; ctx.fillRect(x, y, w, h);
     },
   },
+  school: {
+    wall: '#bf8b5c', trim: '#f0e4cf', frame: '#f4eee0',
+    drawBase(ctx, x, y, w, h, rnd) {
+      const g = ctx.createLinearGradient(0, y, 0, y + h);
+      g.addColorStop(0, '#c99666'); g.addColorStop(1, '#b07d51');
+      ctx.fillStyle = g; ctx.fillRect(x, y, w, h);
+      // warm brick courses
+      ctx.fillStyle = 'rgba(84,48,26,0.18)';
+      for (let yy = y + 10; yy < y + h; yy += 22) ctx.fillRect(x, yy, w, 2);
+      ctx.fillStyle = 'rgba(255,235,205,0.08)';
+      for (let yy = y + 12; yy < y + h; yy += 44) ctx.fillRect(x, yy, w, 3);
+      for (let i = 0; i < 3; i++) {
+        ctx.fillStyle = `rgba(70,40,20,${0.02 + rnd() * 0.04})`;
+        ctx.fillRect(x + rnd() * w, y + rnd() * h, 24 + rnd() * 50, 10 + rnd() * 30);
+      }
+    },
+  },
+  kindergarten: {
+    wall: '#e9cfa4', trim: '#fbf2df', frame: '#fff7ea',
+    drawBase(ctx, x, y, w, h, rnd) {
+      ctx.fillStyle = '#efd6aa'; ctx.fillRect(x, y, w, h);
+      // pastel plaster panels with a warm lower band
+      ctx.fillStyle = 'rgba(232,150,110,0.28)'; ctx.fillRect(x, y + h - 28, w, 28);
+      ctx.fillStyle = 'rgba(255,255,255,0.16)'; ctx.fillRect(x + 6, y + 6, w - 12, h - 34);
+      for (let i = 0; i < 2; i++) {
+        ctx.fillStyle = `rgba(140,100,60,${0.025 + rnd() * 0.03})`;
+        ctx.fillRect(x + rnd() * w, y + rnd() * h, 18 + rnd() * 30, 6 + rnd() * 20);
+      }
+    },
+  },
+  hospital: {
+    wall: '#e1e7e4', trim: '#f7faf7', frame: '#ffffff',
+    drawBase(ctx, x, y, w, h, rnd) {
+      ctx.fillStyle = '#e8eeeb'; ctx.fillRect(x, y, w, h);
+      // ceramic tile grid + pale blue floor band
+      ctx.strokeStyle = 'rgba(150,170,175,0.16)'; ctx.lineWidth = 2;
+      for (let yy = y; yy <= y + h; yy += 32) { ctx.beginPath(); ctx.moveTo(x, yy); ctx.lineTo(x + w, yy); ctx.stroke(); }
+      for (let xx = x; xx <= x + w; xx += 32) { ctx.beginPath(); ctx.moveTo(xx, y); ctx.lineTo(xx, y + h); ctx.stroke(); }
+      ctx.fillStyle = 'rgba(110,160,185,0.2)'; ctx.fillRect(x, y + h - 14, w, 14);
+      for (let i = 0; i < 2; i++) {
+        ctx.fillStyle = `rgba(90,110,115,${0.02 + rnd() * 0.03})`;
+        ctx.fillRect(x + rnd() * w, y + rnd() * h, 10 + rnd() * 24, 18 + rnd() * 40);
+      }
+    },
+  },
+  station: {
+    wall: '#d9b878', trim: '#f4e6c8', frame: '#fbf2dc',
+    drawBase(ctx, x, y, w, h, rnd) {
+      const g = ctx.createLinearGradient(0, y, 0, y + h);
+      g.addColorStop(0, '#e2c384'); g.addColorStop(1, '#c9a468');
+      ctx.fillStyle = g; ctx.fillRect(x, y, w, h);
+      // stucco pilasters + mosaic frieze tint
+      const px = x + 8;
+      const pg = ctx.createLinearGradient(px, 0, px + 18, 0);
+      pg.addColorStop(0, 'rgba(255,245,215,0.4)'); pg.addColorStop(1, 'rgba(100,70,30,0.22)');
+      ctx.fillStyle = pg; ctx.fillRect(px, y + 6, 18, h - 10);
+      ctx.fillStyle = 'rgba(120,70,35,0.12)'; ctx.fillRect(x, y + h - 22, w, 22);
+      for (let i = 0; i < 2; i++) {
+        ctx.fillStyle = `rgba(90,60,25,${0.02 + rnd() * 0.03})`;
+        ctx.fillRect(x + rnd() * w, y + rnd() * h, 18 + rnd() * 36, 6 + rnd() * 22);
+      }
+    },
+  },
 };
 
 // Builds one facade texture. `bays` columns × `floors` rows, with a ground-floor entrance in the middle bay if `front`.

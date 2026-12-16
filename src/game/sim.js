@@ -10,6 +10,46 @@ export const R_RING = 7.05;
 export const edgeWidthForLanes = (lanes) => (lanes <= 2 ? 4.8 : lanes === 3 ? 6.3 : 7.4);
 export const ringRadius = R_RING;
 
+const PACK_FIELDS = ['lanes', 'bridge', 'sign', 'ix', 'iz', 'role', 'side'];
+
+// Sparse RLE for the 320×320 tile map: empty grass/water runs collapse to a
+// few bytes, so even a fully built city fits comfortably into localStorage.
+function packTile(t) {
+  if ((t.k === 'grass' || t.k === 'water') && !PACK_FIELDS.some(f => t[f] !== undefined && t[f] !== null && t[f] !== false)) {
+    return t.k === 'grass' ? 0 : 1;
+  }
+  const o = { k: t.k };
+  for (const f of PACK_FIELDS) if (t[f] !== undefined && t[f] !== null && t[f] !== false) o[f] = t[f];
+  return o;
+}
+function unpackTile(c) {
+  if (c === 0) return { k: 'grass' };
+  if (c === 1) return { k: 'water' };
+  return { ...c };
+}
+function packRow(row) {
+  const out = [];
+  let cur = null, curKey = null, count = 0;
+  for (const t of row) {
+    const c = packTile(t);
+    const k = typeof c === 'number' ? `n${c}` : JSON.stringify(c);
+    if (count && k === curKey) { count++; continue; }
+    if (count) out.push([cur, count]);
+    cur = c; curKey = k; count = 1;
+  }
+  if (count) out.push([cur, count]);
+  return out;
+}
+function unpackRow(row) {
+  const out = [];
+  for (const run of row) {
+    if (!Array.isArray(run) || run.length !== 2) continue;
+    const [c, n] = run;
+    for (let i = 0; i < n; i++) out.push(unpackTile(c));
+  }
+  return out;
+}
+
 const LANE_MARGIN = 0.85;
 const STOP_LOOKAHEAD = 4.4;
 const ENTRY_SPACE = 0.45;
@@ -140,26 +180,28 @@ export class CityGame {
     this.rng = mulberry32(this.seed);
     this.createdAt = data.createdAt || Date.now();
     this.savedAt = data.savedAt || Date.now();
-    // Older versions stored a 48×48 map. Centre it inside the open world so
-    // existing cities survive the enlargement, and fill the new outskirts with
-    // the matching river/grass landscape.
+    // Older versions stored a 48×48 or 160×160 map. Centre it inside the open
+    // world so existing cities survive the enlargement, and fill the new
+    // outskirts with the matching river/grass landscape.
     const srcTiles = Array.isArray(data.tiles) ? data.tiles : [];
-    const srcN = srcTiles.length;
-    const srcW = srcTiles[0]?.length || 0;
+    const encoded = srcTiles.length > 0 && Array.isArray(srcTiles[0]?.[0]);
+    const srcRows = encoded ? srcTiles.map(unpackRow) : srcTiles;
+    const srcN = srcRows.length;
+    const srcW = srcRows[0]?.length || 0;
     const shift = Math.round((GRID - srcN) / 2);
     if (srcN !== GRID || srcW !== GRID) {
       this.tiles = [];
       for (let z = 0; z < GRID; z++) {
         const row = [];
         for (let x = 0; x < GRID; x++) {
-          const src = srcTiles[z - shift]?.[x - shift];
+          const src = srcRows[z - shift]?.[x - shift];
           if (src) row.push({ ...src });
           else row.push(Math.abs(x - riverX(z)) <= RIVER_HALF_TILES ? { k: 'water' } : { k: 'grass' });
         }
         this.tiles.push(row);
       }
     } else {
-      this.tiles = srcTiles.map(row => row.map(t => ({ ...t })));
+      this.tiles = srcRows.map(row => row.map(t => ({ ...t })));
     }
     this.buildings = new Map();
     this.buildingOrder = [];
@@ -219,13 +261,7 @@ export class CityGame {
       seed: this.seed, createdAt: this.createdAt, savedAt: Date.now(), time: this.time,
       budget: this.budget, nextId: this.nextId, pop: this.pop || 0, stats: { ...this.stats }, jamSec: this.jamSec,
       interchanges: this.interchanges.map(i => ({ ...i })),
-      tiles: this.tiles.map(row => row.map(t => {
-        const c = { k: t.k };
-        for (const f of ['lanes', 'bridge', 'sign', 'ix', 'iz', 'role', 'side', 'bId']) {
-          if (t[f] !== undefined && t[f] !== null && t[f] !== false) c[f] = t[f];
-        }
-        return c;
-      })),
+      tiles: this.tiles.map(row => packRow(row)),
       buildings: this.buildingOrder.map(b => ({
         id: b.id, type: b.type, gx: b.gx, gz: b.gz, side: b.side, accessIdx: b.accessIdx, seq: b.seq,
       })),

@@ -55,6 +55,35 @@ export const ICONS = {
   settings: P('<circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M18.5 5.5l-1.7 1.7M7.2 16.8l-1.7 1.7"/>'),
 };
 
+
+// ---- transport / additional sign icons (drawn in the same 24×24 grid)
+const signDisc = (label, opts = {}) => P(
+  `<circle cx="12" cy="12" r="9" fill="none"/>${label}` +
+  (opts.slash ? '<path d="M5.6 18.4L18.4 5.6"/>' : '')
+);
+ICONS.rail = P('<path d="M6 21L9 3M18 21L15 3"/><path d="M5.5 8h13M4.5 14h15"/><path d="M7.8 18h8.4M8.5 4.5h7"/>');
+ICONS.train = P('<path d="M6 15V5.5A2.5 2.5 0 018.5 3h7A2.5 2.5 0 0118 5.5V15a3 3 0 01-3 3H9a3 3 0 01-3-3z"/><path d="M6 10h12"/><circle cx="9.2" cy="13.2" r="1" fill="currentColor"/><circle cx="14.8" cy="13.2" r="1" fill="currentColor"/><path d="M8.5 20L6.5 22M15.5 20l2 2"/>');
+ICONS.noentry = P('<circle cx="12" cy="12" r="9"/><rect x="6.2" y="10.4" width="11.6" height="3.2" rx="0.5" fill="currentColor" stroke="none"/>');
+ICONS.noleft = P('<circle cx="12" cy="12" r="9"/><path d="M15 15.5V11a2.5 2.5 0 00-2.5-2.5H9"/><path d="M11.4 6.4L8.8 8.5l2.6 2.1"/><path d="M5.5 18.5L18.5 5.5"/>');
+ICONS.noright = P('<circle cx="12" cy="12" r="9"/><path d="M9 15.5V11a2.5 2.5 0 012.5-2.5H15"/><path d="M12.6 6.4l2.6 2.1-2.6 2.1"/><path d="M5.5 18.5L18.5 5.5"/>');
+ICONS.noturn = P('<circle cx="12" cy="12" r="9"/><path d="M8 16.5V11h6.5a2 2 0 010 4H11"/><path d="M5.5 18.5L18.5 5.5"/>');
+ICONS.oneway = P('<rect x="3" y="9.5" width="18" height="5" rx="1"/><path d="M6 12h11M14 9l3.2 3-3.2 3"/>');
+ICONS.parking = P('<rect x="3.5" y="3.5" width="17" height="17" rx="3"/><path d="M9.5 17V7.5h3.8a3 3 0 010 6H9.5"/>');
+ICONS.speedbump = P('<path d="M3 16.5c2.2-6 5.4-6 7.2-2.2 1.4 3 4.4 3 5.8 0 1.8-3.8 3-4.2 5-1"/><path d="M3 20h18"/>');
+ICONS.hospitalSign = P('<rect x="3.5" y="3.5" width="17" height="17" rx="3"/><path d="M12 7v10M7 12h10"/>');
+ICONS.bussign = P('<rect x="4" y="4" width="16" height="14" rx="2.5"/><path d="M4 11h16"/><circle cx="8" cy="15" r="1" fill="currentColor"/><circle cx="16" cy="15" r="1" fill="currentColor"/><path d="M7 21h10M8 18v3M16 18v3"/>');
+ICONS.tramsign = P('<rect x="6" y="5" width="12" height="13" rx="2"/><path d="M6 11h12"/><circle cx="9" cy="14.5" r="1" fill="currentColor"/><circle cx="15" cy="14.5" r="1" fill="currentColor"/><path d="M12 5L10 2h4M8 21l1.5-3M16 21l-1.5-3"/>');
+ICONS.disabled = P('<rect x="4" y="4" width="16" height="16" rx="2.5"/><circle cx="11.5" cy="7.5" r="1.5"/><path d="M11.5 10v4.2H16l1.6 3.6"/><path d="M9 18.2a4.6 4.6 0 004.5-3.6"/>');
+ICONS.notrucks = P('<circle cx="12" cy="12" r="9"/><path d="M6.5 15.5V9.5h7.2v6M13.7 11.5h2.4L18 13.5v2h-4.3"/><circle cx="9" cy="16" r="1"/><circle cx="15.3" cy="16" r="1"/><path d="M5.5 18.5L18.5 5.5"/>');
+ICONS.gasSign = P('<rect x="3.5" y="4" width="17" height="16" rx="2.5"/><path d="M7 17V8h4.2v9M7 12.5h4.2"/><path d="M14 8h2l1.5 5.5v3a1.3 1.3 0 002.5 0V10l-1.6-2"/>');
+ICONS.nostopping = P('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="6.5"/><path d="M5.5 18.5L18.5 5.5"/>');
+ICONS.novehicles = P('<circle cx="12" cy="12" r="9"/><path d="M7 17V7h10v10z"/><path d="M5.5 18.5L18.5 5.5"/>');
+ICONS.roundtraffic = P('<circle cx="12" cy="12" r="9"/><path d="M9 7.5a5 5 0 11-1.5 7"/><path d="M6.6 11.6L7.5 15l3.2-1.2"/>');
+ICONS.goStraight = P('<circle cx="12" cy="12" r="9"/><path d="M12 17.5V7M8.5 10.2L12 6.6l3.5 3.6"/>');
+ICONS.turnright = P('<circle cx="12" cy="12" r="9"/><path d="M9 17v-5.5A2.5 2.5 0 0111.5 9H16"/><path d="M13.4 6.2L16 9l-2.6 2.8"/>');
+ICONS.yard = P('<rect x="3.5" y="3.5" width="17" height="17" rx="3"/><path d="M7.5 16.5V11l4.5-4 4.5 4v5.5z"/><path d="M10.5 16.5v-3h3v3"/>');
+ICONS.underground = P('<circle cx="12" cy="12" r="9"/><path d="M6.5 11h11M8 13v-3.5a4 4 0 018 0V13"/><path d="M9.5 18l2.5-2 2.5 2"/>');
+
 export function icon(name, cls = '') {
   const svg = ICONS[name] || ICONS.info;
   return cls ? svg.replace('class="ic"', `class="ic ${cls}"`) : svg;

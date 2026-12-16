@@ -191,6 +191,60 @@ const SPEC = {
     wheelR: 0.33, clear: 0.22, belt: 0.52, cabLen: 0.46, cabX: -0.05,
     frontSlope: 0.28, rearSlope: 0.34, axleF: 0.315, axleR: -0.315, taxi: true,
   },
+  // ---- CIS legends -------------------------------------------------------
+  lada: { // ВАЗ-классика: угловатый седан с хромом и круглыми фарами
+    wheelR: 0.31, clear: 0.25, belt: 0.54, cabLen: 0.5, cabX: -0.04,
+    frontSlope: 0.15, rearSlope: 0.17, axleF: 0.31, axleR: -0.31,
+    roundLights: true, chromeBumpers: true, boxy: true,
+  },
+  niva: { // Нива: короткий высокий внедорожник
+    wheelR: 0.36, clear: 0.35, belt: 0.55, cabLen: 0.66, cabX: -0.14,
+    frontSlope: 0.2, rearSlope: 0.08, axleF: 0.32, axleR: -0.32,
+    roofRails: true, cladding: true, boxy: true, roundLights: true,
+  },
+  volga: { // ГАЗ-24 «Волга»: длинный низкий седан, много хрома
+    wheelR: 0.33, clear: 0.22, belt: 0.51, cabLen: 0.5, cabX: -0.07,
+    frontSlope: 0.25, rearSlope: 0.3, axleF: 0.31, axleR: -0.31,
+    roundLights: true, chromeBumpers: true, chromeGrille: true,
+  },
+  moskvich: { // Москвич: компактный угловатый седан
+    wheelR: 0.3, clear: 0.23, belt: 0.53, cabLen: 0.48, cabX: -0.05,
+    frontSlope: 0.2, rearSlope: 0.22, axleF: 0.31, axleR: -0.31,
+    chromeBumpers: true, boxy: true,
+  },
+  gazelle: { // ГАЗель: кабover-фургон для развозки
+    wheelR: 0.36, clear: 0.3, belt: 0.44, box: true, boxy: true,
+    axleF: 0.33, axleR: -0.3,
+  },
+  uaz: { // УАЗ: брутальный рамный вездеход с запаской
+    wheelR: 0.4, clear: 0.39, belt: 0.56, cabLen: 0.62, cabX: -0.08,
+    frontSlope: 0.1, rearSlope: 0.04, axleF: 0.32, axleR: -0.32,
+    cladding: true, roofRails: true, boxy: true, roundLights: true, spare: true,
+  },
+  // ---- Chinese brands ----------------------------------------------------
+  chery: { // Chery: городской кроссовер
+    wheelR: 0.35, clear: 0.3, belt: 0.55, cabLen: 0.58, cabX: -0.08,
+    frontSlope: 0.32, rearSlope: 0.17, axleF: 0.31, axleR: -0.31,
+    roofRails: true, cladding: true,
+  },
+  geely: { // Geely: длинный стремительный седан
+    wheelR: 0.33, clear: 0.21, belt: 0.52, cabLen: 0.5, cabX: -0.05,
+    frontSlope: 0.36, rearSlope: 0.4, axleF: 0.315, axleR: -0.315,
+  },
+  haval: { // Haval: крупный семейный SUV
+    wheelR: 0.39, clear: 0.35, belt: 0.56, cabLen: 0.62, cabX: -0.1,
+    frontSlope: 0.27, rearSlope: 0.11, axleF: 0.31, axleR: -0.31,
+    roofRails: true, cladding: true,
+  },
+  byd: { // BYD: электроседан с гладкой «мордой» без решётки
+    wheelR: 0.34, clear: 0.2, belt: 0.52, cabLen: 0.5, cabX: -0.05,
+    frontSlope: 0.3, rearSlope: 0.36, axleF: 0.315, axleR: -0.315, ev: true,
+  },
+  changan: { // Changan: кросс-купе
+    wheelR: 0.36, clear: 0.31, belt: 0.55, cabLen: 0.6, cabX: -0.11,
+    frontSlope: 0.34, rearSlope: 0.24, axleF: 0.31, axleR: -0.31,
+    roofRails: true, cladding: true,
+  },
 };
 
 const wheelCache = new Map();
@@ -232,7 +286,7 @@ function buildCarGeos(model, len, wid, hgt) {
   const cabW = wid * 0.88;
   const roofY = hgt - 0.035;
   const cabH = Math.max(0.3, roofY - belt);
-  const bodyR = Math.min(0.22, bodyH * 0.45, wid * 0.15);
+  const bodyR = s.boxy ? Math.min(0.075, bodyH * 0.3) : Math.min(0.22, bodyH * 0.45, wid * 0.15);
 
   // Lower body with a softly rounded top cap (beltline).
   part(body, rbox(len, bodyH, wid, bodyR, 2), 0, clear + bodyH / 2, 0);
@@ -301,7 +355,7 @@ function buildCarGeos(model, len, wid, hgt) {
 
     const roofLen = Math.max(0.2, cabLen - fSlope - rSlope);
     const roofX = cabX + (fSlope - rSlope) / 2;
-    part(body, rbox(roofLen, 0.07, cabW * 1.01, 0.03), roofX, roofY, 0);
+    part(body, rbox(roofLen, 0.07, cabW * 1.01, s.boxy ? 0.02 : 0.03), roofX, roofY, 0);
 
     const aAng = Math.atan2(cabH, fSlope);
     const cAng = Math.atan2(cabH, rSlope);
@@ -366,9 +420,19 @@ function buildCarGeos(model, len, wid, hgt) {
     part(dark, rbox(0.23, 0.1, wid * 0.94, 0.025),
       front * (len / 2 - 0.03), clear + 0.07, 0);
   }
-  // Grille.
-  part(dark, rbox(0.06, bodyH * 0.26, wid * 0.42, 0.025), len / 2 + 0.035, clear + bodyH * 0.6, 0);
-  part(chrome, rbox(0.02, bodyH * 0.3, wid * 0.46, 0.012), len / 2 + 0.005, clear + bodyH * 0.6, 0);
+  // Grille: classic chrome bars, EV smooth nose, or a dark intake.
+  if (s.ev) {
+    part(body, rbox(0.05, bodyH * 0.3, wid * 0.5, 0.03), len / 2 + 0.035, clear + bodyH * 0.58, 0);
+    part(chrome, rbox(0.025, 0.035, wid * 0.46, 0.012), len / 2 + 0.07, clear + bodyH * 0.68, 0);
+  } else if (s.chromeGrille) {
+    part(chrome, rbox(0.06, bodyH * 0.3, wid * 0.44, 0.02), len / 2 + 0.035, clear + bodyH * 0.6, 0);
+    for (let i = -2; i <= 2; i++) {
+      part(chrome, rbox(0.03, 0.025, wid * 0.42, 0.01), len / 2 + 0.075, clear + bodyH * 0.6 + i * bodyH * 0.06, 0);
+    }
+  } else {
+    part(dark, rbox(0.06, bodyH * 0.26, wid * 0.42, 0.025), len / 2 + 0.035, clear + bodyH * 0.6, 0);
+    part(chrome, rbox(0.02, bodyH * 0.3, wid * 0.46, 0.012), len / 2 + 0.005, clear + bodyH * 0.6, 0);
+  }
 
   const lightH = Math.max(0.1, bodyH * 0.16);
   if (s.roundLights) {
@@ -433,6 +497,16 @@ function buildCarGeos(model, len, wid, hgt) {
       part(dark, rbox(len * 0.42, 0.09, 0.035, 0.012),
         0, clear + 0.055, sz * (wid / 2 + 0.006));
     }
+  }
+
+  // Rear-mounted spare wheel for the UAZ-style off-roader.
+  if (s.spare) {
+    const spareGeo = new THREE.CylinderGeometry(wheelR * 0.92, wheelR * 0.92, wheelW * 0.9, 14);
+    spareGeo.rotateX(Math.PI / 2);
+    part(dark, spareGeo, -len / 2 - 0.13, clear + bodyH * 0.55, 0);
+    const hubGeo = new THREE.CylinderGeometry(wheelR * 0.42, wheelR * 0.42, wheelW * 0.95, 12);
+    hubGeo.rotateX(Math.PI / 2);
+    part(chrome, hubGeo, -len / 2 - 0.14, clear + bodyH * 0.55, 0);
   }
 
   return {
@@ -556,6 +630,16 @@ function buildBusGeos(len, wid, hgt) {
   const axleR = -len * 0.29;
   const wheelW = 0.34;
   const zWheel = wid / 2 - wheelW * 0.35;
+  // Rear-mounted spare wheel for the UAZ-style off-roader.
+  if (s.spare) {
+    const spareGeo = new THREE.CylinderGeometry(wheelR * 0.92, wheelR * 0.92, wheelW * 0.9, 14);
+    spareGeo.rotateX(Math.PI / 2);
+    part(dark, spareGeo, -len / 2 - 0.13, clear + bodyH * 0.55, 0);
+    const hubGeo = new THREE.CylinderGeometry(wheelR * 0.42, wheelR * 0.42, wheelW * 0.95, 12);
+    hubGeo.rotateX(Math.PI / 2);
+    part(chrome, hubGeo, -len / 2 - 0.14, clear + bodyH * 0.55, 0);
+  }
+
   return {
     body: mergeParts(body), glass: mergeParts(glass), dark: mergeParts(dark),
     chrome: mergeParts(chrome), head: mergeParts(head), tail: mergeParts(tail),

@@ -126,10 +126,10 @@ export function createEnvironment(scene) {
   group.name = 'environment';
   scene.add(group);
 
-  scene.fog = new THREE.Fog(0xdce6ea, 420, 1650);
+  scene.fog = new THREE.Fog(0xdce6ea, 520, 2400);
 
   // --- sky dome
-  const sky = new THREE.Mesh(new THREE.SphereGeometry(2600, 32, 20), skyMaterial());
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(4200, 32, 20), skyMaterial());
   sky.renderOrder = -10;
   scene.add(sky);
 
@@ -149,7 +149,7 @@ export function createEnvironment(scene) {
 
   // --- ground
   const grassMat = new THREE.MeshStandardMaterial({ map: grassTexture(), roughness: 1, metalness: 0 });
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(3600, 3600), grassMat);
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(4800, 4800), grassMat);
   ground.rotation.x = -Math.PI / 2;
   ground.position.y = -0.02;
   ground.receiveShadow = true;
@@ -186,7 +186,7 @@ export function createEnvironment(scene) {
   // river outside the playable square
   const half = HALF;
   const edge = half + 0.2;
-  const FAR = 2400;
+  const FAR = 3400;
   waterGeos.push(ribbon(riverWorldX, edge, FAR, (RIVER_HALF_TILES * 2 + 0.1) * TILE, Y_WATER, 26));
   waterGeos.push(ribbon(riverWorldX, -edge, -FAR, (RIVER_HALF_TILES * 2 + 0.1) * TILE, Y_WATER, 26));
   for (const dir of [1, -1]) {
@@ -210,7 +210,8 @@ export function createEnvironment(scene) {
   const hillCols = [0x7f9a86, 0x8fa392, 0x748c82, 0x99ab99, 0x6f897c];
   for (let i = 0; i < 22; i++) {
     const ang = (i / 22) * Math.PI * 2 + rand() * 0.25;
-    const rad = 980 + rand() * 520;
+    // Keep the distant hills well outside the enlarged buildable valley.
+    const rad = HALF * 1.14 + rand() * 520;
     const h = 55 + rand() * 95;
     const r = 110 + rand() * 130;
     const geo = new THREE.ConeGeometry(r, h, 7, 2);

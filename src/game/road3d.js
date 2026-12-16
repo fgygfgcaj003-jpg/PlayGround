@@ -4,6 +4,7 @@ import { TILE, tileToWorld, GRID } from './config.js';
 import { R_RING } from './sim.js';
 import { makeCanvasTexture, signTexture } from './textures.js';
 import { addTree, bench, addCyl, addSphere, mats } from './b3d_common.js';
+import { hasSignModel, createSignInstance } from './signs3d.js';
 
 const Y_ROAD = 0.12;
 const Y_MARK = 0.139;
@@ -523,6 +524,18 @@ export function buildRoads(game, parent) {
     const faceYaw = axis === 'x' ? Math.PI / 2 : 0;
     const metal = metalMat;
     const pole = (h) => addCyl(g, 0.062, 0.082, h, metal, px, h / 2, pz, { seg: 7 });
+    // GLTF pack signs replace the procedural poster whenever the pack has a
+    // matching node. Traffic lights, speed limits and STOP remain procedural.
+    if (node.sign !== 'signal' && hasSignModel(node.sign)) {
+      const inst = createSignInstance(node.sign);
+      if (inst) {
+        inst.position.set(px, 0, pz);
+        inst.rotation.y = faceYaw;
+        g.add(inst);
+        group.add(g);
+        continue;
+      }
+    }
     if (node.sign === 'signal') {
       addCyl(g, 0.085, 0.11, 4.4, metal, px, 2.2, pz, { seg: 8 });
       addBoxLocal(g, 1.9, 0.11, 0.11, metal, px - 0.85, 4.35, pz - 0.1);
