@@ -22,6 +22,7 @@
 </div>
 <div id="game" class="hidden">
   <canvas id="battle"></canvas>
+  <canvas id="threeBattle"></canvas>
   <div class="cinema top"><span id="mapTitle">КУРСКИЙ КРАЙ</span><span id="modeTitle">ПРОХОД 4 · НАСТУПЛЕНИЕ</span></div>
   <div id="compass"></div>
   <div class="crosshair"><i></i><b></b></div>
@@ -30,10 +31,11 @@
     <div class="vehicleCard"><div class="miniTank">⬟</div><div><b id="hudName">КВ-2</b><small id="crewStatus">ЭКИПАЖ В БОЮ</small></div></div>
     <div class="ammo"><button class="round active">ББ</button><button class="round">ОФ</button><small id="ammoCount">18 / 18</small></div>
   </div>
-  <div class="teamPanel"><div><span class="dot ally"></span><b>НАША КОЛОННА</b><span id="allyCount">15</span></div><div><span class="dot enemy"></span><b>ПРОТИВНИК</b><span>—</span></div></div>
+  <div class="teamPanel"><div><span class="dot ally"></span><b>НАША КОЛОННА</b><span id="allyCount">15</span></div><div><span class="dot enemy"></span><b>ПРОТИВНИК</b><span id="enemyCount">15</span></div></div>
   <div id="event" class="event"></div>
   <div id="result" class="hidden"><div><small>СРАЖЕНИЕ ЗАВЕРШЕНО</small><h1 id="resultTitle">ПОБЕДА</h1><button id="again">В АНГАР</button></div></div>
   <div class="controls"><span>WASD — ДВИЖЕНИЕ</span><span>МЫШЬ — ПРИЦЕЛ</span><span>ЛКМ — ВЫСТРЕЛ</span><span>R — ПЕРЕЗАРЯДКА</span></div>
 </div>
 <script src="game.js"></script>
+<script type="module" src="battle3d.js"></script>
 </body></html>
