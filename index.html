@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"/>
+  <title>ЖЕЛЕЗНЫЙ ФРОНТ — Восточный фронт 1942</title>
+  <link rel="stylesheet" href="style.css"/></head>
+<body>
+<div id="menu" class="screen">
+  <canvas id="menuScene"></canvas><div class="shade"></div>
+  <header><div class="crest">✦</div><div><b>ЖЕЛЕЗНЫЙ ФРОНТ</b><small>ВОСТОЧНЫЙ ФРОНТ · 1942</small></div></header>
+  <section class="hangar">
+    <div class="eyebrow">ВЫБЕРИТЕ ТЕХНИКУ</div><h1><span id="nationName">СОВЕТСКИЙ СОЮЗ</span></h1>
+    <div class="nation"><button class="active" data-n="ussr">СССР</button><button data-n="german">ГЕРМАНИЯ</button></div>
+    <div id="tankList" class="tankList"></div>
+  </section>
+  <aside class="spec">
+    <div class="classTag" id="classTag">ТЯЖЕЛЫЙ ТАНК</div><h2 id="tankName">КВ-2</h2><div class="type" id="tankType">OBJECT 237 · 1940</div>
+    <div class="stats"><div><label>БРОНЯ</label><i><b id="armorStat"></b></i></div><div><label>МОЩНОСТЬ</label><i><b id="powerStat"></b></i></div><div><label>СКОРОСТЬ</label><i><b id="speedStat"></b></i></div></div>
+    <button id="deploy" class="deploy">НА БОЙ <span>›</span></button>
+  </aside>
+  <footer><span>КАРТА: КУРСКИЙ КРАЙ</span><span>15 × 15</span><span>РЕЖИМ: КОЛЛЕКТИВНОЕ СРАЖЕНИЕ</span></footer>
+</div>
+<div id="game" class="hidden">
+  <canvas id="battle"></canvas>
+  <div class="cinema top"><span id="mapTitle">КУРСКИЙ КРАЙ</span><span id="modeTitle">ПРОХОД 4 · НАСТУПЛЕНИЕ</span></div>
+  <div id="compass"></div>
+  <div class="crosshair"><i></i><b></b></div>
+  <div class="damageFlash"></div>
+  <div class="bottomHud">
+    <div class="vehicleCard"><div class="miniTank">⬟</div><div><b id="hudName">КВ-2</b><small id="crewStatus">ЭКИПАЖ В БОЮ</small></div></div>
+    <div class="ammo"><button class="round active">ББ</button><button class="round">ОФ</button><small id="ammoCount">18 / 18</small></div>
+  </div>
+  <div class="teamPanel"><div><span class="dot ally"></span><b>НАША КОЛОННА</b><span id="allyCount">15</span></div><div><span class="dot enemy"></span><b>ПРОТИВНИК</b><span>—</span></div></div>
+  <div id="event" class="event"></div>
+  <div id="result" class="hidden"><div><small>СРАЖЕНИЕ ЗАВЕРШЕНО</small><h1 id="resultTitle">ПОБЕДА</h1><button id="again">В АНГАР</button></div></div>
+  <div class="controls"><span>WASD — ДВИЖЕНИЕ</span><span>МЫШЬ — ПРИЦЕЛ</span><span>ЛКМ — ВЫСТРЕЛ</span><span>R — ПЕРЕЗАРЯДКА</span></div>
+</div>
+<script src="game.js"></script>
+</body></html>
