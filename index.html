@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>ГСВГ — Северный щит</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="vendor/fonts.css">
+<style>
+*{box-sizing:border-box}html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#10130f;font-family:'Roboto Condensed',sans-serif;color:#eee}.hidden{display:none!important}#game{position:fixed;inset:0}canvas{display:block}
+#top{position:fixed;left:18px;right:18px;top:14px;height:58px;display:flex;justify-content:space-between;align-items:flex-start;pointer-events:none;text-shadow:0 2px 3px #000}.unit{border-left:3px solid #a24b3b;padding:4px 10px;background:linear-gradient(90deg,rgba(12,18,14,.78),transparent);font-family:'Russo One';letter-spacing:.5px}.unit small{display:block;color:#bfc7b4;font:12px 'Roboto Condensed';margin-top:3px}.clock{text-align:right;font-family:'Russo One';font-size:16px;background:linear-gradient(270deg,rgba(12,18,14,.7),transparent);padding:6px 8px}.clock small{display:block;color:#bdc6b7;font:12px 'Roboto Condensed';margin-top:4px}
+#missions{position:fixed;right:16px;top:82px;width:310px;max-height:calc(100% - 180px);overflow:auto;background:rgba(18,24,19,.94);border:1px solid rgba(220,215,190,.18);border-top:3px solid #a4ad78;box-shadow:0 10px 30px #0008;padding:14px;transform:translateX(340px);transition:.28s;pointer-events:auto}#missions.open{transform:none}.mission-head{display:flex;justify-content:space-between;align-items:center;font-family:'Russo One';border-bottom:1px solid #ffffff22;padding-bottom:8px}.close{cursor:pointer;color:#b9c0aa;font-size:20px}.stage{padding:10px 6px;border-bottom:1px solid #ffffff12;cursor:pointer}.stage.done{color:#94a279}.stage.active{background:#d1c18a18;border-left:3px solid #d1b85d}.stage b{display:block;font-size:14px}.stage span{font-size:12px;color:#bdc1b3}
+#cross{position:fixed;left:50%;top:50%;width:16px;height:16px;transform:translate(-50%,-50%);pointer-events:none}#cross:before,#cross:after{content:'';position:absolute;background:#e4e1cfaa;box-shadow:0 0 2px #000}.tankMode #cross:before{width:20px;height:2px;left:-2px;top:7px}.tankMode #cross:after{height:20px;width:2px;top:-2px;left:7px}.footMode #cross:before{width:3px;height:3px;border:1px solid #fff;border-radius:50%;left:6px;top:6px}
+#prompt{position:fixed;left:50%;bottom:115px;transform:translateX(-50%);background:rgba(13,18,14,.88);border:1px solid #d2caa7;padding:9px 15px;border-radius:2px;font-size:15px;text-align:center;pointer-events:none}
+#dialog{position:fixed;left:50%;bottom:42px;transform:translateX(-50%);width:min(680px,calc(100% - 30px));background:linear-gradient(90deg,rgba(20,27,21,.97),rgba(31,38,30,.94));border-left:4px solid #b4974a;padding:14px 18px;box-shadow:0 8px 25px #0009}.portrait{float:left;width:58px;height:58px;margin-right:12px;background:#53604b;border:2px solid #bcb28a}.speaker{font-family:'Russo One';color:#e5d7a5;font-size:14px}.text{margin-top:5px;font-size:16px;line-height:1.35}.dialog-actions{margin-top:10px;text-align:right}.dialog-actions button,.btn{border:1px solid #879074;background:#283127;color:#edf0df;padding:7px 12px;margin-left:5px;cursor:pointer;font-family:'Roboto Condensed';font-size:14px}
+#missionToast{position:fixed;left:50%;top:90px;transform:translate(-50%,-30px);opacity:0;background:rgba(29,35,27,.94);border:1px solid #b2a56f;padding:11px 20px;text-align:center;transition:.35s;pointer-events:none}#missionToast.show{opacity:1;transform:translate(-50%,0)}#missionToast b{display:block;font-family:'Russo One';color:#e1d59a}
+#tankHud{position:fixed;left:18px;bottom:18px;width:280px;background:rgba(18,23,18,.84);border-left:3px solid #8d9a72;padding:10px}#tankHud h3{margin:0 0 7px;font-family:'Russo One';font-size:13px}.stations{display:flex;gap:5px}.stations button{flex:1;height:38px;border:1px solid #69715d;background:#252d24;color:#dce3cf}.stations button.on{background:#6d754f;color:#fff}.crew{display:flex;gap:5px;margin-top:7px}.crew i{width:8px;height:8px;border-radius:50%;background:#a6b07c;display:inline-block;margin:5px 3px 0}.crew i.off{background:#555}
+#minimap{position:fixed;right:18px;bottom:18px;width:170px;height:170px;border-radius:50%;overflow:hidden;border:2px solid #ccd2b4;background:#555a48;box-shadow:0 5px 18px #000a}#mapCanvas{width:100%;height:100%}
+#touch{display:none}@media(max-width:800px){#missions{width:min(330px,calc(100% - 32px));top:70px}.clock{display:none}#tankHud{width:220px}#minimap{width:125px;height:125px}.portrait{width:44px;height:44px}#touch{display:block}.stick{position:fixed;left:16px;bottom:36px;width:120px;height:120px;border-radius:50%;border:1px solid #ffffff55;background:#20251d55}.stick i{position:absolute;width:46px;height:46px;border-radius:50%;left:37px;top:37px;background:#dfe5cf66}.touchbtn{position:fixed;border-radius:50%;border:1px solid #ffffff66;background:#20251d77;color:#fff;width:58px;height:58px;font-size:12px}.fire{right:18px;bottom:52px}.interact{right:84px;bottom:20px}}
+</style>
+</head>
+<body class="footMode">
+<div id="game"></div>
+<div id="top"><div class="unit">ВОЕННЫЙ ГОРОДОК №17<small>ГСВГ · 6-я гвардейская мотострелковая дивизия</small></div><div class="clock"><span id="time">18:42</span><small id="date">7 Декабря 1987 · −2 °C</small></div></div>
+<button id="missionTab" style="position:fixed;left:16px;top:82px;width:44px;height:44px;border:1px solid #9ba181;background:rgba(25,31,24,.9);color:#eee;font-size:22px">≡</button>
+<div id="missions"><div class="mission-head"><span>ОПЕРАТИВНЫЕ ЭТАПЫ</span><span class="close" id="closeM">×</span></div><div id="stageList"></div></div>
+<div id="cross"></div><div id="prompt" class="hidden"></div>
+<div id="dialog" class="hidden"><div class="portrait"></div><div class="speaker" id="speaker"></div><div class="text" id="dialogText"></div><div class="dialog-actions"><button id="dialogNext">ДАЛЕЕ</button></div></div>
+<div id="missionToast"><b id="toastTitle">НОВОЕ ЗАДАНИЕ</b><span id="toastText"></span></div>
+<div id="tankHud" class="hidden"><h3>ТАНК Т-54</h3><div class="stations"><button data-seat="driver" class="on">ВОЖДЕНИЕ</button><button data-seat="gunner">НАОЧ.</button><button data-seat="loader">ЗАРЯЖ.</button></div><div class="crew"><span>ЭКИПАЖ:</span><i id="crewD"></i><i id="crewG"></i><i id="crewC"></i><span style="font-size:11px;margin-left:auto" id="ammo">БОЕК: 21</span></div></div>
+<div id="minimap" class="hidden"><canvas id="mapCanvas" width="170" height="170"></canvas></div>
+<div id="touch"><div class="stick" id="stick"><i></i></div><button class="touchbtn interact" id="touchInteract">E</button><button class="touchbtn fire" id="touchFire">ОГОНЬ</button></div>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
