@@ -3,6 +3,8 @@ import { clamp, fbm, lerp, smoothstep } from './math.js';
 
 export const ROUTE_LENGTH_KM = 2094;
 export const ROUTE_LENGTH = ROUTE_LENGTH_KM * 1000;
+// A short headshunt before Murmansk so the whole train can stand on the line.
+export const ROUTE_START_OFFSET = 260;
 
 /**
  * The real October Railway line, expressed as a chain of geographic anchors.
@@ -125,18 +127,18 @@ export const BRIDGES = [
 ];
 
 export const LAKES = [
-  { name: 'Имандра', km: 190, d: -1800, rx: 1700, rz: 1150, depth: 24 },
-  { name: 'Умбозеро', km: 250, d: 2850, rx: 1900, rz: 2200, depth: 32 },
-  { name: 'Ковдозеро', km: 435, d: -2100, rx: 1300, rz: 1000, depth: 18 },
-  { name: 'Кереть', km: 505, d: 1250, rx: 850, rz: 650, depth: 14 },
-  { name: 'Энгозеро', km: 700, d: -1950, rx: 900, rz: 700, depth: 14 },
-  { name: 'Выгозеро', km: 755, d: 2450, rx: 1500, rz: 1050, depth: 20 },
-  { name: 'Сегозеро', km: 850, d: -2850, rx: 1500, rz: 1100, depth: 24 },
-  { name: 'Онежское озеро', km: 1015, d: 2850, rx: 3000, rz: 2100, depth: 38 },
-  { name: 'Ладожское озеро', km: 1360, d: 3300, rx: 3800, rz: 2600, depth: 44 },
-  { name: 'Сямозеро', km: 1080, d: -1900, rx: 1000, rz: 700, depth: 16 },
-  { name: 'Валдайское', km: 1690, d: -2100, rx: 800, rz: 600, depth: 13 },
-  { name: 'Селигер', km: 1760, d: 2850, rx: 1000, rz: 800, depth: 16 }
+  { name: 'Имандра', km: 190, d: -2400, rx: 1600, rz: 1150, depth: 24 },
+  { name: 'Умбозеро', km: 250, d: 3000, rx: 1800, rz: 2200, depth: 32 },
+  { name: 'Ковдозеро', km: 435, d: -2300, rx: 1200, rz: 1000, depth: 18 },
+  { name: 'Кереть', km: 505, d: 1400, rx: 850, rz: 650, depth: 14 },
+  { name: 'Энгозеро', km: 700, d: -2100, rx: 900, rz: 700, depth: 14 },
+  { name: 'Выгозеро', km: 755, d: 2600, rx: 1500, rz: 1050, depth: 20 },
+  { name: 'Сегозеро', km: 850, d: -3000, rx: 1500, rz: 1100, depth: 24 },
+  { name: 'Онежское озеро', km: 1015, d: 3200, rx: 2600, rz: 2100, depth: 38 },
+  { name: 'Ладожское озеро', km: 1360, d: 3500, rx: 2600, rz: 2600, depth: 44 },
+  { name: 'Сямозеро', km: 1080, d: -2000, rx: 1000, rz: 700, depth: 16 },
+  { name: 'Валдайское', km: 1690, d: -2200, rx: 800, rz: 600, depth: 13 },
+  { name: 'Селигер', km: 1760, d: 2900, rx: 1000, rz: 800, depth: 16 }
 ];
 
 export const CROSSINGS = [
@@ -206,14 +208,15 @@ export class Route {
     }
     const curved = new THREE.CatmullRomCurve3(controls, false, 'centripetal', 0.5);
     const roughLength = curved.getLength();
-    const scale = ROUTE_LENGTH / roughLength;
+    const interiorLength = ROUTE_LENGTH + ROUTE_START_OFFSET;
+    const scale = interiorLength / roughLength;
     const scaledPoints = curved.getSpacedPoints(controlCount).map(p => new THREE.Vector3(p.x * scale, 0, p.z * scale));
     const finalCurve = new THREE.CatmullRomCurve3(scaledPoints, false, 'centripetal', 0.5);
     const step = 30;
-    const count = Math.ceil(ROUTE_LENGTH / step);
+    const count = Math.ceil(interiorLength / step);
     const points = finalCurve.getSpacedPoints(count);
 
-    this.length = ROUTE_LENGTH;
+    this.length = interiorLength;
     this.step = this.length / (points.length - 1);
     this.count = points.length;
     this.x = new Float64Array(points.length);
@@ -248,15 +251,16 @@ export class Route {
       this.curve[i] = Math.abs(d);
     }
 
-    this.stations = STATIONS.map(s => ({ ...s, s: s.km * 1000 }));
+    this.stations = STATIONS.map(s => ({ ...s, s: s.km * 1000 + ROUTE_START_OFFSET }));
     this.majorStations = this.stations.filter(s => s.type === 'terminal' || s.type === 'major');
-    this.bridges = BRIDGES.map(b => ({ ...b, s: b.km * 1000 }));
-    this.crossings = CROSSINGS.map(c => ({ ...c, s: c.km * 1000 }));
+    this.bridges = BRIDGES.map(b => ({ ...b, s: b.km * 1000 + ROUTE_START_OFFSET }));
+    this.crossings = CROSSINGS.map(c => ({ ...c, s: c.km * 1000 + ROUTE_START_OFFSET }));
     this.lakes = LAKES.map(l => {
-      const p = this.pointAt(l.km * 1000);
-      return { ...l, s: l.km * 1000, cx: p.x, cz: p.z };
+      const s = l.km * 1000 + ROUTE_START_OFFSET;
+      const p = this.pointAt(s);
+      return { ...l, s, cx: p.x, cz: p.z };
     });
-    this.villages = VILLAGES.map(v => ({ ...v, s: v.km * 1000 }));
+    this.villages = VILLAGES.map(v => ({ ...v, s: v.km * 1000 + ROUTE_START_OFFSET }));
     this.mapGeo = GEO_ANCHORS;
   }
 
@@ -334,6 +338,10 @@ export class Route {
     return clamp(s / this.length, 0, 1);
   }
 
+  kmAt(s) {
+    return clamp((s - ROUTE_START_OFFSET) / 1000, 0, ROUTE_LENGTH_KM);
+  }
+
   findNearestS(x, z) {
     // Coarse-to-fine nearest sample search used by the free-walk camera.
     let best = 0;
@@ -356,7 +364,7 @@ export class Route {
   }
 
   region(s) {
-    return regionAt(s / 1000);
+    return regionAt(this.kmAt(s));
   }
 }
 
