@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <meta name="theme-color" content="#07131c" />
+  <title>ASTRA 6 — Night Shift</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800;900&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main id="game">
+    <canvas id="scene" aria-label="Three dimensional night driving game"></canvas>
+    <div class="vignette"></div>
+    <div class="grain"></div>
+
+    <header class="topbar">
+      <a class="wordmark" href="#" aria-label="Astra 6 home"><span class="mark">A</span> ASTRA<span class="wordmark-light">/</span>6</a>
+      <div class="build-tag"><i></i> NIGHT SHIFT <span>·</span> BUILD 0.6.24</div>
+      <button class="icon-button" id="soundButton" aria-label="Toggle sound"><span id="soundIcon">♫</span></button>
+    </header>
+
+    <section class="hud" id="hud" aria-live="polite">
+      <div class="hud-left">
+        <div class="race-label"><span class="live-dot"></span><span id="raceStatus">FREE DRIVE</span></div>
+        <div class="distance"><strong id="distance">000</strong><span>KM</span></div>
+        <div class="best-label">BEST <span id="best">000</span> KM</div>
+      </div>
+      <div class="hud-right">
+        <div class="gear"><span>GEAR</span><strong id="gear">1</strong></div>
+        <div class="speed"><strong id="speed">000</strong><span>KM/H</span></div>
+      </div>
+      <div class="nitro"><div class="nitro-label"><span>N<em>2</em>O BOOST</span><span id="nitroText">READY</span></div><div class="nitro-track"><i id="nitroFill"></i></div></div>
+      <div class="toast" id="toast">CLEAN PASS <b>+250</b></div>
+    </section>
+
+    <div class="crosshair"><span></span></div>
+    <div class="speed-lines" id="speedLines"></div>
+
+    <section class="menu-screen" id="menuScreen">
+      <div class="menu-inner">
+        <div class="eyebrow"><span class="eyebrow-line"></span> EASTERN EUROPE · 02:17 AM <span class="eyebrow-line"></span></div>
+        <h1>OWN THE<br /><span>NIGHT<span class="title-period">.</span></span></h1>
+        <p class="intro">One city. No limits. Keep your eyes up and<br class="desktop-break" /> your foot down until sunrise.</p>
+        <button class="start-button" id="startButton"><span>START ENGINE</span><b>↗</b></button>
+        <div class="control-hint"><span>W A S D</span> DRIVE <i></i> <span>SHIFT</span> NITRO <i></i> <span>SPACE</span> BRAKE</div>
+      </div>
+      <div class="menu-footer"><span>VOLGA DISTRICT <b>/</b> ROUTE 06</span><span>TRAFFIC: MODERATE <i></i> CITY LIGHTS: ON</span></div>
+      <div class="car-stamp">A6<span>®</span></div>
+    </section>
+
+    <section class="pause-screen hidden" id="pauseScreen">
+      <div class="pause-card"><div class="eyebrow">TAKE A BREATHER</div><h2>PAUSED<span>.</span></h2><p>Your city isn't going anywhere.</p><button class="start-button" id="resumeButton"><span>BACK TO THE ROAD</span><b>↗</b></button><div class="pause-note">PRESS <kbd>ESC</kbd> TO RESUME</div></div>
+    </section>
+
+    <div class="mobile-controls" id="mobileControls">
+      <div class="steer-controls"><button data-control="left" aria-label="Steer left">‹</button><button data-control="right" aria-label="Steer right">›</button></div>
+      <div class="pedal-controls"><button data-control="boost" class="boost-touch">N₂O</button><button data-control="brake" class="brake-touch">BRAKE</button><button data-control="accelerate" class="gas-touch">GAS</button></div>
+    </div>
+
+    <footer class="game-footer"><span>THREE.JS <b>×</b> ASTRA 6</span><span id="qualityLabel">QUALITY · HIGH</span></footer>
+  </main>
+  <script type="module" src="game.js"></script>
+</body>
+</html>
