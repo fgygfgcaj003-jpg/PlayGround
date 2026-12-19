@@ -275,6 +275,7 @@
         <div class="pause-body">
           <button class="primary-btn wide" id="btn-resume">ПРОДОЛЖИТЬ</button>
           <button class="secondary-btn wide" id="btn-save">СОХРАНИТЬ ПОЕЗДКУ</button>
+          <button class="secondary-btn wide" id="btn-settings">НАСТРОЙКИ</button>
           <button class="secondary-btn wide" id="btn-quit">В ГЛАВНОЕ МЕНЮ</button>
           <div class="pause-info" id="pause-info"></div>
         </div>
@@ -310,18 +311,59 @@
           <div class="pause-info">Версия 1.0 · Three.js WebGL · Android / iOS</div>
         </div>
       </div>
+    </main>
 
+      <!-- completion modal -->
+      <div class="about-modal hidden" id="finish-modal">
+        <div class="about-card finish-card">
+          <div class="brand-mark big"><span></span><span></span><span></span></div>
+          <div class="kicker">РЕЙС ЗАВЕРШЁН</div>
+          <h2 id="finish-title">МУРМАНСК — МОСКВА</h2>
+          <p id="finish-text">Поезд прибыл на конечную станцию.</p>
+          <div class="finish-stats" id="finish-stats"></div>
+          <div class="finish-actions">
+            <button class="primary-btn" id="btn-finish-menu">В ГЛАВНОЕ МЕНЮ <span>→</span></button>
+            <button class="secondary-btn" id="btn-finish-continue">ПРОДОЛЖИТЬ ПОЕЗДКУ</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- about modal (shared by menu and game) -->
       <div class="about-modal hidden" id="about-modal">
         <div class="about-card">
           <button class="icon-btn about-close" id="btn-about-close">✕</button>
           <div class="brand-mark big"><span></span><span></span><span></span></div>
           <h2>РЖД СИМУЛЯТОР 3D</h2>
-          <p>Симулятор машиниста на маршруте Мурманск — Москва. Более 1 800 км пути, 30 станций, реальные локомотивы ЭП1М, ВЛ80, 2ЭС5К и ЭД9М, живой трафик, погода и смена времени суток.</p>
+          <p>Симулятор машиниста на маршруте Мурманск — Москва. Более 1 700 км пути, 33 станции, реальные локомотивы ЭП1М, ВЛ80, 2ЭС5К и ЭД9М, живой трафик, погода и смена времени суток.</p>
           <p class="small">Географическая основа — открытые координаты станций и населённых пунктов Октябрьской железной дороги. Проект не связан с ОАО «РЖД». Не является навигационным или учебным пособием.</p>
-          <p class="small">Управление: W/S — тяга и тормоз, A/D — реверс, H — гудок, L — свет, C — камера, M — карта. На телефоне — экранные рычаги и кнопки.</p>
+          <p class="small">Управление: W/S — тяга и тормоз, A/D — реверс, T — двери, H — гудок, L — свет, N — дворники, C — камера, M — карта, Tab — расписание, P — пауза. На телефоне — экранные рычаги, джойстик обзора и кнопки.</p>
         </div>
       </div>
-    </main>
+
+      <!-- menu settings modal -->
+      <div class="about-modal hidden" id="menu-settings-modal">
+        <div class="about-card">
+          <button class="icon-btn about-close" id="btn-menu-settings-close">✕</button>
+          <div class="kicker">КОНФИГУРАЦИЯ</div>
+          <h2>НАСТРОЙКИ</h2>
+          <div class="pause-body" style="padding:0">
+            <label class="setting-row">Громкость
+              <input type="range" id="menu-volume-range" min="0" max="1" step="0.05" value="0.8" />
+            </label>
+            <label class="setting-row">Графика по умолчанию
+              <select class="select" id="menu-quality-select">
+                <option value="low">Низкая</option>
+                <option value="medium">Средняя</option>
+                <option value="high">Высокая</option>
+                <option value="ultra">Максимальная</option>
+              </select>
+            </label>
+            <div class="pause-info">Сохранённая поездка: <span id="menu-save-info">нет</span></div>
+            <button class="secondary-btn wide" id="btn-menu-clear-save">УДАЛИТЬ СОХРАНЕНИЕ</button>
+            <div class="pause-info">Версия 1.0 · Three.js WebGL · Android / iOS</div>
+          </div>
+        </div>
+      </div>
   </div>
 
   <script type="module" src="/src/main.js"></script>

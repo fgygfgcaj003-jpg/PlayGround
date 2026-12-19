@@ -304,6 +304,7 @@ export function createCab(type = 'ep1m', livery = null) {
   group.add(lamp);
   const cabLight = new THREE.PointLight(0xffe6b8, 0.0, 5.5, 1.6);
   cabLight.position.set(0, 4.05, 0.0);
+  cabLight.visible = false;
   group.add(cabLight);
 
   // --- wipers ---
@@ -346,7 +347,7 @@ export function createCab(type = 'ep1m', livery = null) {
     buttons,
     radioScreen,
     setWipers(on) { wiperOn = on; },
-    setCabLight(on) { cabLightOn = on; lampMat.emissiveIntensity = on ? 2.2 : 0.15; cabLight.intensity = on ? 0.9 : 0; },
+    setCabLight(on) { cabLightOn = on; lampMat.emissiveIntensity = on ? 2.2 : 0.15; cabLight.visible = !!on; cabLight.intensity = on ? 0.9 : 0; },
     setButton(action, on) {
       const btn = buttons[action];
       if (btn) btn.material.emissiveIntensity = on ? 1.6 : 0.15;

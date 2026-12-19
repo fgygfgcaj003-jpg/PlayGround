@@ -122,7 +122,7 @@ export const MODES = {
 };
 
 export const LOCOMOTIVES = {
-  ep1m: { name: 'ЭП1М', full: 'ЭП1М-139', type: 'passenger', power: 4700, mass: 100000, length: 18.6, maxSpeed: 140, axles: 6, desc: 'Пассажирский электровоз постоянного тока', livery: 'rzd' },
+  ep1m: { name: 'ЭП1М', full: 'ЭП1М-139', type: 'passenger', power: 4700, mass: 100000, length: 18.6, maxSpeed: 140, axles: 6, desc: 'Пассажирский электровоз постоянного тока', livery: 'red' },
   vl80: { name: 'ВЛ80', full: 'ВЛ80С-2214', type: 'freight', power: 6520, mass: 184000, length: 33.0, maxSpeed: 110, axles: 12, desc: 'Двухсекционный грузовой электровоз', livery: 'green' },
   es5k: { name: '2ЭС5К', full: '2ЭС5К-018', type: 'freight', power: 6560, mass: 192000, length: 34.0, maxSpeed: 120, axles: 12, desc: 'Современный грузовой электровоз «Ермак»', livery: 'grey' },
   ed9m: { name: 'ЭД9М', full: 'ЭД9М-0031', type: 'emu', power: 4000, mass: 260000, length: 24.5, maxSpeed: 120, axles: 4, desc: 'Пригородный электропоезд', livery: 'emu' },

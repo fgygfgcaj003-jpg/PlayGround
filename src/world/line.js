@@ -114,10 +114,11 @@ export class Line {
         if (px.length > 0) {
           s += Math.hypot(tmp.x - lastX, tmp.y - lastY, tmp.z - lastZ);
         }
+        // record the station at the start of the segment, where the control point actually is
+        if (j === 0 && p1.station >= 0) stationSample[p1.station] = px.length;
         px.push(tmp.x); py.push(tmp.y); pz.push(tmp.z); ss.push(s);
         lastX = tmp.x; lastY = tmp.y; lastZ = tmp.z;
       }
-      if (p1.station >= 0) stationSample[p1.station] = px.length - 1;
     }
     // final control point
     const last = cp[cp.length - 1];

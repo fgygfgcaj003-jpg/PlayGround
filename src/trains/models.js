@@ -736,7 +736,12 @@ export function setDoors(group, openT) {
 export function setTrainLights(group, on, night = false) {
   const ud = group.userData;
   for (const m of ud.headLights || []) m.emissiveIntensity = on ? (night ? 5 : 2.6) : 0.0;
-  for (const s of ud.spotLights || []) s.intensity = on ? (night ? 2.2 : 0.4) : 0;
+  for (const s of ud.spotLights || []) {
+    // Only add real dynamic spotlights to the shader at night; emissive lamps carry the look by day.
+    const active = !!(on && night);
+    s.visible = active;
+    s.intensity = active ? 2.2 : 0;
+  }
 }
 
 function spinWheelMesh(mesh, angle) {
