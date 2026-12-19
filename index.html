@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#0b1012" />
+    <title>СТАЛЬНОЙ ФРОНТ — воздушно-наземные сражения</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 fill=%22%230b1012%22/%3E%3Cpath d=%22M16 4l10 22H6z%22 fill=%22%23ff8a1f%22/%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="/src/styles.css" />
+  </head>
+  <body>
+    <div id="app"></div>
+
+    <div id="ui">
+      <!-- ============ MAIN MENU ============ -->
+      <section id="menu" class="overlay menu">
+        <div class="menu-bg"></div>
+        <header class="brand">
+          <div class="brand-mark"><span></span><span></span><span></span></div>
+          <div class="brand-text">
+            <h1>СТАЛЬНОЙ<br /><em>ФРОНТ</em></h1>
+            <p class="tagline">ВОЗДУШНО-НАЗЕМНЫЕ СРАЖЕНИЯ · <b>ОПЕРАЦИЯ «ГРОЗА»</b></p>
+          </div>
+        </header>
+
+        <div class="menu-layout">
+          <div class="menu-left">
+            <p class="brief">
+              Гигантская карта, три ключевые точки и непрерывный поток техники.
+              Выберите машину, прорвите оборону и удержите плацдарм. Авиация, вертолёты,
+              танки и зенитки — всё в одном бою.
+            </p>
+
+            <div class="section-label"><span>ВЫБОР ТЕХНИКИ</span><i></i></div>
+            <div class="vehicles" id="vehicleCards">
+              <button class="vcard selected" data-vehicle="tank">
+                <svg viewBox="0 0 64 40" class="vicon"><g fill="currentColor"><rect x="6" y="24" width="52" height="9" rx="2"/><path d="M13 24l4-9h27l7 9z"/><rect x="25" y="9" width="17" height="7" rx="2"/><rect x="40" y="11" width="19" height="3" rx="1.5"/><circle cx="16" cy="34" r="3.4"/><circle cx="26" cy="34" r="3.4"/><circle cx="36" cy="34" r="3.4"/><circle cx="46" cy="34" r="3.4"/></g></svg>
+                <span class="vname">ОБТ «БУЛАТ»</span>
+                <span class="vrole">Основной боевой танк</span>
+                <span class="vstats"><i style="--v:.92"></i><i style="--v:.55"></i><i style="--v:.8"></i></span>
+                <span class="vspec">125-мм · 900 л.с. · 3 чел.</span>
+                <span class="vkey">1</span>
+              </button>
+              <button class="vcard" data-vehicle="spaa">
+                <svg viewBox="0 0 64 40" class="vicon"><g fill="currentColor"><rect x="8" y="23" width="48" height="9" rx="2"/><path d="M16 23l5-8h22l6 8z"/><rect x="23" y="10" width="16" height="6" rx="2"/><rect x="34" y="2" width="3" height="9" rx="1" transform="rotate(22 35 6)"/><rect x="40" y="2" width="3" height="9" rx="1" transform="rotate(22 41 6)"/><rect x="28" y="4" width="10" height="6" rx="1"/><circle cx="17" cy="33" r="3.2"/><circle cx="27" cy="33" r="3.2"/><circle cx="37" cy="33" r="3.2"/><circle cx="47" cy="33" r="3.2"/></g></svg>
+                <span class="vname">ЗСУ «ШИЛКА»</span>
+                <span class="vrole">Самоходная зенитка</span>
+                <span class="vstats"><i style="--v:.42"></i><i style="--v:.98"></i><i style="--v:.35"></i></span>
+                <span class="vspec">2×23-мм · 3400 выстр/мин</span>
+                <span class="vkey">2</span>
+              </button>
+              <button class="vcard" data-vehicle="heli">
+                <svg viewBox="0 0 64 40" class="vicon"><g fill="currentColor"><path d="M20 14h17l9 3-2 6H22l-7 5-5-3 5-6z"/><rect x="38" y="20" width="20" height="3" rx="1.5"/><path d="M55 18h4v8h-4z"/><rect x="6" y="7" width="46" height="2.6" rx="1.3"/><rect x="28" y="9" width="2.6" height="6" rx="1"/><circle cx="18" cy="30" r="2.2"/><circle cx="34" cy="30" r="2.2"/><rect x="12" y="28" width="6" height="1.6"/><rect x="32" y="28" width="6" height="1.6"/><rect x="18" y="22" width="12" height="3" rx="1"/></g></svg>
+                <span class="vname">Ми-24 «КОКОН»</span>
+                <span class="vrole">Ударный вертолёт</span>
+                <span class="vstats"><i style="--v:.75"></i><i style="--v:.85"></i><i style="--v:.9"></i></span>
+                <span class="vspec">23-мм · НАР · 170 км/ч</span>
+                <span class="vkey">3</span>
+              </button>
+              <button class="vcard" data-vehicle="jet">
+                <svg viewBox="0 0 64 40" class="vicon"><g fill="currentColor"><path d="M4 22l24-7 12-9 5 1-3 8 18 6-18 4-3 8-5 1-2-8-24-4z"/><path d="M22 14l7 1-2 7-8-1z" opacity=".55"/><rect x="10" y="21" width="30" height="2" rx="1" opacity=".6"/></g></svg>
+                <span class="vname">МиГ-29 «ФУЛКРУМ»</span>
+                <span class="vrole">Многоцелевой истребитель</span>
+                <span class="vstats"><i style="--v:.2"></i><i style="--v:.78"></i><i style="--v:1"></i></span>
+                <span class="vspec">30-мм · РС · 800 км/ч</span>
+                <span class="vkey">4</span>
+              </button>
+            </div>
+
+            <button id="startBtn" class="start-btn">
+              <span>В БОЙ</span><small>ЗАХВАТ ТОЧЕК A · B · C</small>
+            </button>
+          </div>
+
+          <aside class="menu-right">
+            <div class="panel controls">
+              <h3>УПРАВЛЕНИЕ</h3>
+              <ul class="ctrl-list">
+                <li><kbd>W A S D</kbd><span>тяга / руль / ход</span></li>
+                <li><kbd>МЫШЬ</kbd><span>прицеливание</span></li>
+                <li><kbd>ЛКМ</kbd><span>огонь</span></li>
+                <li><kbd>ПКМ</kbd><span>оптика / зум</span></li>
+                <li><kbd>R</kbd><span>ракеты / НАР</span></li>
+                <li><kbd>B</kbd><span>бомбы (самолёт)</span></li>
+                <li><kbd>ПРОБЕЛ</kbd><span>набор / сброс высоты</span></li>
+                <li><kbd>SHIFT</kbd><span>форсаж / снижение</span></li>
+                <li><kbd>F</kbd><span>пулемёт</span></li>
+                <li><kbd>M</kbd><span>карта</span></li>
+                <li><kbd>TAB</kbd><span>табло</span></li>
+                <li><kbd>ESC</kbd><span>пауза</span></li>
+              </ul>
+            </div>
+            <div class="panel intel">
+              <h3>СВОДКА</h3>
+              <div class="intel-row"><span>Карта</span><b>«ГРОЗОВОЙ ХРЕБЕТ»</b></div>
+              <div class="intel-row"><span>Размер</span><b>6 × 6 км</b></div>
+              <div class="intel-row"><span>Точки</span><b>A · B · C</b></div>
+              <div class="intel-row"><span>Режим</span><b>ПРЕВОСХОДСТВО</b></div>
+              <div class="intel-note">Уничтожайте технику противника и удерживайте точки. Билеты команды — 600.</div>
+            </div>
+          </aside>
+        </div>
+        <footer class="menu-foot">
+          <span>OPENCODE BUILD · THREE.JS</span>
+          <span>АРКАДНЫЕ СРАЖЕНИЯ · ОДИНОЧНАЯ ИГРА</span>
+          <span>v1.0</span>
+        </footer>
+      </section>
+
+      <!-- ============ HUD ============ -->
+      <section id="hud" class="hidden">
+        <div class="hud-top">
+          <div class="ticket-block ally">
+            <span class="flag">★</span>
+            <div>
+              <div class="tlabel">СОЮЗ</div>
+              <div class="tval"><b id="allyTickets">600</b><i><u id="allyBar"></u></i></div>
+            </div>
+          </div>
+
+          <div class="caps" id="caps">
+            <div class="cap" data-cap="A"><b>A</b><span>НЕЙТРАЛЬНА</span></div>
+            <div class="cap" data-cap="B"><b>B</b><span>НЕЙТРАЛЬНА</span></div>
+            <div class="cap" data-cap="C"><b>C</b><span>НЕЙТРАЛЬНА</span></div>
+          </div>
+
+          <div class="ticket-block enemy">
+            <div>
+              <div class="tlabel">ПРОТИВНИК</div>
+              <div class="tval"><b id="enemyTickets">600</b><i><u id="enemyBar"></u></i></div>
+            </div>
+            <span class="flag">✷</span>
+          </div>
+        </div>
+
+        <div id="killfeed"></div>
+
+        <div id="targets"></div>
+
+        <div id="crosshair" class="crosshair">
+          <div class="ch-dot"></div>
+          <div class="ch-ring"></div>
+          <div class="ch-tick t"></div>
+          <div class="ch-tick b"></div>
+          <div class="ch-tick l"></div>
+          <div class="ch-tick r"></div>
+          <div class="ch-range" id="rangeText">—</div>
+          <div class="ch-lead" id="leadDot"></div>
+        </div>
+
+        <div id="hitmarker" class="hitmarker"><i></i><i></i><i></i><i></i></div>
+        <div id="damageFlash" class="damage-flash"></div>
+        <div id="damageDir" class="damage-dir"></div>
+
+        <div class="hud-bottom-left">
+          <div class="veh-head">
+            <span class="team-tag">СОЮЗ</span>
+            <b id="vehName">ОБТ «БУЛАТ»</b>
+          </div>
+          <div class="hp-row">
+            <span>БРОНЯ</span>
+            <div class="hp-bar"><i id="hpBar"></i><em id="hpGhost"></em></div>
+            <b id="hpText">900</b>
+          </div>
+          <div class="status-grid">
+            <div><span>СКОРОСТЬ</span><b id="speedVal">0</b><small>км/ч</small></div>
+            <div><span>ВЫСОТА</span><b id="altVal">0</b><small>м</small></div>
+            <div><span>БОЕКОМПЛЕКТ</span><b id="ammoVal">24</b><small id="ammoUnit">снаряды</small></div>
+            <div><span>ПЕРЕЗАРЯДКА</span><b id="reloadVal">0.0</b><small>с</small></div>
+          </div>
+          <div class="reload-bar"><i id="reloadBar"></i></div>
+          <div class="hintline" id="hintLine">ЛКМ — огонь · ПКМ — оптика · F — пулемёт</div>
+        </div>
+
+        <div class="hud-bottom-center">
+          <div class="throttle"><span>ТЯГА</span><div><i id="throttleBar"></i></div><b id="throttleVal">0%</b></div>
+          <div class="speedlines" id="speedlines"></div>
+        </div>
+
+        <div class="hud-bottom-right">
+          <canvas id="minimap" width="220" height="220"></canvas>
+          <div class="map-foot"><span id="mapCoords">0 : 0</span><span>M — КАРТА</span></div>
+        </div>
+
+        <div id="bigMap" class="bigmap hidden"><canvas id="bigMapCanvas" width="620" height="620"></canvas></div>
+
+        <div id="scoreboard" class="scoreboard hidden">
+          <h3>ТАБЛО БОЯ</h3>
+          <div class="sb-cols"><span>КОМАНДА</span><span>УНИЧТОЖЕНО</span><span>ПОТЕРИ</span><span>ТОЧКИ</span></div>
+          <div class="sb-row ally"><span>СОЮЗ</span><b id="sbAllyKills">0</b><b id="sbAllyDeaths">0</b><b id="sbAllyCaps">0</b></div>
+          <div class="sb-row enemy"><span>ПРОТИВНИК</span><b id="sbEnemyKills">0</b><b id="sbEnemyDeaths">0</b><b id="sbEnemyCaps">0</b></div>
+          <div class="sb-note">Удерживайте точки, чтобы истощить билеты противника.</div>
+        </div>
+
+        <div id="respawn" class="respawn hidden">
+          <h2>МАШИНА УНИЧТОЖЕНА</h2>
+          <p id="deathInfo">Вас уничтожил Т-72 «ВЕПРЬ»</p>
+          <div class="respawn-cards" id="respawnCards">
+            <button data-vehicle="tank"><b>1</b>ТАНК</button>
+            <button data-vehicle="spaa"><b>2</b>ЗСУ</button>
+            <button data-vehicle="heli"><b>3</b>ВЕРТОЛЁТ</button>
+            <button data-vehicle="jet"><b>4</b>САМОЛЁТ</button>
+          </div>
+          <div class="respawn-timer">ВОЗРОЖДЕНИЕ ЧЕРЕЗ <b id="respawnTimer">5</b> с</div>
+        </div>
+
+        <div id="pause" class="overlay pause hidden">
+          <div class="pause-box">
+            <h2>ПАУЗА</h2>
+            <p>Бой приостановлен. Управление мышью отключено.</p>
+            <button id="resumeBtn" class="start-btn small"><span>ПРОДОЛЖИТЬ</span></button>
+            <button id="quitBtn" class="ghost-btn">В ГЛАВНОЕ МЕНЮ</button>
+            <div class="pause-hint">ESC — продолжить · M — карта</div>
+          </div>
+        </div>
+
+        <div id="endScreen" class="overlay end hidden">
+          <div class="end-box">
+            <div class="end-kicker" id="endKicker">ОПЕРАЦИЯ ЗАВЕРШЕНА</div>
+            <h2 id="endTitle">ПОБЕДА</h2>
+            <p id="endText">Плацдарм удержан. Противник отступил.</p>
+            <div class="end-stats">
+              <div><span>УНИЧТОЖЕНО</span><b id="endKills">0</b></div>
+              <div><span>СМЕРТЕЙ</span><b id="endDeaths">0</b></div>
+              <div><span>ЗАХВАТОВ</span><b id="endCaps">0</b></div>
+              <div><span>ОЧКИ</span><b id="endScore">0</b></div>
+            </div>
+            <button id="againBtn" class="start-btn small"><span>НОВЫЙ БОЙ</span></button>
+          </div>
+        </div>
+
+        <div class="mobile-controls hidden" id="mobileControls">
+          <div class="stick" id="stick"><div class="stick-knob" id="stickKnob"></div></div>
+          <div class="mbtns">
+            <button id="mFire" class="mbtn fire">ОГОНЬ</button>
+            <button id="mAltUp" class="mbtn small">▲</button>
+            <button id="mAltDown" class="mbtn small">▼</button>
+            <button id="mRocket" class="mbtn small">НАР</button>
+            <button id="mZoom" class="mbtn small">ЗУМ</button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <div id="loading" class="loading">
+      <div class="load-bar"><i></i></div>
+      <span>РАЗВЁРТЫВАНИЕ ТЕАТРА ВОЕННЫХ ДЕЙСТВИЙ…</span>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
