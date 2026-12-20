@@ -926,6 +926,13 @@ export class Game {
       fovTarget = 70;
     }
 
+    // Portrait phones have a very narrow horizontal field of view with a
+    // fixed vertical FOV; widen it so the line ahead and the cab windows stay
+    // readable instead of being squeezed between the cab pillars.
+    if (cam.aspect < 1.1) {
+      fovTarget = Math.min(86, fovTarget + (1.1 - cam.aspect) * 34);
+    }
+
     if (snap) cam.fov = fovTarget;
     else cam.fov += (fovTarget - cam.fov) * Math.min(1, dt * 4);
     if (Math.abs(cam.fov - this._lastFov) > 0.008) {
