@@ -124,12 +124,22 @@ function buildNose(M, { tail = false, lead = false } = {}) {
   const group = new THREE.Group();
   const b = new MeshBuilder();
   const glassMat = tail ? M.glassDark : M.glassClear;
-  // front wall
-  b.box(2.92, 2.6, 0.14, M.body, 0, 2.72, -9.72);
+  // front wall — the lead car gets a real windshield opening so the cab view is clear
+  if (tail) {
+    b.box(2.92, 2.6, 0.14, M.body, 0, 2.72, -9.72);
+  } else {
+    // apron below the windshield
+    b.box(2.92, 1.42, 0.14, M.body, 0, 2.11, -9.72);
+    // corner pillars
+    b.box(0.36, 1.2, 0.14, M.body, -1.28, 3.24, -9.72);
+    b.box(0.36, 1.2, 0.14, M.body, 1.28, 3.24, -9.72);
+    // header above the windshield
+    b.box(2.92, 0.3, 0.14, M.body, 0, 3.85, -9.72);
+  }
   // lower sloped panel
   b.box(2.92, 1.0, 0.12, M.body, 0, 1.72, -9.79, 0.16, 0, 0);
-  // upper band
-  b.box(2.92, 0.5, 0.12, M.body, 0, 3.85, -9.74);
+  // upper band above the windshield
+  b.box(2.92, 0.34, 0.12, M.body, 0, 3.93, -9.74);
   // windshield panes
   b.box(1.18, 0.98, 0.035, glassMat, -0.65, 3.24, -9.83, -0.07, 0, 0);
   b.box(1.18, 0.98, 0.035, glassMat, 0.65, 3.24, -9.83, -0.07, 0, 0);
@@ -162,8 +172,8 @@ function buildNose(M, { tail = false, lead = false } = {}) {
     b.cyl(0.06, 0.06, 0.06, 10, M.marker, -1.3, 1.95, -9.91, Math.PI / 2, 0, 0);
     b.cyl(0.06, 0.06, 0.06, 10, M.marker, 1.3, 1.95, -9.91, Math.PI / 2, 0, 0);
   }
-  // destination board recess
-  b.box(1.85, 0.4, 0.08, M.black, 0, 3.87, -9.8);
+  // destination board recess (above the windshield glass)
+  b.box(1.85, 0.3, 0.08, M.black, 0, 3.94, -9.8);
   // handrails
   b.box(0.04, 1.2, 0.04, M.chrome, -1.34, 2.1, -9.82);
   b.box(0.04, 1.2, 0.04, M.chrome, 1.34, 2.1, -9.82);
@@ -181,7 +191,7 @@ function buildNose(M, { tail = false, lead = false } = {}) {
   if (!tail) {
     const boardMat = new THREE.MeshBasicMaterial({ map: routeBoardTexture('6302', 'СОЛНЕЧНАЯ'), toneMapped: false });
     const board = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 0.34), boardMat);
-    board.position.set(0, 3.87, -9.845);
+    board.position.set(0, 3.94, -9.845);
     board.rotation.y = Math.PI;
     group.add(board);
   }
@@ -225,8 +235,14 @@ function buildCabInterior(M, carGroup) {
   // floor, ceiling, walls
   b.box(2.7, 0.1, 4.6, M.interiorDark, 0, 1.34, zc);
   b.box(2.7, 0.07, 4.6, M.interior, 0, 3.94, zc);
-  b.box(0.07, 2.55, 4.6, M.interior, -1.38, 2.66, zc);
-  b.box(0.07, 2.55, 4.6, M.interior, 1.38, 2.66, zc);
+  // Side walls with real window openings (sill, header, pillars).
+  for (const side of [-1, 1]) {
+    b.box(0.07, 1.14, 4.6, M.interior, side * 1.38, 1.955, zc);
+    b.box(0.07, 0.32, 4.6, M.interior, side * 1.38, 3.775, zc);
+    for (const z of [-9.55, -7.95, -6.35, -5.2]) {
+      b.box(0.07, 1.1, 0.16, M.interiorDark, side * 1.38, 3.07, z);
+    }
+  }
   // rear partition with doorway
   b.box(1.0, 2.55, 0.08, M.interior, -0.85, 2.66, -5.15);
   b.box(1.0, 2.55, 0.08, M.interior, 0.85, 2.66, -5.15);
@@ -236,13 +252,12 @@ function buildCabInterior(M, carGroup) {
   b.box(2.66, 0.42, 0.72, M.dash, 0, 2.35, -8.75);
   b.box(2.66, 0.06, 0.9, M.dash, 0, 2.58, -8.7, 0.13, 0, 0);
   b.box(2.6, 0.12, 0.1, M.interiorDark, 0, 2.12, -8.4);
-  // gauge pod
-  b.box(1.62, 0.58, 0.1, M.dash, -0.2, 2.88, -8.4, -0.12, 0, 0);
-  b.box(1.7, 0.05, 0.16, M.interiorDark, -0.2, 3.18, -8.35);
-  // window sill / front ledge
-  b.box(2.7, 0.08, 0.3, M.interiorDark, 0, 3.62, -9.5);
-  // sun visor
-  b.box(2.5, 0.1, 0.4, M.interiorDark, 0, 3.82, -9.35, -0.18, 0, 0);
+  // gauge pod (kept low on the dash so the driver can see the line ahead)
+  b.box(1.62, 0.58, 0.1, M.dash, -0.2, 2.66, -8.4, -0.12, 0, 0);
+  b.box(1.7, 0.05, 0.16, M.interiorDark, -0.2, 2.96, -8.35);
+  // small side sun visors (kept clear of the central sightline)
+  b.box(0.95, 0.07, 0.26, M.interiorDark, -0.72, 3.9, -9.5, -0.14, 0, 0);
+  b.box(0.95, 0.07, 0.26, M.interiorDark, 0.72, 3.9, -9.5, -0.14, 0, 0);
   // seat
   b.box(0.62, 0.14, 0.62, M.seat, 0.78, 1.92, -6.95);
   b.box(0.62, 0.8, 0.14, M.seat, 0.78, 2.32, -6.64, -0.1, 0, 0);
@@ -276,10 +291,10 @@ function buildCabInterior(M, carGroup) {
 
   // gauge faces + needles
   const gaugeDefs = [
-    { x: -0.72, y: 2.9, mat: M.gaugeVolt, key: 'volt' },
-    { x: -0.2, y: 2.9, mat: M.gaugeSpeed, key: 'speed' },
-    { x: 0.34, y: 2.9, mat: M.gaugeBrake, key: 'brake' },
-    { x: 0.84, y: 2.9, mat: M.gaugeAmp, key: 'amp' },
+    { x: -0.72, y: 2.68, mat: M.gaugeVolt, key: 'volt' },
+    { x: -0.2, y: 2.68, mat: M.gaugeSpeed, key: 'speed' },
+    { x: 0.34, y: 2.68, mat: M.gaugeBrake, key: 'brake' },
+    { x: 0.84, y: 2.68, mat: M.gaugeAmp, key: 'amp' },
   ];
   const needles = {};
   for (const d of gaugeDefs) {
@@ -325,10 +340,12 @@ function buildCabInterior(M, carGroup) {
 
   // side windows (transparent) inside cab
   for (const side of [-1, 1]) {
-    const w = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.95), M.glassClear);
-    w.position.set(side * 1.42, 3.05, -8.2);
-    w.rotation.y = side * Math.PI / 2;
-    g.add(w);
+    for (const z of [-8.75, -7.15, -5.72]) {
+      const w = new THREE.Mesh(new THREE.PlaneGeometry(1.42, 1.02), M.glassClear);
+      w.position.set(side * 1.43, 3.07, z);
+      w.rotation.y = side * Math.PI / 2;
+      g.add(w);
+    }
   }
 
   const lamp = new THREE.PointLight(0xffc98a, 0.85, 5.5, 2);
@@ -347,7 +364,22 @@ export function buildCarModel(M, { lead = false, tail = false, number = '1234', 
   b.box(2.7, 0.55, 18.4, M.under, 0, 0.82, 0);
   b.box(2.4, 0.24, 17.6, M.bogie, 0, 0.56, 0);
   // body
-  b.box(2.96, 2.9, 19.2, M.body, 0, 2.55, 0);
+  if (lead) {
+    // Passenger saloon behind the cab partition.
+    b.box(2.96, 2.9, 14.75, M.body, 0, 2.55, 2.225);
+    // Cab shell: solid lower apron under the windows, roof header, and pillars.
+    b.box(2.96, 1.55, 4.45, M.body, 0, 1.875, -7.375);
+    b.box(2.96, 0.28, 4.45, M.body, 0, 3.86, -7.375);
+    for (const side of [-1, 1]) {
+      for (const z of [-9.42, -7.42, -5.28]) {
+        b.box(0.2, 1.1, 0.2, M.body, side * 1.39, 3.17, z);
+      }
+      b.box(0.12, 0.07, 4.3, M.body, side * 1.42, 2.64, -7.4);
+      b.box(0.12, 0.07, 4.3, M.body, side * 1.42, 3.72, -7.4);
+    }
+  } else {
+    b.box(2.96, 2.9, 19.2, M.body, 0, 2.55, 0);
+  }
   b.box(3.0, 0.34, 19.24, M.red, 0, 1.56, 0);
   b.box(3.0, 0.12, 19.24, M.redDark, 0, 1.32, 0);
   b.box(2.98, 0.16, 19.2, M.bodyShade, 0, 1.16, 0);
@@ -369,8 +401,10 @@ export function buildCarModel(M, { lead = false, tail = false, number = '1234', 
   for (const side of [-1, 1]) {
     for (let z = -8.7; z <= 8.71; z += 1.55) {
       if (Math.abs(z) > 4.55 && Math.abs(z) < 6.55) continue;
+      // The lead car's cab has its own glazed openings built in buildCabInterior.
+      if (lead && z < -5.2) continue;
       b.box(0.045, 1.16, 1.32, M.rubber, side * 1.485, 2.95, z);
-      b.box(0.06, 0.98, 1.14, z < -7.9 ? M.glassClear : M.glassDark, side * 1.5, 2.95, z);
+      b.box(0.06, 0.98, 1.14, M.glassDark, side * 1.5, 2.95, z);
       b.box(0.07, 0.05, 1.14, M.chrome, side * 1.5, 3.45, z);
       b.box(0.07, 0.05, 1.14, M.chrome, side * 1.5, 2.46, z);
     }
@@ -381,8 +415,10 @@ export function buildCarModel(M, { lead = false, tail = false, number = '1234', 
       b.box(0.08, 0.5, 1.2, M.bodyShade, side * 1.5, 1.34, z);
     }
   }
-  // end walls / gangways
+  // end walls / gangways (the cab ends with the nose have no gangway)
   for (const z of [-HALF + 0.1, HALF - 0.1]) {
+    if (lead && z < 0) continue;
+    if (tail && z > 0) continue;
     b.box(2.4, 2.4, 0.16, M.rubber, 0, 2.4, z);
     b.box(2.1, 1.9, 0.1, M.under, 0, 2.35, z + Math.sign(z) * 0.06);
   }
@@ -659,7 +695,7 @@ export class Train {
   cabCamera(outPos, outQuat) {
     const car = this.cars[0];
     car.group.updateMatrixWorld(true);
-    const local = new THREE.Vector3(0.78, 3.02, -7.05);
+    const local = new THREE.Vector3(0.35, 3.16, -7.15);
     outPos.copy(local).applyMatrix4(car.group.matrixWorld);
     const q = new THREE.Quaternion().setFromRotationMatrix(car.group.matrixWorld);
     if (outQuat) outQuat.copy(q);
@@ -679,16 +715,18 @@ export class Train {
       const fade = Math.max(0, 1 - absV / 34);
       accel += dir * traction * 0.92 * fade;
     }
+    // Snap negligible brake pressure to zero so floating-point residue cannot hold the train.
+    if (this.brake < 0.004 && !this.emergency) this.brake = 0;
     const brakeForce = this.brake * 1.05 + (this.emergency ? 0.65 : 0);
-    if (brakeForce > 0) {
+    if (brakeForce > 0.001) {
       if (absV > 0.02) accel -= Math.sign(v) * brakeForce;
       else accel = 0;
     }
     if (absV > 0.02 && brakeForce <= 0.001) accel -= Math.sign(v) * resist;
     this.speed += accel * dt;
     if (brakeForce > 0.001 && Math.sign(this.speed) !== Math.sign(v) && v !== 0) this.speed = 0;
-    if (this.brake > 0.001 && absV < 0.08) this.speed = 0;
-    if (traction < 0.001 && brakeForce < 0.001 && absV < 0.05) this.speed = 0;
+    if (brakeForce > 0.001 && absV < 0.08) this.speed = 0;
+    if (traction < 0.001 && brakeForce <= 0.001 && absV < 0.05) this.speed = 0;
     // speed limit
     const maxSpeed = this.direction < 0 ? 4.2 : 34;
     this.speed = clamp(this.speed, -maxSpeed, maxSpeed);

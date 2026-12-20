@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#141713" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23141713'/%3E%3Ccircle cx='32' cy='32' r='23' fill='%23a4281e' stroke='%23eee4cc' stroke-width='3'/%3E%3Ctext x='32' y='40' font-family='Arial' font-size='20' font-weight='bold' text-anchor='middle' fill='%23eee4cc'%3E%D0%AD%D0%A0%3C/text%3E%3C/svg%3E" />
+  <title>ЭР2 · Пригородная линия</title>
+  <link rel="stylesheet" href="./css/style.css" />
+</head>
+<body>
+  <div id="app">
+    <canvas id="game" aria-label="3D поезд-симулятор"></canvas>
+    <div id="rain-overlay"></div>
+    <div id="vignette"></div>
+
+    <!-- ============================================================ loading -->
+    <div id="loading" class="screen">
+      <div class="load-inner">
+        <div class="logo-mark">ЭР2</div>
+        <div class="load-title">ПРИГОРОДНАЯ ЛИНИЯ</div>
+        <div class="load-bar"><i></i></div>
+        <div class="load-status" id="load-status">Формирование состава…</div>
+        <div class="load-tech" id="load-tech">WebGL</div>
+      </div>
+    </div>
+
+    <!-- ============================================================ menu -->
+    <div id="menu" class="screen hidden">
+      <div class="menu-card">
+        <div class="menu-kicker">СОВЕТСКАЯ ПРИГОРОДНАЯ ЖЕЛЕЗНАЯ ДОРОГА · 1984</div>
+        <h1>ЭР2<span>·</span>ПРИГОРОДНАЯ ЛИНИЯ</h1>
+        <p class="menu-sub">
+          Трёхвагонный электропоезд следует от депо до станции «Конечная».
+          Держите график, соблюдайте ограничения скорости, останавливайтесь
+          у платформ и не проезжайте запрещающие сигналы.
+        </p>
+        <div class="menu-grid">
+          <div><b>W / S</b><span>тяга</span></div>
+          <div><b>↑ / ↓</b><span>тормоз</span></div>
+          <div><b>ПРОБЕЛ</b><span>аварийный тормоз</span></div>
+          <div><b>O</b><span>двери</span></div>
+          <div><b>H</b><span>гудок</span></div>
+          <div><b>C</b><span>камера</span></div>
+          <div><b>L / P</b><span>фары / пантограф</span></div>
+          <div><b>R</b><span>дождь</span></div>
+        </div>
+        <button id="btn-start" class="primary">НАЧАТЬ СМЕНУ</button>
+        <div class="menu-foot">
+          <span id="menu-quality">WebGL</span>
+          <span class="dot">·</span>
+          <span>Наушники рекомендуются</span>
+          <span class="dot">·</span>
+          <span id="menu-best">Рекорд: —</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- ============================================================ HUD -->
+    <div id="hud" class="hidden">
+      <div class="hud-corner tl">
+        <div class="brand-line">
+          <span class="brand-badge">ЭР2</span>
+          <span class="brand-num">1234</span>
+          <span class="brand-line-name">ПРИГОРОДНАЯ</span>
+        </div>
+        <div class="route-line"><b>ДЕПО</b><span class="arrow">→</span><b>КОНЕЧНАЯ</b></div>
+        <div class="clock-row">
+          <span id="clock">17:42</span>
+          <span id="weather">ЯСНО</span>
+        </div>
+        <div class="mobile-speed"><b id="mobile-speed-val">0</b><span>км/ч</span><em id="mobile-limit-val">≤40</em></div>
+        <div class="progress"><i id="progress-fill"></i></div>
+      </div>
+
+      <div class="hud-corner tc">
+        <div class="next-stop">
+          <div class="next-label">СЛЕДУЮЩАЯ ОСТАНОВКА</div>
+          <div class="next-name" id="next-name">ЗАВОДСКАЯ</div>
+          <div class="next-meta"><span id="next-dist">600 м</span><span id="next-sched">17:50</span></div>
+          <div class="next-state" id="next-state">ПРИБЛИЖЕНИЕ</div>
+        </div>
+        <div class="signal-pill red" id="signal-pill">
+          <i id="signal-dot"></i>
+          <span id="signal-text">СИГНАЛ: КРАСНЫЙ</span>
+          <span id="signal-dist">90 м</span>
+        </div>
+      </div>
+
+      <div class="hud-corner tr">
+        <div class="score-box"><span>ОЧКИ</span><b id="score">0</b></div>
+        <div class="top-buttons">
+          <button data-action="camera" title="Камера (C)">◉</button>
+          <button data-action="mute" title="Звук (M)">♪</button>
+          <button data-action="pause" title="Пауза (Esc)">II</button>
+        </div>
+        <div class="violations"><span id="violations">0</span> нарушений</div>
+      </div>
+
+      <div class="hud-corner bl">
+        <div class="speedo-wrap">
+          <canvas id="speedo" width="220" height="220"></canvas>
+          <div class="speedo-digital"><b id="speed-digital">0</b><span>км/ч</span></div>
+        </div>
+        <div class="limit-sign"><span>ОГРАНИЧЕНИЕ</span><b id="speed-limit">40</b></div>
+      </div>
+
+      <div class="hud-corner bc">
+        <div class="objective" id="objective"><i></i><span id="objective-text">Закройте двери и начните движение</span></div>
+        <div class="levers">
+          <div class="lever">
+            <label>ТЯГА</label>
+            <div class="bar"><i id="throttle-fill"></i></div>
+            <b id="throttle-val">0%</b>
+          </div>
+          <div class="lever brake">
+            <label>ТОРМОЗ</label>
+            <div class="bar"><i id="brake-fill"></i></div>
+            <b id="brake-val">0%</b>
+          </div>
+        </div>
+        <div class="state-chips">
+          <span id="doors-chip" class="chip">ДВЕРИ: ОТКР</span>
+          <span id="panto-chip" class="chip">ПАНТОГРАФ: ВВЕРХ</span>
+          <span id="lights-chip" class="chip">ФАРЫ: ВКЛ</span>
+          <span id="limit-chip" class="chip">V ДОП: 40</span>
+        </div>
+        <div class="touch-row">
+          <button data-hold="throttle-up">ТЯГА +</button>
+          <button data-hold="throttle-down">ТЯГА −</button>
+          <button data-hold="brake-up">ТОРМОЗ +</button>
+          <button data-hold="brake-down">ТОРМОЗ −</button>
+        </div>
+      </div>
+
+      <div class="hud-corner br">
+        <div class="action-grid">
+          <button data-action="doors"><b>O</b><span>ДВЕРИ</span></button>
+          <button data-action="horn"><b>H</b><span>ГУДОК</span></button>
+          <button data-action="lights"><b>L</b><span>ФАРЫ</span></button>
+          <button data-action="panto"><b>P</b><span>ПАНТОГРАФ</span></button>
+          <button data-action="emergency"><b>SPACE</b><span>АВАР. ТОРМОЗ</span></button>
+          <button data-action="camera"><b>C</b><span>КАМЕРА</span></button>
+        </div>
+        <div class="hint" id="camera-label">КАМЕРА: КАБИНА</div>
+      </div>
+
+      <div id="toasts"></div>
+      <div id="overspeed" class="hidden">ПРЕВЫШЕНИЕ СКОРОСТИ</div>
+    </div>
+
+    <!-- ============================================================ pause -->
+    <div id="pause" class="screen hidden">
+      <div class="menu-card small">
+        <div class="menu-kicker">СМЕНА ПРИОСТАНОВЛЕНА</div>
+        <h2>ПАУЗА</h2>
+        <div class="pause-stats">
+          <div><span>ВРЕМЯ</span><b id="pause-time">00:00</b></div>
+          <div><span>ОЧКИ</span><b id="pause-score">0</b></div>
+          <div><span>СТАНЦИИ</span><b id="pause-stops">0 / 6</b></div>
+        </div>
+        <button id="btn-resume" class="primary">ПРОДОЛЖИТЬ</button>
+        <button id="btn-restart" class="ghost">НАЧАТЬ ЗАНОВО</button>
+      </div>
+    </div>
+
+    <!-- ============================================================ results -->
+    <div id="results" class="screen hidden">
+      <div class="menu-card results-card">
+        <div class="menu-kicker">СМЕНА ЗАВЕРШЕНА · СТАНЦИЯ «КОНЕЧНАЯ»</div>
+        <h2>КОНЕЧНАЯ</h2>
+        <div class="result-score"><span>ИТОГОВЫЙ СЧЁТ</span><b id="final-score">0</b></div>
+        <div class="result-grid">
+          <div><span>ВРЕМЯ В ПУТИ</span><b id="final-time">00:00</b></div>
+          <div><span>СТАНЦИИ</span><b id="final-stops">0 / 6</b></div>
+          <div><span>НАРУШЕНИЯ</span><b id="final-violations">0</b></div>
+          <div><span>ЛУЧШАЯ ОСТАНОВКА</span><b id="final-best">0%</b></div>
+          <div><span>ПРОЙДЕНО</span><b id="final-distance">0 м</b></div>
+          <div><span>РЕКОРД</span><b id="final-record">—</b></div>
+        </div>
+        <div id="result-rank" class="result-rank">РАБОЧАЯ СМЕНА</div>
+        <button id="btn-again" class="primary">НОВАЯ СМЕНА</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three.module.js"
+      }
+    }
+  </script>
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>
