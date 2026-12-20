@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0d0b">
+  <title>ПРИПЯТЬ 15×15 — BODYCAM</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%230b0d0b'/%3E%3Ccircle cx='32' cy='32' r='13' fill='none' stroke='%23ffb454' stroke-width='5'/%3E%3Ccircle cx='32' cy='32' r='4' fill='%23ff5347'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/style.css">
+  <script type="importmap">
+    { "imports": { "three": "./vendor/three.module.min.js" } }
+  </script>
+</head>
+<body>
+<div id="app">
+  <canvas id="game" aria-label="Игровое поле"></canvas>
+  <div id="lens"></div>
+  <div id="bootScreen">
+    <div class="boot-inner">
+      <div class="boot-logo">BODYCAM<span>04</span></div>
+      <div class="boot-line"><i></i><span id="bootText">ИНИЦИАЛИЗАЦИЯ ОПТИКИ</span></div>
+      <div class="boot-sub">ПРИПЯТЬ · СЕКТОР 15×15 · ЗАПИСЬ ВЕДЁТСЯ</div>
+    </div>
+  </div>
+
+  <!-- ======================= HUD ======================= -->
+  <div id="hud" class="hidden">
+    <div id="damageVignette"></div>
+    <div id="bloodOverlay"></div>
+    <div id="flashOverlay"></div>
+
+    <!-- top left bodycam info -->
+    <div class="bc-meta-tl">
+      <div class="rec-line"><span class="rec-dot"></span><b>REC</b><span id="recTime">00:00:00</span></div>
+      <div class="tiny">BODYCAM 04 · 1080p · 30 FPS · HDR</div>
+    </div>
+
+    <!-- top center scoreboard + compass -->
+    <div class="top-center">
+      <div class="scoreboard">
+        <div class="team-block blue">
+          <div class="team-top"><span class="team-name">СИНИЕ</span><span class="team-alive" id="blueAlive">15</span></div>
+          <div class="team-bar"><i id="blueTickets"></i></div>
+          <div class="team-sub"><span>ЖИВЫХ <b id="blueAliveSmall">15</b>/15</span><span>РЕЗЕРВ <b id="blueTicketsNum">150</b></span></div>
+        </div>
+        <div class="match-clock">
+          <div id="matchTimer">12:00</div>
+          <div class="tiny" id="matchMode">ЗАХВАТ · 15×15</div>
+          <div class="score-pips"><span class="pip blue" id="pip0"></span><span class="pip" id="pip1"></span><span class="pip red" id="pip2"></span></div>
+        </div>
+        <div class="team-block red">
+          <div class="team-top"><span class="team-alive" id="redAlive">15</span><span class="team-name">КРАСНЫЕ</span></div>
+          <div class="team-bar"><i id="redTickets"></i></div>
+          <div class="team-sub"><span>РЕЗЕРВ <b id="redTicketsNum">150</b></span><span>ЖИВЫХ <b id="redAliveSmall">15</b>/15</span></div>
+        </div>
+      </div>
+      <div class="compass-shell">
+        <canvas id="compass" width="760" height="54"></canvas>
+        <div class="compass-needle"></div>
+      </div>
+    </div>
+
+    <!-- top right minimap -->
+    <div class="minimap-wrap">
+      <div class="mini-head"><span>ТАКТ. КАРТА</span><span id="gridRef">51.4053° N · 30.0569° E</span></div>
+      <canvas id="minimap" width="360" height="360"></canvas>
+      <div class="mini-legend"><span><i class="dot blue"></i>СИНИЕ</span><span><i class="dot red"></i>ПРОТИВНИК</span><span><i class="dot green"></i>ТОЧКА</span></div>
+    </div>
+
+    <!-- objectives -->
+    <div id="objectives">
+      <div class="obj-title">ОПЕРАТИВНЫЕ ТОЧКИ</div>
+      <div class="obj-card" data-point="A">
+        <div class="obj-letter">A</div>
+        <div class="obj-info"><div class="obj-name">ДК «ЭНЕРГЕТИК»</div><div class="obj-status">НЕЙТРАЛЬНА</div><div class="obj-bar"><i></i></div></div>
+      </div>
+      <div class="obj-card" data-point="B">
+        <div class="obj-letter">B</div>
+        <div class="obj-info"><div class="obj-name">ПЛОЩАДЬ ЛЕНИНА</div><div class="obj-status">НЕЙТРАЛЬНА</div><div class="obj-bar"><i></i></div></div>
+      </div>
+      <div class="obj-card" data-point="C">
+        <div class="obj-letter">C</div>
+        <div class="obj-info"><div class="obj-name">АВТОПАРК</div><div class="obj-status">НЕЙТРАЛЬНА</div><div class="obj-bar"><i></i></div></div>
+      </div>
+    </div>
+
+    <div id="killfeed"></div>
+
+    <!-- bottom left vitals -->
+    <div class="vitals">
+      <div class="vital-head"><span>СОСТОЯНИЕ ОПЕРАТОРА</span><span id="operatorId">ОПЕРАТОР 04</span></div>
+      <div class="vital-body">
+        <div class="body-svg">
+          <svg viewBox="0 0 120 190" id="bodyDiagram" aria-label="Схема повреждений">
+            <defs>
+              <filter id="glowRed"><feGaussianBlur stdDeviation="2.2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+            </defs>
+            <!-- silhouette outlines -->
+            <g class="body-base">
+              <ellipse cx="60" cy="22" rx="17" ry="20"/>
+              <path d="M42 47 Q60 39 78 47 L88 50 L92 106 L80 108 L78 84 L77 110 L43 110 L42 84 L40 108 L28 106 L32 50 Z"/>
+              <path d="M43 112 L77 112 L75 182 L62 182 L60 138 L58 182 L45 182 Z"/>
+            </g>
+            <g class="body-zone" id="zone-stomach" data-zone="stomach"><path d="M44 86 L76 86 L76 110 L44 110 Z"/></g>
+            <g class="body-zone" id="zone-thorax" data-zone="thorax"><path d="M40 49 Q60 40 80 49 L83 85 L37 85 Z"/></g>
+            <g class="body-zone" id="zone-head" data-zone="head"><ellipse cx="60" cy="22" rx="15" ry="18"/></g>
+            <g class="body-zone" id="zone-armL" data-zone="armL"><path d="M36 50 L27 55 L23 104 L33 105 L37 70 Z"/></g>
+            <g class="body-zone" id="zone-armR" data-zone="armR"><path d="M84 50 L93 55 L97 104 L87 105 L83 70 Z"/></g>
+            <g class="body-zone" id="zone-legL" data-zone="legL"><path d="M44 113 L58 113 L57 180 L46 180 Z"/></g>
+            <g class="body-zone" id="zone-legR" data-zone="legR"><path d="M62 113 L76 113 L74 180 L63 180 Z"/></g>
+          </svg>
+          <div class="bleed-mark" id="bleedMark"></div>
+        </div>
+        <div class="vital-data">
+          <div class="part-row" data-part="head"><span>ГОЛОВА</span><i></i><b>100%</b></div>
+          <div class="part-row" data-part="thorax"><span>ГРУДЬ</span><i></i><b>100%</b></div>
+          <div class="part-row" data-part="stomach"><span>ЖИВОТ</span><i></i><b>100%</b></div>
+          <div class="part-row" data-part="armL"><span>ЛЕВ. РУКА</span><i></i><b>100%</b></div>
+          <div class="part-row" data-part="armR"><span>ПРАВ. РУКА</span><i></i><b>100%</b></div>
+          <div class="part-row" data-part="legL"><span>ЛЕВ. НОГА</span><i></i><b>100%</b></div>
+          <div class="part-row" data-part="legR"><span>ПРАВ. НОГА</span><i></i><b>100%</b></div>
+          <div class="blood-row">
+            <div class="meter"><span>КРОВЬ</span><div class="bar"><i id="bloodBar"></i></div></div>
+            <div class="meter"><span>БОЛЬ</span><div class="bar pain"><i id="painBar"></i></div></div>
+            <div class="meter"><span>ДЫХАНИЕ</span><div class="bar stam"><i id="staminaBar"></i></div></div>
+          </div>
+        </div>
+        <canvas id="ecg" width="180" height="72"></canvas>
+      </div>
+      <div class="status-chips" id="statusChips"></div>
+    </div>
+
+    <!-- bottom right weapon -->
+    <div class="weapon-hud">
+      <div class="weapon-top"><span id="weaponClass">ШТУРМОВАЯ ВИНТОВКА</span><span id="fireMode">АВТО</span></div>
+      <div class="weapon-main"><span id="ammo">30</span><span class="ammo-sep">/</span><span id="reserve">150</span></div>
+      <div class="weapon-name-row"><span id="weaponName">АК-74М</span><span class="caliber">5.45×39</span></div>
+      <div class="weapon-bullets" id="bulletPips"></div>
+      <div class="equip-row">
+        <div class="equip" data-slot="med"><span class="key">4</span><b id="medCount">2</b><small>БИНТ</small></div>
+        <div class="equip" data-slot="tourn"><span class="key">5</span><b id="tournCount">1</b><small>ЖГУТ</small></div>
+        <div class="equip" data-slot="morph"><span class="key">6</span><b id="morphCount">1</b><small>МОРФИН</small></div>
+        <div class="equip" data-slot="nade"><span class="key">G</span><b id="nadeCount">2</b><small>РГД-5</small></div>
+      </div>
+    </div>
+
+    <!-- bottom center captions / radio -->
+    <div id="comms">
+      <div id="voiceLine"><span class="voice-wave"><i></i><i></i><i></i><i></i><i></i></span><span id="voiceName">ЭФИР</span><span id="voiceText"></span></div>
+      <div id="subtitle"></div>
+      <div id="interactPrompt"></div>
+    </div>
+
+    <!-- crosshair & hit feedback -->
+    <div id="crosshair">
+      <i class="ch ch-t"></i><i class="ch ch-b"></i><i class="ch ch-l"></i><i class="ch ch-r"></i><i class="ch-dot"></i>
+    </div>
+    <div id="hitmarker"><i></i><i></i><i></i><i></i></div>
+    <div id="zonePopup"></div>
+    <div id="damageDirs"></div>
+    <div id="hitLog"></div>
+    <div id="pointBanner"><div class="pb-line"></div><div class="pb-title"></div><div class="pb-sub"></div><div class="pb-line"></div></div>
+    <div id="centerMsg"></div>
+    <div id="visorHint">КЛИКНИТЕ ДЛЯ ЗАХВАТА МЫШИ · ESC — ПАУЗА</div>
+
+    <div id="dosimeter">
+      <div class="dos-head"><span>ДОЗИМЕТР ДП-5В</span><span id="radLevel">0.14 мкЗв/ч</span></div>
+      <div class="dos-bar"><i id="radBar"></i></div>
+      <div class="dos-foot"><span id="stanceLabel">СТОЙКА</span><span id="exposureLabel">ДОЗА 0.00 мЗв</span></div>
+    </div>
+
+    <div id="downOverlay">
+      <div class="down-top">СИГНАЛ ОПЕРАТОРА ПОТЕРЯН</div>
+      <div class="down-reason" id="downReason">КРИТИЧЕСКОЕ ПОВРЕЖДЕНИЕ ГРУДНОЙ КЛЕТКИ</div>
+      <div class="down-timer">ПОДКРЕПЛЕНИЕ ЧЕРЕЗ <b id="respawnTimer">5.0</b> С</div>
+      <div class="down-stats" id="downStats"></div>
+    </div>
+
+    <!-- ally markers -->
+    <div id="allyTags"></div>
+  </div>
+
+  <!-- ======================= TOUCH CONTROLS ======================= -->
+  <div id="touch" class="hidden">
+    <div id="joyZone"><div id="joyBase"><div id="joyKnob"></div></div></div>
+    <div id="lookZone"></div>
+    <div class="touch-buttons">
+      <button class="tbtn fire" id="tFire" aria-label="Огонь"><span>ОГОНЬ</span></button>
+      <button class="tbtn aim" id="tAim" aria-label="Прицел"><span>ПРИЦЕЛ</span></button>
+      <button class="tbtn" id="tReload" aria-label="Зарядить"><span>ПЕРЕЗАРЯДКА</span></button>
+      <button class="tbtn" id="tCrouch" aria-label="Присесть"><span>ПРИСЕСТЬ</span></button>
+      <button class="tbtn" id="tJump" aria-label="Прыжок"><span>ПРЫЖОК</span></button>
+      <button class="tbtn" id="tNade" aria-label="Граната"><span>ГРАНАТА</span></button>
+      <button class="tbtn" id="tMed" aria-label="Лечение"><span>ЛЕЧЕНИЕ</span></button>
+      <button class="tbtn" id="tSwap" aria-label="Оружие"><span>ОРУЖИЕ</span></button>
+    </div>
+  </div>
+
+  <!-- ======================= PAUSE ======================= -->
+  <div id="pauseOverlay" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-kicker">СЪЁМКА ПРИОСТАНОВЛЕНА</div>
+      <h2>ПАУЗА</h2>
+      <div class="pause-stats" id="pauseStats"></div>
+      <div class="modal-actions">
+        <button class="btn primary" id="resumeBtn"><span>ПРОДОЛЖИТЬ</span></button>
+        <button class="btn" id="pauseSettingsBtn"><span>НАСТРОЙКИ</span></button>
+        <button class="btn danger" id="quitBtn"><span>ВЫЙТИ В МЕНЮ</span></button>
+      </div>
+      <div class="controls-grid">
+        <div><kbd>W A S D</kbd><span>движение</span></div><div><kbd>SHIFT</kbd><span>бег</span></div>
+        <div><kbd>C</kbd><span>присесть</span></div><div><kbd>Z</kbd><span>лечь</span></div>
+        <div><kbd>ПКМ</kbd><span>прицел</span></div><div><kbd>Q / E</kbd><span>выглянуть</span></div>
+        <div><kbd>R</kbd><span>перезарядка</span></div><div><kbd>1 / 2</kbd><span>оружие</span></div>
+        <div><kbd>G</kbd><span>граната</span></div><div><kbd>4 5 6</kbd><span>бинт / жгут / морфин</span></div>
+        <div><kbd>F</kbd><span>быстрое лечение</span></div><div><kbd>V</kbd><span>радио-команда</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================= SETTINGS ======================= -->
+  <div id="settingsOverlay" class="modal hidden">
+    <div class="modal-card settings-card">
+      <div class="modal-kicker">ПОЛЕВОЙ КОНФИГУРАТОР</div>
+      <h2>НАСТРОЙКИ</h2>
+      <div class="setting-row"><label>ЧУВСТВИТЕЛЬНОСТЬ МЫШИ <b id="sensVal">1.0</b></label><input id="sensRange" type="range" min="0.3" max="2.5" step="0.05" value="1"></div>
+      <div class="setting-row"><label>УГОЛ ОБЗОРА <b id="fovVal">78°</b></label><input id="fovRange" type="range" min="66" max="95" step="1" value="78"></div>
+      <div class="setting-row"><label>ГРОМКОСТЬ <b id="volVal">80%</b></label><input id="volRange" type="range" min="0" max="1" step="0.05" value="0.8"></div>
+      <div class="setting-row toggles">
+        <label class="toggle"><input type="checkbox" id="voiceToggle" checked><span></span>РУССКАЯ ОЗВУЧКА (TTS)</label>
+        <label class="toggle"><input type="checkbox" id="filmToggle" checked><span></span>ПЛЁНОЧНЫЙ ФИЛЬТР</label>
+        <label class="toggle"><input type="checkbox" id="lensToggle" checked><span></span>ЛИНЗА BODYCAM</label>
+      </div>
+      <div class="setting-row"><label>КАЧЕСТВО ГРАФИКИ</label>
+        <div class="quality-row">
+          <button class="qbtn" data-q="low">НИЗКОЕ</button>
+          <button class="qbtn" data-q="high">ВЫСОКОЕ</button>
+          <button class="qbtn active" data-q="ultra">УЛЬТРА</button>
+        </div>
+      </div>
+      <div class="modal-actions"><button class="btn primary" id="settingsCloseBtn"><span>СОХРАНИТЬ</span></button></div>
+    </div>
+  </div>
+
+  <!-- ======================= MAIN MENU ======================= -->
+  <div id="menu">
+    <div class="menu-shade"></div>
+    <div class="menu-frame">
+      <div class="menu-left">
+        <div class="menu-tag"><span class="rec-dot"></span> АРХИВНАЯ ЗАПИСЬ · 26 АПРЕЛЯ 1986 · 16:58</div>
+        <div class="menu-title">
+          <div class="title-small">ОПЕРАЦИЯ «МЁРТВЫЙ ГОРОД»</div>
+          <h1>ПРИПЯТЬ</h1>
+          <div class="title-sub"><span>15×15</span><i></i><span>BODYCAM</span><i></i><span>РЕАЛИЗМ</span></div>
+        </div>
+        <p class="menu-desc">Вы — оператор штурмовой группы «Синие». 15 против 15. Три точки в мёртвом городе. Никаких полосок здоровья: голова, грудь, живот, руки и ноги — каждая рана останавливает, калечит или убивает. Кровотечение, переломы, боль, радиация и всего одна жизнь до подкрепления.</p>
+        <div class="menu-features">
+          <div><b>07</b><span>ЗОН ПОРАЖЕНИЯ</span></div>
+          <div><b>03</b><span>ТОЧКИ ЗАХВАТА</span></div>
+          <div><b>15×15</b><span>БОЙЦОВ В БОЮ</span></div>
+          <div><b>∞</b><span>РЕЖИМ УЛЬТРА</span></div>
+        </div>
+        <div class="menu-actions">
+          <button id="startBtn" class="btn primary huge" aria-label="Start"><span>НАЧАТЬ ОПЕРАЦИЮ</span></button>
+          <button id="menuSettingsBtn" class="btn"><span>НАСТРОЙКИ</span></button>
+          <button id="menuHelpBtn" class="btn"><span>УПРАВЛЕНИЕ</span></button>
+        </div>
+        <div class="menu-profile" id="menuProfile"></div>
+      </div>
+      <div class="menu-right">
+        <div class="menu-cam">
+          <div class="cam-corner tl"></div><div class="cam-corner tr"></div><div class="cam-corner bl"></div><div class="cam-corner br"></div>
+          <div class="cam-rec"><span class="rec-dot"></span> LIVE</div>
+          <div class="cam-label">BODYCAM 04 // КАМЕРА ОПЕРАТОРА</div>
+          <div class="cam-coords">51.4053° N · 30.0569° E<br>ПРИПЯТЬ · КИЕВСКАЯ ОБЛ. · СССР</div>
+          <div class="cam-bars"><i></i><i></i><i></i><i></i><i></i></div>
+        </div>
+        <div class="menu-weather"><span>+14°C</span><span>ВЕТЕР 4 М/С</span><span>ФОН 0.42 мкЗв/ч</span></div>
+      </div>
+    </div>
+    <div class="menu-footer"><span>VNISH · BODYCAM ENGINE 04</span><span>НАУШНИКИ РЕКОМЕНДУЮТСЯ · РУССКАЯ ОЗВУЧКА ИГРОКА</span><span>НЕ ЯВЛЯЕТСЯ РЕКОНСТРУКЦИЕЙ РЕАЛЬНЫХ СОБЫТИЙ</span></div>
+  </div>
+
+  <div id="helpOverlay" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-kicker">ПАМЯТКА ОПЕРАТОРУ</div>
+      <h2>УПРАВЛЕНИЕ</h2>
+      <div class="controls-grid full">
+        <div><kbd>W A S D</kbd><span>движение</span></div><div><kbd>МЫШЬ</kbd><span>обзор</span></div>
+        <div><kbd>ЛКМ</kbd><span>огонь</span></div><div><kbd>ПКМ</kbd><span>прицеливание</span></div>
+        <div><kbd>SHIFT</kbd><span>бег (расходует дыхание)</span></div><div><kbd>C / CTRL</kbd><span>присесть</span></div>
+        <div><kbd>Z</kbd><span>лечь (сбивает пламя, точнее стрельба)</span></div><div><kbd>ПРОБЕЛ</kbd><span>прыжок / попытка встать</span></div>
+        <div><kbd>Q / E</kbd><span>выглянуть из-за укрытия</span></div><div><kbd>R</kbd><span>перезарядка</span></div>
+        <div><kbd>1 / 2 / КОЛЕСО</kbd><span>АК-74М / ПМ</span></div><div><kbd>G</kbd><span>граната РГД-5</span></div>
+        <div><kbd>4</kbd><span>бинт (останавливает лёгкое кровотечение)</span></div><div><kbd>5</kbd><span>жгут (останавливает тяжёлое кровотечение конечности)</span></div>
+        <div><kbd>6</kbd><span>морфин (снимает боль, не останавливает кровь)</span></div><div><kbd>F</kbd><span>авто-лечение самой опасной раны</span></div>
+        <div><kbd>V</kbd><span>радио-команда отряду</span></div><div><kbd>P / ESC</kbd><span>пауза</span></div>
+      </div>
+      <div class="help-note">Попадание в голову или грудную клетку с нулевым запасом — смерть. Обе ноги не держат: вы остаётесь лежать и можете только ползти. Одна рука не работает — оружие ведёт, но стрельба становится неточной. Кровь не восстанавливается сама: без жгута или бинта вы истечёте.</div>
+      <div class="modal-actions"><button class="btn primary" id="helpCloseBtn"><span>ПОНЯТНО</span></button></div>
+    </div>
+  </div>
+
+  <!-- ======================= MATCH END ======================= -->
+  <div id="endOverlay" class="modal hidden">
+    <div class="modal-card end-card">
+      <div class="modal-kicker" id="endKicker">ОПЕРАЦИЯ ЗАВЕРШЕНА</div>
+      <h2 id="endTitle">ПОБЕДА</h2>
+      <div class="end-sub" id="endSub">СИНИЕ УДЕРЖАЛИ ГОРОД</div>
+      <div class="end-stats" id="endStats"></div>
+      <div class="end-rank"><div class="end-rank-top"><span id="endRankName">РЯДОВОЙ</span><span id="endRankXp">0 XP</span></div><div class="rank-bar"><i id="endRankBar"></i></div><div class="tiny" id="endRankNext"></div></div>
+      <div class="modal-actions">
+        <button class="btn primary" id="againBtn"><span>В БОЙ СНОВА</span></button>
+        <button class="btn" id="endMenuBtn"><span>В МЕНЮ</span></button>
+      </div>
+    </div>
+  </div>
+
+  <div id="rotateHint" class="hidden">ПОВЕРНИТЕ УСТРОЙСТВО ГОРИЗОНТАЛЬНО ДЛЯ ПОЛНОГО ОБЗОРА</div>
+  <div id="errorBox" class="hidden"></div>
+</div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
