@@ -19,7 +19,7 @@ export class Battle {
     this.renderer = renderer; this.scene = scene; this.camera = camera; this.world = world; this.audio = audio; this.cb = callbacks || {}
     this.unitsGroup = new THREE.Group(); this.fxGroup = new THREE.Group(); scene.add(this.unitsGroup, this.fxGroup)
     this.fx = new Effects(this.fxGroup)
-    this.input = { keys: new Set(), primary: false, secondaryPressed: false, rmbHeld: false, zoomToggle: false, joyX: 0, joyY: 0, mouseDX: 0, mouseDY: 0, touchDX: 0, touchDY: 0, touchUp: false, touchDown: false, touchFire: false, touchSecondary: false }
+    this.input = { keys: new Set(), primary: false, firePulse: false, secondaryPressed: false, rmbHeld: false, zoomToggle: false, joyX: 0, joyY: 0, mouseDX: 0, mouseDY: 0, touchDX: 0, touchDY: 0, touchUp: false, touchDown: false, touchFire: false, touchSecondary: false }
     this._v1 = V3(); this._v2 = V3(); this._v3 = V3(); this._q = new THREE.Quaternion()
     this.camera.fov = 58; this.camera.near = 0.3; this.camera.far = 9500
     this.nextId = 1
@@ -32,12 +32,12 @@ export class Battle {
     this.units = []; this.projectiles = []; this.wrecks = []
     this.tickets = { ally: START_TICKETS, enemy: START_TICKETS }
     this.stats = { kills: 0, deaths: 0, score: 0, credits: 0, shots: 0, hits: 0, caps: 0 }
-    this.caps = CAP_DEFS.map(c => ({ ...c, owner: null, progress: 0, contested: false, countAlly: 0, countEnemy: 0 }))
+    this.caps = CAP_DEFS.map(c => ({ ...c, owner: null, progress: 0, capturing: null, contested: false, countAlly: 0, countEnemy: 0 }))
     for (let i = 0; i < this.caps.length; i++) this.world.setCapFlag(i, 0xd8d5cc)
     this.time = 0; this.ended = false; this.result = null; this.playerUnit = null; this.player = null; this.spectate = { pos: V3(0, 30, 240), t: 0 }
     this.playerRespawnT = 0; this.lastPlayerHit = null; this.lastPlayerHitT = 0
     this.reinforce = { ally: { tank: 10, spaa: 16, heli: 22, plane: 24 }, enemy: { tank: 10, spaa: 16, heli: 22, plane: 24 } }
-    this.input.keys.clear(); this.input.primary = false; this.input.secondaryPressed = false; this.input.mouseDX = 0; this.input.mouseDY = 0; this.input.touchDX = 0; this.input.touchDY = 0
+    this.input.keys.clear(); this.input.primary = false; this.input.firePulse = false; this.input.secondaryPressed = false; this.input.mouseDX = 0; this.input.mouseDY = 0; this.input.touchDX = 0; this.input.touchDY = 0
     this.camera.position.set(90, 55, 560); this.camera.lookAt(0, 20, 120); this.camera.fov = 58; this.camera.updateProjectionMatrix()
     this.warnings = {}
     spawnInitial(this)
@@ -196,6 +196,7 @@ export class Battle {
     this.fx.update(dt, this.time)
     this.fx.syncTracers(this.projectiles)
     this.input.secondaryPressed = false
+    this.input.firePulse = false
     if (p && p.hitFlash > 0) p.hitFlash = Math.max(0, p.hitFlash - dt * 2.5)
     this.emit('onFrame', this, dt)
   }
@@ -318,7 +319,7 @@ export class Battle {
     // lock-on for SPAA
     if (p.kind === 'spaa') this.updateLock(dt)
     // fire primary
-    if (inp.primary && p.reload <= 0 && p.ammo > 0) {
+    if ((inp.primary || inp.firePulse) && p.reload <= 0 && p.ammo > 0) {
       if (!canFireGun(u)) { this.warn('gunDead', 'ОРУДИЕ ВЫВЕДЕНО ИЗ СТРОЯ — ОЖИДАЙТЕ РЕМОНТА', 4) }
       else if (!p.align) { this.warn('align', 'БАШНЯ ДОВОРАЧИВАЕТСЯ НА ЦЕЛЬ', 1.2) }
       else this.firePlayerGun(u, p)
@@ -366,7 +367,7 @@ export class Battle {
     let dir
     if (tgt) dir = this._v2.set(tgt.pos.x - mp.x, tgt.pos.y + tgt.hitCenter - mp.y, tgt.pos.z - mp.z).normalize().clone()
     else dir = this._v2.copy(aim.point).sub(mp).normalize().clone()
-    this.spawnProjectile({ pos: mp, vel: dir.multiplyScalar(cfg.missile.speed), team: u.team, owner: u, weapon: 'ЗУР «Стрела»', cat: 'missile', pen: cfg.missile.pen, damage: cfg.missile.damage, blast: cfg.missile.blast, life: 8, color: [1, 0.92, 0.68], tracerR: 0.24, tracerLen: 14, target: tgt, turnRate: 2.6, accel: 150, maxSpeed: 320 })
+    this.spawnProjectile({ pos: mp, vel: dir.multiplyScalar(cfg.missile.speed), team: u.team, owner: u, weapon: 'ЗУР «Стрела»', cat: 'missile', pen: cfg.missile.pen, damage: cfg.missile.damage, blast: cfg.missile.blast, life: 8, color: [1, 0.92, 0.68], tracerR: 0.24, tracerLen: 14, target: tgt, turnRate: 2.8, accel: 220, maxSpeed: 440 })
     p.secondaryAmmo--; p.secondaryCooldown = cfg.missile.reload; p.shake = Math.max(p.shake, 0.35)
     this.fx.muzzle(mp, dir, [1, 0.8, 0.4], 2.2); this.audio.missile()
   }
@@ -439,7 +440,7 @@ export class Battle {
     const gp = u.model.userData.gunPivot; if (gp) gp.rotation.x = damp(gp.rotation.x, clamp(p.aimPitch + 0.1, -0.9, 0.8), 12, dt)
     animateAirModel(u.model, 'heli', dt)
     // firing
-    if (inp.primary && p.reload <= 0 && p.ammo > 0 && canFireGun(u)) this.firePlayerAirGun(u, p)
+    if ((inp.primary || inp.firePulse) && p.reload <= 0 && p.ammo > 0 && canFireGun(u)) this.firePlayerAirGun(u, p)
     if (inp.secondaryPressed) this.startSalvo(u, p)
     this.updateSalvo(u, p, dt)
     // rotor wash dust near ground
@@ -494,7 +495,7 @@ export class Battle {
     if (u.pos.y < gy + 1.9) {
       this.destroyUnit(u, u.doomedBy || null, 'земля', 'Столкновение с землёй'); return
     }
-    if (inp.primary && p.reload <= 0 && p.ammo > 0 && canFireGun(u)) this.firePlayerAirGun(u, p)
+    if ((inp.primary || inp.firePulse) && p.reload <= 0 && p.ammo > 0 && canFireGun(u)) this.firePlayerAirGun(u, p)
     if (inp.secondaryPressed) this.startSalvo(u, p)
     this.updateSalvo(u, p, dt)
     // wingtip vapour when pulling G / boosting
@@ -850,22 +851,39 @@ export class Battle {
         const team = ca > 0 ? 'ally' : ce > 0 ? 'enemy' : null
         if (team) {
           const cnt = team === 'ally' ? ca : ce
-          const rate = (0.085 + 0.022 * Math.min(cnt, 5)) * (team === 'ally' && this.playerUnit?.alive && this.playerUnit.team === 'ally' && this.playerUnit.kind !== 'plane' && this.playerUnit.kind !== 'heli' && Math.hypot(this.playerUnit.pos.x - cap.x, this.playerUnit.pos.z - cap.z) <= cap.r ? 1.35 : 1)
-          if (cap.owner === team) cap.progress = Math.min(1, cap.progress + rate * dt)
-          else {
+          const playerBonus = team === 'ally' && this.playerUnit?.alive && this.playerUnit.team === 'ally' && this.playerUnit.kind !== 'plane' && this.playerUnit.kind !== 'heli' && Math.hypot(this.playerUnit.pos.x - cap.x, this.playerUnit.pos.z - cap.z) <= cap.r
+          const rate = (0.085 + 0.022 * Math.min(cnt, 5)) * (playerBonus ? 1.35 : 1)
+          if (cap.owner === team) {
+            // already held: keep the flag secure
+            cap.progress = Math.min(1, Math.max(cap.progress, 0) + rate * dt)
+            cap.capturing = null
+          } else if (cap.owner) {
+            // enemy-held: first drain (neutralize) the enemy flag
             cap.progress -= rate * dt
             if (cap.progress <= 0) {
-              if (cap.owner) {
-                const old = cap.owner; cap.owner = null; cap.progress = 0
-                this.emit('onCapture', cap, null, old, 'neutralized')
-              } else {
-                cap.owner = team; cap.progress = 1
-                if (team === 'ally') this.stats.caps++
-                this.emit('onCapture', cap, team, null, 'captured')
-              }
+              const old = cap.owner
+              cap.owner = null; cap.progress = 0; cap.capturing = null
+              this.emit('onCapture', cap, null, old, 'neutralized')
+            }
+          } else if (cap.capturing && cap.capturing !== team) {
+            // opposing capture in progress: drain it before starting ours
+            cap.progress -= rate * dt
+            if (cap.progress <= 0) { cap.progress = 0; cap.capturing = team }
+          } else {
+            // neutral flag: build capture progress up to 100%
+            cap.capturing = team
+            cap.progress = Math.min(1, cap.progress + rate * dt)
+            if (cap.progress >= 1) {
+              cap.owner = team; cap.progress = 1; cap.capturing = null
+              if (team === 'ally') this.stats.caps++
+              this.emit('onCapture', cap, team, null, 'captured')
             }
           }
-        } else if (!cap.owner) cap.progress = Math.max(0, cap.progress - 0.05 * dt)
+        } else if (!cap.owner) {
+          // nobody on a neutral flag: slow decay of unfinished capture
+          cap.progress = Math.max(0, cap.progress - 0.05 * dt)
+          if (cap.progress <= 0) cap.capturing = null
+        }
       }
       this.world.setCapFlag(i, flags[cap.owner || 'neutral'])
     }

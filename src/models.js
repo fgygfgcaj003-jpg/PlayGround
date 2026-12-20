@@ -213,32 +213,39 @@ export function updateWheelSuspension(model, pos, yaw, speed, dt, heightAt, tilt
   const s = Math.sin(yaw), c = Math.cos(yaw)
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), sc = new THREE.Vector3(1, 1, 1)
   let sum = 0, n = 0
+  const wheelR = u.wheelRadius || 0.5
   for (let i = 0; i < u.wheels.length; i++) {
     const w = u.wheels[i]
+    // rotate wheel position by root yaw (three.js Y-rotation: right = +x, forward = -z)
     const wx = pos.x + w.x * c + w.z * s, wz = pos.z - w.x * s + w.z * c
     const groundLocal = heightAt(wx, wz) - pos.y
-    const target = groundLocal + 0.5
+    const target = groundLocal + wheelR
+    // spring-damper travel: each road wheel follows the terrain independently
     w.comp = damp(w.comp, target, 16, dt)
-    w.spin -= speed * dt / 0.5
+    w.spin -= speed * dt / wheelR
     sum += w.comp; n++
     v.set(w.x, w.comp, w.z)
     e.set(w.spin, 0, 0); q.setFromEuler(e)
     m4.compose(v, q, sc)
-    u.tires.setMatrixAt(i, m4); u.hubs.setMatrixAt(i, m4); u.rims.setMatrixAt(i, m4)
+    u.tires.setMatrixAt(i, m4); u.hubs.setMatrixAt(i, m4); if (u.rims) u.rims.setMatrixAt(i, m4)
   }
-  u.tires.instanceMatrix.needsUpdate = true; u.hubs.instanceMatrix.needsUpdate = true; u.rims.instanceMatrix.needsUpdate = true
+  u.tires.instanceMatrix.needsUpdate = true; u.hubs.instanceMatrix.needsUpdate = true; if (u.rims) u.rims.instanceMatrix.needsUpdate = true
   // sprung hull: heave + pitch + roll from wheel compression
+  // Wheel order: indices 0..5 = left row (front -> rear), 6..11 = right row (front -> rear).
+  const w0 = u.wheels[0], w4 = u.wheels[4], w6 = u.wheels[6]
   const avg = sum / n
-  const frontAvg = (u.wheels[2].comp + u.wheels[3].comp + u.wheels[8].comp + u.wheels[9].comp) / 4
-  const rearAvg = (u.wheels[0].comp + u.wheels[1].comp + u.wheels[4].comp + u.wheels[5].comp) / 4
-  const leftAvg = (u.wheels[0].comp + u.wheels[1].comp + u.wheels[2].comp + u.wheels[3].comp + u.wheels[4].comp + u.wheels[5].comp) / 6
-  const rightAvg = (u.wheels[6].comp + u.wheels[7].comp + u.wheels[8].comp + u.wheels[9].comp + u.wheels[10].comp + u.wheels[11].comp) / 6
-  const targetPitch = Math.atan2(frontAvg - rearAvg, 4.8)   // nose up when front wheels ride higher
-  const targetRoll = Math.atan2(rightAvg - leftAvg, 3.3)
-  u.hull.position.y = damp(u.hull.position.y, avg - 0.5, 18, dt)
+  const frontAvg = (u.wheels[0].comp + u.wheels[1].comp + u.wheels[6].comp + u.wheels[7].comp) / 4
+  const rearAvg = (u.wheels[4].comp + u.wheels[5].comp + u.wheels[10].comp + u.wheels[11].comp) / 4
+  let leftSum = 0, rightSum = 0
+  for (let i = 0; i < 6; i++) { leftSum += u.wheels[i].comp; rightSum += u.wheels[i + 6].comp }
+  const leftAvg = leftSum / 6, rightAvg = rightSum / 6
+  const wheelbase = Math.max(1, 2 * Math.abs(w4.z - w0.z))
+  const track = Math.max(1, 2 * Math.abs(w6.x - w0.x))
+  const targetPitch = Math.atan2(frontAvg - rearAvg, wheelbase)   // nose up when front wheels ride higher
+  const targetRoll = Math.atan2(rightAvg - leftAvg, track)
+  u.hull.position.y = damp(u.hull.position.y, avg - wheelR, 18, dt)
   u.hull.rotation.x = damp(u.hull.rotation.x, targetPitch, tiltSmooth, dt)
   u.hull.rotation.z = damp(u.hull.rotation.z, targetRoll, tiltSmooth, dt)
-  void s; void c
 }
 
 // ============================================================

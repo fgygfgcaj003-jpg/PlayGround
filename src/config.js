@@ -37,7 +37,7 @@ export const VEHICLES = {
     weapons: ['125-мм 2А46М · БОПС', '7,62-мм ПКТ'],
     hpNote: 'Экипаж 4 · Боекомплект 22',
     crew: 4, armor: { front: 235, lower: 135, side: 78, rear: 45, turretFront: 310, turretSide: 95, top: 34 },
-    shell: { pen: 360, damage: 110, speed: 360, reload: 3.6, ammo: 22, blast: 7 },
+    shell: { pen: 360, damage: 110, speed: 1500, reload: 3.6, ammo: 22, blast: 7 },
     maxSpeed: 23, reverse: 10, accel: 9.5, hullTurn: 1.2, turretSpeed: 1.75,
     mass: 44, reward: 320,
   },
@@ -49,8 +49,8 @@ export const VEHICLES = {
     weapons: ['2×30-мм 2А38', 'ЗУР «Стрела» × 6'],
     hpNote: 'Экипаж 4 · Лёгкая броня',
     crew: 4, armor: { front: 42, lower: 28, side: 26, rear: 20, turretFront: 36, turretSide: 22, top: 16 },
-    shell: { pen: 34, damage: 16, speed: 620, reload: 0.075, ammo: 900, blast: 1.5 },
-    missile: { pen: 420, damage: 100, speed: 190, reload: 4.2, ammo: 6, blast: 12 },
+    shell: { pen: 34, damage: 16, speed: 950, reload: 0.075, ammo: 900, blast: 1.5 },
+    missile: { pen: 420, damage: 100, speed: 240, reload: 4.2, ammo: 6, blast: 12 },
     maxSpeed: 25, reverse: 11, accel: 10, hullTurn: 1.35, turretSpeed: 3.3,
     mass: 24, reward: 260,
   },
@@ -62,8 +62,8 @@ export const VEHICLES = {
     weapons: ['30-мм 2А42', 'НАР С-8 · 20'],
     hpNote: 'Экипаж 2 · Бронекабина',
     crew: 2, maxSpeed: 54, boost: 76, accel: 3.2, climb: 17,
-    shell: { pen: 36, damage: 17, speed: 540, reload: 0.095, ammo: 600, blast: 1.5 },
-    rocket: { pen: 360, damage: 95, speed: 190, reload: 1.5, ammo: 20, blast: 11, salvo: 2 },
+    shell: { pen: 36, damage: 17, speed: 900, reload: 0.095, ammo: 600, blast: 1.5 },
+    rocket: { pen: 360, damage: 95, speed: 260, reload: 1.5, ammo: 20, blast: 11, salvo: 2 },
     reward: 420,
   },
   plane: {
@@ -74,17 +74,17 @@ export const VEHICLES = {
     weapons: ['30-мм ГШ-30-2', 'РС-25 · 16'],
     hpNote: 'Экипаж 1 · Титановая ванна',
     crew: 1, minSpeed: 64, maxSpeed: 164, boost: 26, turn: 1.15,
-    shell: { pen: 38, damage: 21, speed: 660, reload: 0.08, ammo: 600, blast: 1.5 },
-    rocket: { pen: 380, damage: 110, speed: 220, reload: 1.8, ammo: 16, blast: 12, salvo: 2 },
+    shell: { pen: 38, damage: 21, speed: 1000, reload: 0.08, ammo: 600, blast: 1.5 },
+    rocket: { pen: 380, damage: 110, speed: 300, reload: 1.8, ammo: 16, blast: 12, salvo: 2 },
     reward: 480,
   },
 }
 
 export const ENEMY = {
-  tank: { name: 'M1A2 «АБРАМС»', short: 'M1A2', variant: 'abrams', crew: 4, armor: { front: 265, lower: 155, side: 68, rear: 38, turretFront: 330, turretSide: 88, top: 38 }, shell: { pen: 335, damage: 95, speed: 300, reload: 4.2, ammo: 99, blast: 7 }, maxSpeed: 21, reverse: 9, accel: 9, hullTurn: 1.15, turretSpeed: 1.5, reward: 300, ticket: 7, mass: 62 },
-  spaa: { name: 'ЗСУ «ГЕПАРД»', short: '«Гепард»', variant: 'gepard', crew: 3, armor: { front: 38, lower: 25, side: 22, rear: 18, turretFront: 30, turretSide: 18, top: 14 }, shell: { pen: 30, damage: 14, speed: 560, reload: 0.11, ammo: 999, blast: 1.2 }, maxSpeed: 23, reverse: 10, accel: 9, hullTurn: 1.2, turretSpeed: 2.8, reward: 250, ticket: 6, mass: 46 },
-  heli: { name: 'AH-64 «АПАЧ»', short: 'AH-64', variant: 'apache', crew: 2, maxSpeed: 48, boost: 66, accel: 3, climb: 15, shell: { pen: 32, damage: 12, speed: 500, reload: 0.12, ammo: 999, blast: 1 }, rocket: { pen: 340, damage: 70, speed: 170, reload: 5.5, ammo: 999, blast: 10, salvo: 2 }, reward: 400, ticket: 8 },
-  plane: { name: 'F-16C «ФАЛКОН»', short: 'F-16C', variant: 'falcon', crew: 1, minSpeed: 72, maxSpeed: 178, boost: 30, turn: 1.25, shell: { pen: 32, damage: 14, speed: 640, reload: 0.085, ammo: 999, blast: 1 }, rocket: { pen: 330, damage: 75, speed: 200, reload: 6, ammo: 999, blast: 10, salvo: 2 }, reward: 450, ticket: 9 },
+  tank: { name: 'M1A2 «АБРАМС»', short: 'M1A2', variant: 'abrams', crew: 4, armor: { front: 265, lower: 155, side: 68, rear: 38, turretFront: 330, turretSide: 88, top: 38 }, shell: { pen: 335, damage: 95, speed: 1350, reload: 4.2, ammo: 99, blast: 7 }, maxSpeed: 21, reverse: 9, accel: 9, hullTurn: 1.15, turretSpeed: 1.5, reward: 300, ticket: 7, mass: 62 },
+  spaa: { name: 'ЗСУ «ГЕПАРД»', short: '«Гепард»', variant: 'gepard', crew: 3, armor: { front: 38, lower: 25, side: 22, rear: 18, turretFront: 30, turretSide: 18, top: 14 }, shell: { pen: 30, damage: 14, speed: 900, reload: 0.11, ammo: 999, blast: 1.2 }, maxSpeed: 23, reverse: 10, accel: 9, hullTurn: 1.2, turretSpeed: 2.8, reward: 250, ticket: 6, mass: 46 },
+  heli: { name: 'AH-64 «АПАЧ»', short: 'AH-64', variant: 'apache', crew: 2, maxSpeed: 48, boost: 66, accel: 3, climb: 15, shell: { pen: 32, damage: 12, speed: 850, reload: 0.12, ammo: 999, blast: 1 }, rocket: { pen: 340, damage: 70, speed: 240, reload: 5.5, ammo: 999, blast: 10, salvo: 2 }, reward: 400, ticket: 8 },
+  plane: { name: 'F-16C «ФАЛКОН»', short: 'F-16C', variant: 'falcon', crew: 1, minSpeed: 72, maxSpeed: 178, boost: 30, turn: 1.25, shell: { pen: 32, damage: 14, speed: 980, reload: 0.085, ammo: 999, blast: 1 }, rocket: { pen: 330, damage: 75, speed: 280, reload: 6, ammo: 999, blast: 10, salvo: 2 }, reward: 450, ticket: 9 },
 }
 
 export const ALLY_NAMES = {

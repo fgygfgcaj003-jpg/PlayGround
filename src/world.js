@@ -358,7 +358,11 @@ export function createWorld(scene, terrain) {
     const y0 = heightAt(cx, cz)
     br.add(box(15, 0.35, 12), concreteDark, cx, y0 + 0.12, cz)
     for (let i = 0; i < 5; i++) addBarrier(cx - 38 + i * 13, cz + sign * 36, 0.05 * (i - 2), 9)
-    for (let i = 0; i < 4; i++) addBarrier(cx - 34 + i * 14, cz - sign * 42, -0.06 * (i - 1.5), 10)
+    // front barriers flank the road out of the base, keeping the spawn corridor clear
+    for (let i = 0; i < 2; i++) {
+      addBarrier(cx - 78 + i * 16, cz - sign * 40, 0.06 * (i + 1), 9)
+      addBarrier(cx + 62 + i * 16, cz - sign * 40, -0.06 * (i + 1), 9)
+    }
     addSandbags(cx - 55, cz + sign * 12, Math.PI / 2, 12); addSandbags(cx + 55, cz + sign * 12, Math.PI / 2, 12)
     addContainer(cx - 60, cz - sign * 26, 0.25, ally ? 0x405a78 : 0x7a3a2c); addContainer(cx - 64, cz - sign * 19, 0.25, 0x4d5c45)
     addContainer(cx + 62, cz - sign * 28, -0.2, 0x75503a); addCrate(cx + 48, cz - sign * 43, 1.3); addCrate(cx + 51, cz - sign * 44, 1.1); addCrate(cx + 48, cz - sign * 45, 0.9)

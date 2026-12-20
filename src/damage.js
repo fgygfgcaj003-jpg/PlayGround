@@ -280,7 +280,7 @@ function hitAir(unit, proj, lx, ly, lz, out) {
 // ---------------- Main entry: projectile hits unit ----------------
 // hit: {lx,ly,lz} local coordinates, dir: world velocity direction (normalised)
 export function hitUnit(unit, proj, localHit, dirWorld, worldYaw) {
-  const out = { type: 'hit', moduleNames: [], crewKilled: [], destroyed: [], damaged: [], critical: false, pen: false, fire: false, ammo: false, text: '', zone: '', eff: 0, crew: [] }
+  const out = { type: 'hit', moduleNames: [], crewKilled: [], killed: [], crewReasons: [], destroyed: [], damaged: [], critical: false, pen: false, fire: false, ammo: false, text: '', zone: '', eff: 0, crew: [] }
   const ldir = localDir(dirWorld, worldYaw)
   if (unit.kind === 'tank' || unit.kind === 'spaa') {
     // external hits: low side hits track / wheels even without penetration
@@ -331,7 +331,7 @@ export function hitUnit(unit, proj, localHit, dirWorld, worldYaw) {
   if (out.type === 'ricochet') parts.push('РИКОШЕТ')
   else if (out.type === 'nonpen') parts.push('БРОНЯ НЕ ПРОБИТА')
   else parts.push('ПРОБИТИЕ')
-  if (out.zone && unit.kind !== 'heli' && unit.kind !== 'plane') parts.push(`${out.zone} · ${Math.round(eff)} мм (угол ${out.angle}°)`)
+  if (out.zone && unit.kind !== 'heli' && unit.kind !== 'plane') parts.push(`${out.zone} · ${Math.round(out.eff)} мм (угол ${out.angle}°)`)
   if (out.destroyed.length) parts.push(out.destroyed.map(id => `${MODULE_INFO[id]?.label || id}: ВЫВЕДЕН`).join(' · '))
   if (out.killed.length) parts.push(out.crewReasons.join(' · '))
   out.text = parts.join('\n')
@@ -340,7 +340,7 @@ export function hitUnit(unit, proj, localHit, dirWorld, worldYaw) {
 
 // Splash damage from explosion (non-direct). Does not use armour penetration.
 export function splashUnit(unit, baseDamage, proj, attackerIsPlayer) {
-  const out = { destroyed: [], killed: [], critical: false, fire: false, ammo: false, text: '', type: 'splash' }
+  const out = { destroyed: [], damaged: [], killed: [], crewReasons: [], crewKilled: [], moduleNames: [], critical: false, fire: false, ammo: false, text: '', type: 'splash' }
   const heavy = (proj.cat === 'shell' || proj.cat === 'missile' || proj.cat === 'rocket')
   if (unit.kind === 'tank' || unit.kind === 'spaa') {
     // external modules and tracks suffer, sometimes optics
