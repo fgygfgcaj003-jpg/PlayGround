@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { buildLocomotive, buildCar, rotateWheels, setTrainLights, setPantograph, setDoors } from './models.js';
-import { createCab } from './cab.js';
+import { buildLocomotive, buildCar, rotateWheels, setTrainLights, setPantograph, setDoors } from '../trains/models.js';
+import { createCab } from '../trains/cab.js';
 import { CAR_TYPES, LOCOMOTIVES, LIVERIES } from '../data/route.js';
 import { clamp, lerp, smoothstep } from '../core/utils.js';
 
@@ -245,12 +245,9 @@ export class Train {
 
   dispose(scene) {
     scene.remove(this.group);
+    // Materials in MAT.* are shared across every consist, so only release geometry.
     this.group.traverse(o => {
       if (o.geometry) o.geometry.dispose();
-      if (o.material) {
-        if (o.material.map) o.material.map.dispose();
-        o.material.dispose();
-      }
     });
     this.removed = true;
   }

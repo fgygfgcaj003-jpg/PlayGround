@@ -55,6 +55,7 @@ export class SkySystem {
       fragmentShader: `
         varying vec3 vDir;
         uniform vec3 topColor, horizonColor, sunColor, sunDir;
+        uniform float starAlpha;
         float hash(vec3 p){ return fract(sin(dot(p, vec3(12.9898,78.233,45.164))) * 43758.5453); }
         void main() {
           vec3 d = normalize(vDir);
@@ -199,9 +200,9 @@ export class SkySystem {
     this.sun.position.copy(cameraPos).addScaledVector(sunDir, 400);
     this.sun.target.position.copy(cameraPos);
     this.sun.target.updateMatrixWorld();
-    this.sun.intensity = (isDay ? 2.9 : 0.05) * dayStrength * w.light + (isDay ? 0.35 : 0.0) * dayStrength;
+    this.sun.intensity = (isDay ? 3.5 : 0.05) * dayStrength * w.light + (isDay ? 0.45 : 0.0) * dayStrength;
     this.sun.color.setHex(0xfff1d8).lerp(new THREE.Color(0xffa36a), clamp(1 - twilight, 0, 1) * 0.8);
-    this.hemi.intensity = lerp(0.12, 0.95, dayStrength) * lerp(1, 0.72, cloud) + 0.06;
+    this.hemi.intensity = lerp(0.12, 1.05, dayStrength) * lerp(1, 0.8, cloud) + 0.08;
     this.hemi.color.copy(hor).lerp(new THREE.Color(0xbcd0e2), 0.35);
     this.hemi.groundColor.setHex(0x2a2f2a).multiplyScalar(isDay ? 0.8 : 0.35);
 

@@ -75,15 +75,15 @@ export class PartBuilder {
       const j = (i + 1) % n;
       const z1 = points[i][0], y1 = points[i][1];
       const z2 = points[j][0], y2 = points[j][1];
-      push(-half, y1, z1, half, y1, z1, half, y2, z2);
-      push(-half, y1, z1, half, y2, z2, -half, y2, z2);
+      push(-half, y1, z1, half, y2, z2, half, y1, z1);
+      push(-half, y1, z1, -half, y2, z2, half, y2, z2);
     }
     // caps
     for (let i = 1; i < n - 1; i++) {
       const z1 = points[i][0], y1 = points[i][1];
       const z2 = points[i + 1][0], y2 = points[i + 1][1];
-      push(-half, points[0][1], points[0][0], -half, y1, z1, -half, y2, z2);
-      push(half, points[0][1], points[0][0], half, y2, z2, half, y1, z1);
+      push(-half, points[0][1], points[0][0], -half, y2, z2, -half, y1, z1);
+      push(half, points[0][1], points[0][0], half, y1, z1, half, y2, z2);
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));

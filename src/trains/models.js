@@ -189,6 +189,7 @@ function buildEP1M(livery) {
     length: L, wheels, pantographs: [panto], headLights: head, tailLights: tail,
     spotLights: [spot], cabZ: half - 1.95, cabType: 'ep1m', axles: 6,
     mass: 100000, power: 4700, maxSpeed: 140,
+    bodyMesh, glassMesh,
   };
   return group;
 }
@@ -260,7 +261,7 @@ function buildVL80Section(livery, mirrored = false) {
     { x: 0.9, y: 1.92, z: half + 0.05, r: 0.15 },
     { x: 0, y: 4.02, z: half + 0.05, r: 0.12 },
   ]);
-  group.userData = { length: L, wheels, pantographs: [panto], headLights: head, cabZ: half - 1.85 };
+  group.userData = { length: L, wheels, pantographs: [panto], headLights: head, cabZ: half - 1.85, bodyMesh, glassMesh };
   return group;
 }
 
@@ -288,6 +289,7 @@ function buildVL80(livery) {
     headLights: [...a.userData.headLights],
     spotLights: [spot], cabZ: 8.55 + a.userData.cabZ, cabType: 'vl80',
     axles: 12, mass: 184000, power: 6520, maxSpeed: 110,
+    bodyMesh: a.userData.bodyMesh, glassMesh: a.userData.glassMesh,
   };
   return group;
 }
@@ -350,7 +352,7 @@ function buildES5KSection(livery, mirrored = false) {
     { x: -0.75, y: 2.05, z: half + 0.06, r: 0.1 },
     { x: 0.75, y: 2.05, z: half + 0.06, r: 0.1 },
   ], 0xf2f6ff);
-  group.userData = { length: L, wheels, pantographs: [panto], headLights: head, cabZ: half - 2.2 };
+  group.userData = { length: L, wheels, pantographs: [panto], headLights: head, cabZ: half - 2.2, bodyMesh, glassMesh };
   return group;
 }
 
@@ -377,6 +379,7 @@ function buildES5K(livery) {
     headLights: [...a.userData.headLights], spotLights: [spot],
     cabZ: 8.9 + a.userData.cabZ, cabType: 'es5k',
     axles: 12, mass: 192000, power: 6560, maxSpeed: 120,
+    bodyMesh: a.userData.bodyMesh, glassMesh: a.userData.glassMesh,
   };
   return group;
 }
@@ -647,7 +650,8 @@ function buildEMUCar(kind, livery) {
   makeBogie(b, -half + 4.2, 0.46, [-1.3, 1.3], 0x22272c);
 
   const bodyMesh = b.build(MAT.body);
-  group.add(bodyMesh, glass.build(MAT.glass));
+  const glassMesh = glass.build(MAT.glass);
+  group.add(bodyMesh, glassMesh);
 
   // sliding doors (animated)
   const doors = [];
@@ -695,7 +699,7 @@ function buildEMUCar(kind, livery) {
   group.userData = {
     length: L, wheels, pantographs: panto ? [panto] : [], cabZ: half - 2.2,
     cabType: isHead ? 'ed9m' : null, axles: 4, type: kind,
-    doors, headLights,
+    doors, headLights, bodyMesh, glassMesh,
   };
   return group;
 }
