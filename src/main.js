@@ -4,6 +4,11 @@ import { Terrain } from './world/terrain.js';
 import { TrackManager } from './world/track.js';
 import { StationManager } from './world/stations.js';
 import { SkySystem } from './world/sky.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { Train } from './game/train.js';
 import { Traffic } from './game/traffic.js';
 import { AudioEngine } from './game/audio.js';
@@ -70,6 +75,42 @@ class App {
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x0a0f16);
     this.camera = new THREE.PerspectiveCamera(64, window.innerWidth / window.innerHeight, 0.05, 22000);
+
+    // Cinematic post stack: HDR bloom for lamps/sun, then a custom colour-grade + vignette pass.
+    this.composer = new EffectComposer(this.renderer);
+    this.renderPass = new RenderPass(this.scene, this.camera);
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.24, 0.4, 1.05);
+    this.gradePass = new ShaderPass({
+      uniforms: {
+        tDiffuse: { value: null },
+        uVignette: { value: 0.34 },
+        uSat: { value: 1.07 },
+      },
+      vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      fragmentShader: `
+        varying vec2 vUv;
+        uniform sampler2D tDiffuse;
+        uniform float uVignette, uSat;
+        void main() {
+          vec4 c = texture2D(tDiffuse, vUv);
+          // gentle filmic contrast + cool shadows / warm highlights
+          vec3 col = c.rgb;
+          float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
+          col = mix(vec3(lum), col, uSat);
+          col *= mix(vec3(0.94, 0.99, 1.05), vec3(1.04, 1.01, 0.97), smoothstep(0.25, 0.9, lum));
+          vec2 q = vUv - 0.5;
+          float vig = smoothstep(0.95, 0.28, length(q) * 1.12);
+          col *= mix(1.0, vig, uVignette);
+          gl_FragColor = vec4(col, c.a);
+        }`,
+    });
+    this.outputPass = new OutputPass();
+    this.composer.addPass(this.renderPass);
+    this.composer.addPass(this.bloomPass);
+    this.composer.addPass(this.gradePass);
+    this.composer.addPass(this.outputPass);
+    this.composer.setPixelRatio(Math.min(window.devicePixelRatio || 1, QUALITY_PIXEL[this.settings.quality] || 1.5));
+    this.composer.setSize(window.innerWidth, window.innerHeight);
 
     this.audio = new AudioEngine();
     this.audio.setVolume(this.settings.volume);
@@ -182,6 +223,10 @@ class App {
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    if (this.composer) {
+      this.composer.setPixelRatio(Math.min(window.devicePixelRatio || 1, QUALITY_PIXEL[this.settings.quality] || 1.5));
+      this.composer.setSize(w, h);
+    }
     if (this.menu) this.menu.resizePreview(w, h);
   }
 
@@ -191,13 +236,17 @@ class App {
     if (this.state === 'menu' || !this.world) {
       if (this.menu && this.menu.preview) {
         this.menu.renderPreview(dt);
-        this.renderer.render(this.menu.preview.scene, this.menu.preview.camera);
+        this.renderPass.scene = this.menu.preview.scene;
+        this.renderPass.camera = this.menu.preview.camera;
+        this.composer.render();
       }
       return;
     }
     try {
       this.updateGame(dt);
-      this.renderer.render(this.world.scene, this.camera);
+      this.renderPass.scene = this.world.scene;
+      this.renderPass.camera = this.camera;
+      this.composer.render();
     } catch (err) {
       console.error('Game loop error', err);
       this.toast('Ошибка рендеринга: ' + (err && err.message ? err.message : err));
@@ -251,6 +300,8 @@ class App {
     this.audio.setPaused(false);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, QUALITY_PIXEL[config.quality] || 1.5));
     this.renderer.setSize(window.innerWidth, window.innerHeight, false);
+    this.composer.setPixelRatio(Math.min(window.devicePixelRatio || 1, QUALITY_PIXEL[config.quality] || 1.5));
+    this.composer.setSize(window.innerWidth, window.innerHeight);
   }
 
   setLoading(p, text) {
@@ -750,6 +801,7 @@ class App {
     const hideShell = this.camMode === 'cab';
     if (shell.bodyMesh) shell.bodyMesh.visible = !hideShell;
     if (shell.glassMesh) shell.glassMesh.visible = !hideShell;
+    if (shell.decals) shell.decals.visible = !hideShell;
     const head = p.headPosition(new THREE.Vector3());
     const heading = p.getHeading();
     const fwd = new THREE.Vector3(Math.sin(heading), 0, Math.cos(heading));
@@ -1477,8 +1529,13 @@ class App {
 
   applyQuality() {
     const q = this.settings.quality;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, QUALITY_PIXEL[q] || 1.5));
+    const pr = Math.min(window.devicePixelRatio || 1, QUALITY_PIXEL[q] || 1.5);
+    this.renderer.setPixelRatio(pr);
     this.renderer.setSize(window.innerWidth, window.innerHeight, false);
+    if (this.composer) {
+      this.composer.setPixelRatio(pr);
+      this.composer.setSize(window.innerWidth, window.innerHeight);
+    }
     const w = this.world;
     if (!w) return;
     w.terrain.viewDist = QUALITY_DIST[q] || 2700;
@@ -1504,6 +1561,10 @@ class App {
     this.menu.resizePreview(window.innerWidth, window.innerHeight);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.setSize(window.innerWidth, window.innerHeight, false);
+    if (this.composer) {
+      this.composer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      this.composer.setSize(window.innerWidth, window.innerHeight);
+    }
     this.updateMenuSaveInfo();
     this.camMode = 'cab';
     this._camInit = false;

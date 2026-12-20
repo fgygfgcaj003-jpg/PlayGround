@@ -33,9 +33,9 @@ export function updateTrainEnv({ sunDir, sunColor, skyTop, skyHor, night, wet })
 function makePaintMaterial() {
   const mat = new THREE.MeshPhysicalMaterial({
     vertexColors: true,
-    roughness: 0.36,
-    metalness: 0.42,
-    clearcoat: 0.65,
+    roughness: 0.44,
+    metalness: 0.1,
+    clearcoat: 0.5,
     clearcoatRoughness: 0.2,
   });
   mat.onBeforeCompile = (shader) => {
@@ -62,7 +62,7 @@ function makePaintMaterial() {
           vec3 vn = normalize(vNormal);
           vec3 vv = normalize(vViewPosition);
           float fres = pow(1.0 - clamp(dot(vn, vv), 0.0, 1.0), 3.0);
-          outgoingLight += mix(vec3(0.55, 0.68, 0.88), uSkyTop, 0.5) * fres * (0.32 + uWet * 0.45);
+          outgoingLight += mix(vec3(0.45, 0.58, 0.78), uSkyTop, 0.35) * fres * (0.22 + uWet * 0.32);
         }
         #include <opaque_fragment>`);
   };
@@ -74,12 +74,17 @@ function makePaintMaterial() {
 // plus a warm interior glow at night.
 function makeGlassMaterial() {
   return new THREE.ShaderMaterial({
+    fog: true,
     uniforms: {
       uSunDir: TRAIN_ENV.uSunDir,
       uSunColor: TRAIN_ENV.uSunColor,
       uSkyTop: TRAIN_ENV.uSkyTop,
       uSkyHor: TRAIN_ENV.uSkyHor,
       uNight: TRAIN_ENV.uNight,
+      fogColor: { value: new THREE.Color(0x9aa6b0) },
+      fogDensity: { value: 0.0001 },
+      fogNear: { value: 1 },
+      fogFar: { value: 1000 },
     },
     transparent: true,
     depthWrite: false,
@@ -87,17 +92,23 @@ function makeGlassMaterial() {
     vertexShader: `
       varying vec3 vWorldPos;
       varying vec3 vWorldNormal;
+      varying float vFogDepth;
       void main() {
         vec4 wp = modelMatrix * vec4(position, 1.0);
         vWorldPos = wp.xyz;
         vWorldNormal = mat3(modelMatrix) * normal;
-        gl_Position = projectionMatrix * viewMatrix * wp;
+        vec4 mv = viewMatrix * wp;
+        vFogDepth = -mv.z;
+        gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: `
       varying vec3 vWorldPos;
       varying vec3 vWorldNormal;
+      varying float vFogDepth;
       uniform vec3 uSunDir, uSunColor, uSkyTop, uSkyHor;
       uniform float uNight;
+      uniform vec3 fogColor;
+      uniform float fogDensity, fogNear, fogFar;
       void main() {
         vec3 N = normalize(vWorldNormal);
         vec3 V = normalize(cameraPosition - vWorldPos);
@@ -107,10 +118,18 @@ function makeGlassMaterial() {
         vec3 sky = mix(uSkyHor, uSkyTop, pow(up, 0.65));
         float fres = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 3.0);
         float spec = pow(max(dot(R, normalize(uSunDir)), 0.0), 180.0) * 3.0;
-        vec3 col = mix(vec3(0.016, 0.03, 0.045), sky, 0.32 + fres * 0.68);
+        vec3 col = mix(vec3(0.016, 0.03, 0.045), sky, 0.26 + fres * 0.6);
         col += uSunColor * spec;
-        col += vec3(1.0, 0.72, 0.4) * uNight * (0.1 + fres * 0.35);
-        gl_FragColor = vec4(col, 0.74 + fres * 0.24);
+        col += vec3(1.0, 0.72, 0.4) * uNight * (0.08 + fres * 0.3);
+        #ifdef USE_FOG
+          #ifdef FOG_EXP2
+            float fogFactor = 1.0 - exp(-fogDensity * fogDensity * vFogDepth * vFogDepth);
+          #else
+            float fogFactor = smoothstep(fogNear, fogFar, vFogDepth);
+          #endif
+          col = mix(col, fogColor, fogFactor);
+        #endif
+        gl_FragColor = vec4(col, 0.8 + fres * 0.2);
       }`,
   });
 }

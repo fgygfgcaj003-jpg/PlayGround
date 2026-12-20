@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { clamp, lerp, smoothstep } from '../core/utils.js';
+import { updateTrainEnv } from '../trains/parts.js';
 
 const WEATHER = {
   clear: { cloud: 0.0, fog: 0.000055, rain: 0, snow: 0, wind: 0.2, light: 1.0, name: 'Ясно', icon: '☀', tempShift: 0 },
@@ -38,6 +39,8 @@ export class SkySystem {
       sunColor: { value: new THREE.Color(0xfff1d0) },
       sunDir: { value: new THREE.Vector3(0.3, 0.7, 0.2) },
       starAlpha: { value: 0 },
+      cloudiness: { value: 0.5 },
+      skyTime: { value: 0 },
     };
     const skyGeo = new THREE.SphereGeometry(1, 32, 18);
     const skyMat = new THREE.ShaderMaterial({
@@ -55,16 +58,43 @@ export class SkySystem {
       fragmentShader: `
         varying vec3 vDir;
         uniform vec3 topColor, horizonColor, sunColor, sunDir;
-        uniform float starAlpha;
+        uniform float starAlpha, cloudiness, skyTime;
         float hash(vec3 p){ return fract(sin(dot(p, vec3(12.9898,78.233,45.164))) * 43758.5453); }
+        float hash2(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
+        float noise(vec2 p){
+          vec2 i = floor(p), f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(hash2(i), hash2(i + vec2(1.0,0.0)), f.x),
+                     mix(hash2(i + vec2(0.0,1.0)), hash2(i + vec2(1.0,1.0)), f.x), f.y);
+        }
+        float fbm(vec2 p){
+          float v = 0.0, a = 0.5;
+          for (int i = 0; i < 4; i++) { v += a * noise(p); p = p * 2.03 + vec2(11.3, 7.1); a *= 0.5; }
+          return v;
+        }
         void main() {
           vec3 d = normalize(vDir);
           float h = clamp(d.y, -1.0, 1.0);
           vec3 col = mix(horizonColor, topColor, pow(clamp(h, 0.0, 1.0), 0.62));
           if (h < 0.0) col = mix(horizonColor, horizonColor * 0.55, clamp(-h * 3.0, 0.0, 1.0));
+          // soft horizon haze
+          col = mix(col, horizonColor * 1.04, exp(-abs(h) * 18.0) * 0.22);
           float sd = max(dot(d, normalize(sunDir)), 0.0);
           col += sunColor * pow(sd, 900.0) * 3.0;
           col += sunColor * pow(sd, 18.0) * 0.28;
+          col += sunColor * pow(sd, 5.0) * 0.08;
+          // drifting procedural cloud deck
+          if (h > 0.005) {
+            vec2 uv = d.xz / (h + 0.16) * 0.5 + vec2(skyTime * 0.0035, skyTime * 0.0016);
+            float n = fbm(uv * 1.35);
+            float n2 = fbm(uv * 3.1 + 4.7);
+            float cover = smoothstep(0.46, 0.78, n * 0.75 + n2 * 0.25);
+            float fade = smoothstep(0.0, 0.22, h);
+            float lit = 0.62 + 0.38 * smoothstep(0.35, 0.95, n2);
+            vec3 cloudCol = mix(vec3(0.52, 0.56, 0.62), vec3(0.96, 0.97, 1.0), lit);
+            cloudCol = mix(cloudCol, sunColor * 1.05, pow(sd, 3.0) * 0.5);
+            col = mix(col, cloudCol, cover * fade * cloudiness * 0.82);
+          }
           // stars
           vec3 q = floor(d * 220.0);
           float st = hash(q);
@@ -190,6 +220,18 @@ export class SkySystem {
     this.uniforms.horizonColor.value.copy(hor);
     this.uniforms.sunColor.value.setHex(0xfff0d4).lerp(new THREE.Color(0xff9a55), clamp((1 - twilight) * (isDay ? 1 : 0), 0, 1) * 0.85);
     this.uniforms.starAlpha.value = this.isNight ? (1 - cloud * 0.6) * 0.9 : 0;
+    this.uniforms.cloudiness.value = cloud;
+    this.uniforms.skyTime.value += dt;
+
+    // keep the train paint / window shaders in sync with the atmosphere
+    updateTrainEnv({
+      sunDir,
+      sunColor: this.uniforms.sunColor.value,
+      skyTop: top,
+      skyHor: hor,
+      night: this.isNight ? clamp((1 - twilight) * 0.9 + 0.1, 0, 1) : 0,
+      wet: this.wetness,
+    });
 
     this.scene.fog.color.copy(hor);
     const baseFog = w.fog + (this.quality === 'low' ? 0.00003 : 0);

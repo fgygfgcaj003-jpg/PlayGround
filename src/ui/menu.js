@@ -101,7 +101,7 @@ export class Menu {
   initPreview() {
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x070a0f);
-    scene.fog = new THREE.Fog(0x070a0f, 34, 115);
+    scene.fog = new THREE.Fog(0x070a0f, 90, 300);
     this.preview = {
       scene,
       camera: new THREE.PerspectiveCamera(34, 1, 0.1, 400),
@@ -181,8 +181,11 @@ export class Menu {
     // centre the consist
     g.position.z = total / 2;
     this.preview.length = total;
-    this.preview.camera.position.set(total * 0.42 + 10, 7.2, total * 0.55 + 16);
-    this.preview.camera.lookAt(0, 2.4, 0);
+    // showcase framing: three-quarter front close-up on the locomotive with the consist trailing away
+    const d = 17 + Math.min(20, total * 0.16);
+    this.preview.camera.position.set(d * 0.78, 6.0, total * 0.5 + d * 0.75);
+    this.preview.camera.lookAt(0, 2.8, total * 0.44);
+    this.preview.camera.updateProjectionMatrix();
   }
 
   renderPreview(dt) {
@@ -195,9 +198,9 @@ export class Menu {
   resizePreview(w, h) {
     const c = this.preview.camera;
     c.aspect = w / h;
-    // shift the train toward the visible centre-left area
-    if (w > 1100) c.setViewOffset(w, h, -w * 0.06, -h * 0.03, w, h);
-    else if (w > 820) c.setViewOffset(w, h, -w * 0.08, 0, w, h);
+    // shift the train toward the visible centre-left area (gap between copy and setup panel)
+    if (w > 1100) c.setViewOffset(w, h, -w * 0.17, -h * 0.02, w, h);
+    else if (w > 820) c.setViewOffset(w, h, -w * 0.1, 0, w, h);
     else c.clearViewOffset();
     c.updateProjectionMatrix();
   }

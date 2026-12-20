@@ -46,8 +46,8 @@ input, select { font-family: inherit; }
 }
 #menu {
   background:
-    radial-gradient(ellipse at 70% 35%, rgba(30, 44, 60, .28), transparent 55%),
-    linear-gradient(100deg, rgba(5,8,12,.96) 0%, rgba(5,8,12,.82) 42%, rgba(5,8,12,.28) 72%, rgba(5,8,12,.5) 100%);
+    radial-gradient(ellipse at 62% 48%, rgba(38, 56, 78, .34), transparent 58%),
+    linear-gradient(100deg, rgba(5,8,12,.93) 0%, rgba(5,8,12,.74) 34%, rgba(5,8,12,.2) 56%, rgba(5,8,12,.12) 72%, rgba(5,8,12,.5) 100%);
 }
 .menu-top { display: flex; align-items: center; justify-content: space-between; flex: 0 0 auto; }
 .brand { display: flex; align-items: center; gap: 13px; }

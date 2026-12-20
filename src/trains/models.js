@@ -34,7 +34,7 @@ function addWheels(data, z, axles, gauge = 0.76, radius = 0.46) {
 function makeLamps(group, positions, color = 0xfff2c4) {
   const mats = [];
   for (const p of positions) {
-    const mat = new THREE.MeshStandardMaterial({ color: 0xfff9e6, emissive: color, emissiveIntensity: 3.2, roughness: 0.3 });
+    const mat = new THREE.MeshStandardMaterial({ color: 0xfff9e6, emissive: color, emissiveIntensity: 2.0, roughness: 0.3 });
     const lamp = new THREE.Mesh(new THREE.CylinderGeometry(p.r || 0.15, p.r || 0.15, 0.09, 12), mat);
     lamp.rotation.x = Math.PI / 2;
     lamp.position.set(p.x, p.y, p.z);
@@ -87,8 +87,8 @@ function addCabWindows(b, glass, frontZ, y0 = 3.55, width = 3.1, rake = 0) {
 // Shared palette + helpers for the modern RZD look
 // ---------------------------------------------------------------------------
 const RZD = {
-  grey: 0x9aa1a8, light: 0xb9bfc6, red: 0xd61f2a, redDark: 0xa5141d,
-  roof: 0x545a61, roofDark: 0x3a3f45, dark: 0x1f2328, steel: 0x8d949b,
+  grey: 0xaeb5bc, light: 0xc6ccd2, red: 0xd61f2a, redDark: 0xa5141d,
+  roof: 0x5e656c, roofDark: 0x40464d, dark: 0x1f2328, steel: 0x8d949b,
 };
 
 function detailBogie(b, z, axles, dark = 0x1d2126, gauge = 0.76, r = 0.46, bolsterY = 0.84) {
@@ -417,11 +417,18 @@ function buildVL80Section(livery, mirrored = false) {
   const glass = new PartBuilder();
   const body = livery.body, accent = livery.accent;
   const w = 3.12, L = 16.2, half = L / 2;
-  const profile = [
-    [-half, 1.05], [-half, 3.5], [-half + 0.3, 3.98], [-half + 0.8, 4.28],
-    [half - 0.8, 4.28], [half - 0.3, 3.98], [half, 3.5], [half, 1.05],
+  const section = PartBuilder.bodySection(w, 1.05, 3.5, 4.3);
+  const stations = [
+    { z: -half, sx: 0.9, sy: 0.94 }, { z: -half + 0.3, sx: 0.97, sy: 0.985 },
+    { z: -half + 0.85, sx: 1, sy: 1 }, { z: half - 0.85, sx: 1, sy: 1 },
+    { z: half - 0.3, sx: 0.97, sy: 0.985 }, { z: half, sx: 0.9, sy: 0.94 },
   ];
-  b.profile(profile, w, body);
+  b.loft(section, stations, (x, y, z) => {
+    if (y > 4.06) return 0x4e555c;
+    if (Math.abs(z) > half - 0.42 && y > 2.45) return accent;
+    if (y < 1.36) return 0x1f2428;
+    return body;
+  }, 1.05);
   b.box(w - 0.1, 0.55, L - 1.2, 0, 0.9, 0, 0x20252a);
   // cream stripe
   for (const sx of [-1, 1]) {
@@ -517,11 +524,20 @@ function buildES5KSection(livery, mirrored = false) {
   const glass = new PartBuilder();
   const body = livery.body, accent = livery.accent;
   const w = 3.14, L = 17.0, half = L / 2;
-  const profile = [
-    [-half, 1.05], [-half, 3.55], [-half + 0.28, 4.02], [-half + 0.75, 4.3],
-    [half - 1.25, 4.3], [half - 0.45, 4.14], [half - 0.05, 3.6], [half, 2.9], [half, 1.05],
+  const section = PartBuilder.bodySection(w, 1.05, 3.55, 4.34);
+  const stations = [
+    { z: -half, sx: 0.82, sy: 0.9 }, { z: -half + 0.3, sx: 0.92, sy: 0.965 },
+    { z: -half + 0.95, sx: 1, sy: 1 }, { z: half - 1.15, sx: 1, sy: 1 },
+    { z: half - 0.4, sx: 0.92, sy: 0.955 }, { z: half, sx: 0.8, sy: 0.88 },
   ];
-  b.profile(profile, w, body);
+  b.loft(section, stations, (x, y, z) => {
+    const az = Math.abs(z);
+    if (y > 4.08) return 0x3c4249;
+    if (az > half - 0.62 && y > 2.0) return accent;
+    if (y > 2.36 && y < 2.64) return accent;
+    if (y < 1.36) return 0x1f2428;
+    return body;
+  }, 1.05);
   b.box(w - 0.08, 0.55, L - 1.2, 0, 0.9, 0, 0x20252a);
   for (const sx of [-1, 1]) {
     b.box(0.04, 0.26, L - 0.5, sx * (w / 2 + 0.014), 2.6, 0, accent);
@@ -630,7 +646,7 @@ function buildPassengerCar(type, _livery) {
   }[type] || { L: 24.5, win: 9, doors: [-10.3, 10.3], kind: 'std' };
   const L = cfg.L, half = L / 2, w = 3.1, hw = w / 2, baseY = 1.05;
   // Every passenger car wears the national RZD livery: grey body, red stripe and logo.
-  const body = 0x989fa6, accent = RZD.red;
+  const body = 0xa9b0b7, accent = RZD.red;
 
   // --- rounded lofted shell with chamfered ends ---
   const section = PartBuilder.bodySection(w, baseY, 3.56, 4.3);
@@ -767,11 +783,26 @@ function _legacyPassengerCar(type, livery) {
   const L = cfg.L, half = L / 2, w = 3.1;
   const body = livery.body, accent = livery.accent;
 
-  const profile = [
-    [-half, 1.0], [-half, 3.55], [-half + 0.3, 3.98], [-half + 1.0, 4.18],
-    [half - 1.0, 4.18], [half - 0.3, 3.98], [half, 3.55], [half, 1.0],
+  const section = PartBuilder.bodySection(w, 1.0, 3.56, 4.3);
+  const headStations = [
+    { z: -half, sx: 0.94, sy: 0.97 }, { z: -half + 0.35, sx: 0.99, sy: 0.995 },
+    { z: -half + 0.9, sx: 1, sy: 1 }, { z: half - 2.0, sx: 1, sy: 1 },
+    { z: half - 1.1, sx: 0.98, sy: 0.97 }, { z: half - 0.5, sx: 0.89, sy: 0.88 },
+    { z: half, sx: 0.7, sy: 0.7 },
   ];
-  b.profile(profile, w, body);
+  const trailerStations = [
+    { z: -half, sx: 0.94, sy: 0.97 }, { z: -half + 0.35, sx: 0.99, sy: 0.995 },
+    { z: -half + 0.9, sx: 1, sy: 1 }, { z: half - 0.9, sx: 1, sy: 1 },
+    { z: half - 0.35, sx: 0.99, sy: 0.995 }, { z: half, sx: 0.94, sy: 0.97 },
+  ];
+  b.loft(section, isHead ? headStations : trailerStations, (x, y, z) => {
+    const az = Math.abs(z);
+    if (y > 4.08) return 0x565c63;
+    if (isHead && az > half - 0.55 && y > 1.7) return accent;
+    if (y > 2.32 && y < 2.58) return accent;
+    if (y < 1.34) return 0x20252a;
+    return body;
+  }, 1.0);
   b.box(w - 0.1, 0.52, L - 0.9, 0, 0.88, 0, 0x22272c);
   b.box(w * 0.8, 0.32, L - 1.6, 0, 0.6, 0, 0x161a1e);
 
@@ -1093,7 +1124,7 @@ export function setDoors(group, openT) {
 
 export function setTrainLights(group, on, night = false) {
   const ud = group.userData;
-  for (const m of ud.headLights || []) m.emissiveIntensity = on ? (night ? 5 : 2.6) : 0.0;
+  for (const m of ud.headLights || []) m.emissiveIntensity = on ? (night ? 3.2 : 1.7) : 0.0;
   for (const s of ud.spotLights || []) {
     // Only add real dynamic spotlights to the shader at night; emissive lamps carry the look by day.
     const active = !!(on && night);
