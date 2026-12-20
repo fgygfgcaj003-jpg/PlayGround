@@ -277,7 +277,7 @@ export class IncidentManager {
         const strength = clamp(Math.abs(speed) / 14, 0.32, 1.25);
         this._collide(strength);
         a.headSOnHit = headS;
-      } else if (Math.abs(speed) < 0.18 && dist > 6 && dist < 190) {
+      } else if (Math.abs(speed) < 0.18 && dist > 2.9 && dist < 190) {
         a.stationary += dt;
         if (a.stationary > 1.7) this._startTow();
       } else {

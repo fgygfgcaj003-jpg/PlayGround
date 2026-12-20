@@ -289,7 +289,7 @@ export class Terrain {
         const t = smoothstep(13, 31, ad);
         h = lerp(shoulder, h, t);
         // A shallow drainage ditch beside the formation.
-        h -= 0.6 * gaussian(ad, 0, 12.5, 3.2) * (1 - t);
+        h -= 0.6 * Math.exp(-Math.pow((ad - 12.5) / 3.2, 2)) * (1 - t);
       }
     }
     const roadDist = Math.abs(d - ROAD_D);

@@ -47,6 +47,7 @@ export class Game {
     this.throttle = 0;
     this.brake = 0;
     this.shake = 0;
+    this._incidentHitSpeed = 0;
     this.speedLimit = 110;
     this.prompt = null;
     this.promptDoor = null;
@@ -226,6 +227,7 @@ export class Game {
     this.chase.height = 0;
     this.foot = { inside: true, x: 0, z: 0, s: startHead, d: 0, walk: 0 };
     this.shake = 0;
+    this._incidentHitSpeed = 0;
     this.elapsed = 0;
     this.completed = false;
     this.resultSent = false;
@@ -443,11 +445,11 @@ export class Game {
     if (gear > 0) {
       const car = cars[0];
       const L = car.length;
-      const lz = L / 2 - 1.5;
+      const lz = L / 2 - 2.65;
       return {
-        carIndex: 0, yaw: 0, straightX: 0.65,
+        carIndex: 0, yaw: 0, straightX: 0.3,
         straightZ: -car.offset + lz,
-        local: new THREE.Vector3(0.65, 2.95, lz)
+        local: new THREE.Vector3(0.3, 2.99, lz)
       };
     }
     let carIndex = cars.length - 1;
@@ -455,11 +457,11 @@ export class Game {
     else if (this.typeId === 'ep20') carIndex = 0;
     const car = cars[carIndex];
     const L = car.length;
-    const lz = -L / 2 + 1.5;
+    const lz = -L / 2 + 2.65;
     return {
-      carIndex, yaw: Math.PI, straightX: 0.65,
+      carIndex, yaw: Math.PI, straightX: 0.3,
       straightZ: -car.offset + lz,
-      local: new THREE.Vector3(0.65, 2.95, lz)
+      local: new THREE.Vector3(0.3, 2.99, lz)
     };
   }
 
@@ -476,12 +478,11 @@ export class Game {
   }
 
   _sceneToRoute(sx, sz) {
-    const p0 = route.pointAt(this.headS);
-    const c = Math.cos(p0.heading);
-    const s = Math.sin(p0.heading);
-    const dx = sx * c + sz * s;
-    const dz = -sx * s + sz * c;
-    return { s: this.headS + dz, d: dx };
+    // Scene coordinates are already relative to the head of the train and
+    // aligned with the track there (+z forward, +x right), so they map
+    // directly to route coordinates. Rotating them again by the heading
+    // threw the player tens of metres sideways whenever the line curved.
+    return { s: this.headS + sz, d: sx };
   }
 
   _carAtStraight(z) {
@@ -597,7 +598,12 @@ export class Game {
       const limitS = blockS - 3.0;
       if (prev <= limitS + 1.5 && this.headS > limitS) {
         this.headS = limitS;
-        if (this.v > 0) this.v = 0;
+        if (this.v > 0) {
+          // Remember the approach speed: the incident manager needs it to
+          // register the collision after the train is stopped at the car.
+          this._incidentHitSpeed = Math.max(this._incidentHitSpeed || 0, this.v);
+          this.v = 0;
+        }
       }
     }
     this.stats.distance += Math.abs(this.v) * dt;
@@ -833,8 +839,32 @@ export class Game {
 
   // ---------- Camera & world sync ----------
 
+  _cabCarIndex() {
+    const cars = this.cars;
+    if (this.gear > 0) return 0;
+    if (this.typeId === 'vl80') return Math.min(1, cars.length - 1);
+    if (this.typeId === 'ep20') return 0;
+    return cars.length - 1;
+  }
+
+  _updatePlayerShell() {
+    if (!this.cars || !this.train) return;
+    const cabIndex = this.mode === 'cab' ? this._cabCarIndex() : -1;
+    for (let i = 0; i < this.cars.length; i++) {
+      const hideExterior = i === cabIndex;
+      for (const child of this.cars[i].group.children) {
+        // Inside the cab, render only the authored cab shell (windows, desk,
+        // frames). Exterior meshes and line-side equipment would otherwise
+        // hang in front of the windscreen.
+        if (hideExterior) child.visible = child.userData?.interiorRoot === true;
+        else child.visible = true;
+      }
+    }
+  }
+
   _updateCamera(dt, snap = false) {
     const cam = this.camera;
+    this._updatePlayerShell();
     const pitch = this.look.pitch;
     const cp = Math.cos(pitch);
     let fovTarget = 64;
@@ -854,11 +884,15 @@ export class Game {
       cam.lookAt(cam.position.x + dir.x, cam.position.y + dir.y, cam.position.z + dir.z);
       fovTarget = 64 + Math.min(rumble, 1) * 1.8;
     } else if (this.mode === 'chase') {
-      const angle = 0.62 + this.chase.orbit + Math.sin(this.elapsed * 0.11) * 0.14;
-      const radius = 27 + Math.sin(this.elapsed * 0.07) * 2.2;
+      // Orbit around the middle of the train, starting from behind the tail.
+      // Starting behind (not in front) keeps the camera off station platforms
+      // and buildings and gives a clear view down the whole train.
+      const centerZ = -this.totalLength * 0.42;
+      const angle = Math.PI + 0.5 + this.chase.orbit + Math.sin(this.elapsed * 0.11) * 0.1;
+      const radius = 25 + Math.sin(this.elapsed * 0.07) * 2.2;
       const height = 7.4 + this.chase.height + Math.sin(this.elapsed * 0.09) * 0.65;
-      cam.position.set(Math.sin(angle) * radius, Math.max(2.6, height), Math.cos(angle) * radius);
-      cam.lookAt(0, 2.3, -this.totalLength * 0.32);
+      cam.position.set(Math.sin(angle) * radius, Math.max(2.6, height), centerZ + Math.cos(angle) * radius);
+      cam.lookAt(0, 2.5, centerZ + 16);
       fovTarget = 54;
     } else if (this.foot.inside) {
       const foot = this.foot;
@@ -1022,7 +1056,9 @@ export class Game {
     this._updatePhysics(dt);
     this._updateSpeedLimit();
     this._layoutTrain(dt);
-    this.incidents.update(dt, { headS: this.headS, speed: this.v, trackY: this.trackY, yaw: this.trainYaw });
+    const incidentSpeed = this._incidentHitSpeed > 0 ? this._incidentHitSpeed : this.v;
+    this._incidentHitSpeed = 0;
+    this.incidents.update(dt, { headS: this.headS, speed: incidentSpeed, trackY: this.trackY, yaw: this.trainYaw });
     if (this.mode === 'foot') this._updateFoot(dt);
     this._updatePrompt();
     this._updateCamera(dt);

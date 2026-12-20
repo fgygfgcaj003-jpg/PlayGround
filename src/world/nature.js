@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeSafe } from './merge.js';
 import { CHUNK_LENGTH, ROAD_D, SECOND_TRACK_D } from './terrain.js';
 import { clamp, fbm, mulberry32, smoothstep } from './math.js';
 import { makeSignTexture } from './textures.js';
@@ -32,7 +32,7 @@ function buildSpruceGeometry() {
     cone.translate(0, y, 0);
     parts.push(paintGeometry(cone, color));
   }
-  return mergeGeometries(parts, false);
+  return mergeSafe(parts, false);
 }
 
 function buildPineGeometry() {
@@ -50,7 +50,7 @@ function buildPineGeometry() {
     cone.translate(0, y, 0);
     parts.push(paintGeometry(cone, color));
   }
-  return mergeGeometries(parts, false);
+  return mergeSafe(parts, false);
 }
 
 function buildBirchGeometry() {
@@ -70,7 +70,7 @@ function buildBirchGeometry() {
     ico.translate(x, y, z);
     parts.push(paintGeometry(ico, color));
   }
-  return mergeGeometries(parts, false);
+  return mergeSafe(parts, false);
 }
 
 function buildShrubGeometry() {
@@ -81,7 +81,7 @@ function buildShrubGeometry() {
     ico.translate((i - 1) * 0.6, 0.45 + (i % 2) * 0.2, (i % 2) * 0.35);
     parts.push(paintGeometry(ico, i % 2 ? '#4b5b37' : '#59633d'));
   }
-  return mergeGeometries(parts, false);
+  return mergeSafe(parts, false);
 }
 
 function buildRoofGeometry(w, d, h) {
@@ -194,7 +194,7 @@ export class Nature {
     }
 
     const addTrees = (geo, items, cast = false) => {
-      if (!items.length) return;
+      if (!items.length || !geo) return;
       const mesh = new THREE.InstancedMesh(geo, this.materials.tree, items.length);
       const dummy = new THREE.Object3D();
       const color = new THREE.Color();
@@ -350,7 +350,9 @@ export class Nature {
 
     const addMerged = (geos, mat, cast = true) => {
       if (!geos.length) return;
-      const mesh = new THREE.Mesh(mergeGeometries(geos, false), mat);
+      const geo = mergeSafe(geos, false);
+      if (!geo) return;
+      const mesh = new THREE.Mesh(geo, mat);
       mesh.castShadow = cast;
       mesh.receiveShadow = true;
       group.add(mesh);

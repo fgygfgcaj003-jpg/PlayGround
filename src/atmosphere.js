@@ -8,7 +8,7 @@ export const TIME_PRESETS = {
     moonDir: new THREE.Vector3(0.4, 0.5, -0.4).normalize(),
     top: '#345f8e', horizon: '#eecba7', bottom: '#9aa6ab',
     sun: '#ffd6a1', sunIntensity: 3.3, sunVisible: 1,
-    hemiSky: '#b6d0ea', hemiGround: '#5b5b4e', hemiIntensity: 1.15, ambient: '#8ea4bd', ambientIntensity: 0.28,
+    hemiSky: '#b6d0ea', hemiGround: '#6a6a5c', hemiIntensity: 2.7, ambient: '#8ea4bd', ambientIntensity: 1.35,
     cloudLight: '#f6d7b6', cloudShadow: '#8b8d99', cloudCover: 0.42,
     stars: 0, moon: 0, exposure: 1.12,
     fog: '#c8c1b4', fogDensity: 0.00027
@@ -19,7 +19,7 @@ export const TIME_PRESETS = {
     moonDir: new THREE.Vector3(-0.4, 0.5, 0.3).normalize(),
     top: '#3f7ebf', horizon: '#cddfe9', bottom: '#9aa9ae',
     sun: '#fff1d8', sunIntensity: 3.5, sunVisible: 1,
-    hemiSky: '#c4dcf2', hemiGround: '#6d6b5b', hemiIntensity: 1.3, ambient: '#a7bdd4', ambientIntensity: 0.3,
+    hemiSky: '#c4dcf2', hemiGround: '#777463', hemiIntensity: 3.0, ambient: '#a7bdd4', ambientIntensity: 1.5,
     cloudLight: '#ffffff', cloudShadow: '#99a4b1', cloudCover: 0.4,
     stars: 0, moon: 0, exposure: 1.02,
     fog: '#c5d3da', fogDensity: 0.00022
@@ -30,7 +30,7 @@ export const TIME_PRESETS = {
     moonDir: new THREE.Vector3(-0.4, 0.5, 0.3).normalize(),
     top: '#2f4f7d', horizon: '#ffb57e', bottom: '#877a75',
     sun: '#ffad6b', sunIntensity: 3.0, sunVisible: 1,
-    hemiSky: '#93a8cb', hemiGround: '#5d4a40', hemiIntensity: 0.95, ambient: '#8d8fa8', ambientIntensity: 0.26,
+    hemiSky: '#93a8cb', hemiGround: '#6d5a4e', hemiIntensity: 2.3, ambient: '#8d8fa8', ambientIntensity: 1.15,
     cloudLight: '#ffc391', cloudShadow: '#6c6680', cloudCover: 0.55,
     stars: 0.1, moon: 0, exposure: 1.16,
     fog: '#d4b39c', fogDensity: 0.00028
@@ -41,7 +41,7 @@ export const TIME_PRESETS = {
     moonDir: new THREE.Vector3(0.32, 0.55, -0.38).normalize(),
     top: '#06101e', horizon: '#223a56', bottom: '#0d1620',
     sun: '#9fb6df', sunIntensity: 0.75, sunVisible: 0,
-    hemiSky: '#3f5984', hemiGround: '#1f262a', hemiIntensity: 0.48, ambient: '#354c73', ambientIntensity: 0.16,
+    hemiSky: '#3f5984', hemiGround: '#2b3438', hemiIntensity: 1.35, ambient: '#354c73', ambientIntensity: 0.55,
     cloudLight: '#5f779c', cloudShadow: '#1a263a', cloudCover: 0.3,
     stars: 1, moon: 1, exposure: 1.25,
     fog: '#17273a', fogDensity: 0.00033
@@ -81,8 +81,6 @@ const skyFragment = `
   uniform float uSunVisible;
   varying vec3 vDir;
   #include <common>
-  #include <tonemapping_pars_fragment>
-  #include <colorspace_pars_fragment>
 
   float skyHash(vec2 p) {
     p = fract(p * vec2(123.34, 456.21));
@@ -207,7 +205,7 @@ export class Atmosphere {
         fragmentShader: skyFragment,
         side: THREE.BackSide,
         depthWrite: false,
-        depthTest: true,
+        depthTest: false,
         fog: false
       })
     );
@@ -232,9 +230,9 @@ export class Atmosphere {
     scene.add(this.sun);
     scene.add(this.sun.target);
 
-    this.hemi = new THREE.HemisphereLight('#b6d0ea', '#5b5b4e', 1.1);
+    this.hemi = new THREE.HemisphereLight('#b6d0ea', '#6a6a5c', 2.7);
     scene.add(this.hemi);
-    this.ambient = new THREE.AmbientLight('#8ea4bd', 0.25);
+    this.ambient = new THREE.AmbientLight('#8ea4bd', 1.35);
     scene.add(this.ambient);
 
     this.sunDir = new THREE.Vector3(-0.58, 0.24, 0.62).normalize();

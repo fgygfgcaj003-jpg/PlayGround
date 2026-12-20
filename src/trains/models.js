@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeSafe } from '../world/merge.js';
 import { makeSignTexture } from '../world/textures.js';
 
 const PI = Math.PI;
@@ -57,7 +57,8 @@ function makeMaterials(type) {
     darkSoft: mat('#32393b', 0.9, 0.05),
     steel: mat('#767b78', 0.35, 0.75),
     wheel: mat('#2b2e2e', 0.65, 0.35),
-    glass: mat('#13252b', 0.16, 0.25, { transparent: true, opacity: 0.82 }),
+    glass: mat('#2f4d55', 0.14, 0.3, { transparent: true, opacity: 0.34 }),
+    cabGlass: mat('#b7d2d8', 0.08, 0.1, { transparent: true, opacity: 0.08 }),
     glassLight: mat('#20383f', 0.12, 0.35, { transparent: true, opacity: 0.55 }),
     red: mat('#b92a32', 0.48, 0.08),
     redDark: mat('#7e1c23', 0.6, 0.08),
@@ -139,7 +140,8 @@ function addBeam(geos, a, b, thickness) {
 
 function meshFrom(geos, material, cast = true, receive = true) {
   if (!geos.length) return null;
-  const merged = mergeGeometries(geos, false);
+  const merged = mergeSafe(geos, false);
+  if (!merged) return null;
   const mesh = new THREE.Mesh(merged, material);
   mesh.castShadow = cast;
   mesh.receiveShadow = receive;
@@ -225,6 +227,50 @@ function addHeadlights(geos, mats, frontZ, y = 1.65, spread = 1.0, count = 3) {
     const x = count === 3 ? (i - 1) * spread : (i - 0.5) * spread;
     addCylinder(geos, 0.13, 0.13, 0.07, x, y + (i === 1 && count === 3 ? 0.5 : 0), frontZ, 'z', 12);
   }
+}
+
+function makeCabDisplayTexture({ caption, value, unit, sub = '', accent = '#6fe6dd' }) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  const bg = ctx.createLinearGradient(0, 0, 0, 256);
+  bg.addColorStop(0, '#0d2228');
+  bg.addColorStop(1, '#061116');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, 512, 256);
+  ctx.strokeStyle = 'rgba(111,230,221,.28)';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(10, 10, 492, 236);
+  ctx.fillStyle = 'rgba(111,230,221,.75)';
+  ctx.font = '600 25px "Manrope", sans-serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(caption.toUpperCase(), 30, 42);
+  ctx.fillStyle = accent;
+  ctx.font = '700 112px "JetBrains Mono", monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText(value, unit ? 232 : 256, 128);
+  if (unit) {
+    ctx.font = '600 34px "Manrope", sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillStyle = 'rgba(217,245,242,.8)';
+    ctx.fillText(unit, 362, 150);
+  }
+  ctx.strokeStyle = 'rgba(111,230,221,.22)';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(28, 196);
+  ctx.lineTo(484, 196);
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(217,245,242,.72)';
+  ctx.font = '600 24px "Manrope", sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillText(sub.toUpperCase(), 30, 224);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
 }
 
 function addInteriorLighting(group, mats, length, ceilingY) {
@@ -331,73 +377,170 @@ function buildCabInterior(group, mats, L, style, end = 1) {
   const floorY = 1.12;
   const ceilingY = 3.86;
   const width = 2.8;
+  const zAt = offset => frontZ - sign * offset;
+  const eye = new THREE.Vector3(0.3, 2.99, zAt(2.3));
 
+  // Floor, ceiling and side walls built around a real side-window opening.
   const floor = new THREE.Mesh(new THREE.BoxGeometry(width, 0.08, 4.1), mats.floor);
-  floor.position.set(0, floorY, frontZ - sign * 1.8);
+  floor.position.set(0, floorY, zAt(2.05));
+  floor.receiveShadow = true;
   cabGroup.add(floor);
   const ceiling = new THREE.Mesh(new THREE.BoxGeometry(width, 0.07, 4.1), mats.interiorWallLight);
-  ceiling.position.set(0, ceilingY, frontZ - sign * 1.8);
+  ceiling.position.set(0, ceilingY, zAt(2.05));
   cabGroup.add(ceiling);
-  const walls = [];
-  for (const side of [-1, 1]) {
-    addBox(walls, 0.08, 2.7, 4.1, side * width / 2, 2.5, frontZ - sign * 1.8);
-  }
-  addBox(walls, width, 0.85, 0.08, 0, floorY + 0.42, frontZ - sign * 3.8);
-  const wallMesh = meshFrom(walls, mats.cab, false, true);
-  if (wallMesh) cabGroup.add(wallMesh);
 
-  // Windshield and side windows.
-  const glass = new THREE.Mesh(new THREE.BoxGeometry(2.5, 1.1, 0.035), mats.glass);
-  glass.position.set(0, 3.05, frontZ + sign * 0.04);
-  cabGroup.add(glass);
+  const wallParts = [];
+  const trimParts = [];
   for (const side of [-1, 1]) {
-    const sideGlass = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.85, 1.1), mats.glass);
-    sideGlass.position.set(side * 1.39, 3.02, frontZ - sign * 1.1);
+    const x = side * (width / 2);
+    // Lower panelled wall and upper header leave a clear opening for the window.
+    addBox(wallParts, 0.08, 1.38, 4.1, x, 1.81, zAt(2.05));
+    addBox(wallParts, 0.08, 0.3, 4.1, x, 3.71, zAt(2.05));
+    addBox(wallParts, 0.08, 2.74, 0.42, x, 2.51, zAt(0.21));
+    addBox(wallParts, 0.08, 2.74, 0.2, x, 2.51, zAt(2.52));
+    addBox(wallParts, 0.08, 2.74, 1.18, x, 2.51, zAt(3.21));
+    addBox(wallParts, 0.08, 2.74, 0.3, x, 2.51, zAt(3.95));
+    // Window sill and header trim.
+    addBox(trimParts, 0.12, 0.07, 2.02, side * (width / 2 - 0.02), 2.48, zAt(1.42));
+    addBox(trimParts, 0.12, 0.07, 2.02, side * (width / 2 - 0.02), 3.58, zAt(1.42));
+    addBox(trimParts, 0.12, 1.1, 0.07, side * (width / 2 - 0.02), 3.03, zAt(0.42));
+    addBox(trimParts, 0.12, 1.1, 0.07, side * (width / 2 - 0.02), 3.03, zAt(2.42));
+    // Recessed door handle on the rear cab wall.
+    addBox(trimParts, 0.06, 0.22, 0.1, side * (width / 2 - 0.07), 2.4, zAt(3.2));
+    addBox(trimParts, 0.045, 0.04, 0.4, side * (width / 2 - 0.08), 2.34, zAt(3.24));
+  }
+  for (const side of [-1, 1]) {
+    const sideGlass = new THREE.Mesh(new THREE.BoxGeometry(0.025, 1.04, 1.94), mats.cabGlass);
+    sideGlass.position.set(side * (width / 2 - 0.01), 3.03, zAt(1.42));
     cabGroup.add(sideGlass);
   }
+  const wallMesh = meshFrom(wallParts, mats.cab, false, true);
+  if (wallMesh) cabGroup.add(wallMesh);
+  const trimMesh = meshFrom(trimParts, mats.darkSoft, false, true);
+  if (trimMesh) cabGroup.add(trimMesh);
 
-  // Dashboard and control console.
-  const desk = new THREE.Mesh(new THREE.BoxGeometry(2.55, 0.55, 0.62), mats.darkSoft);
-  desk.position.set(0, 2.02, frontZ - sign * 0.52);
-  desk.rotation.x = sign * 0.08;
+  // Front bulkhead frame around the windscreen.
+  const frameParts = [];
+  addBox(frameParts, width, 0.24, 0.14, 0, 3.72, zAt(0.04));
+  addBox(frameParts, width, 0.2, 0.14, 0, 2.44, zAt(0.04));
+  addBox(frameParts, 0.2, 2.72, 0.14, -1.3, 2.51, zAt(0.04));
+  addBox(frameParts, 0.2, 2.72, 0.14, 1.3, 2.51, zAt(0.04));
+  addBox(frameParts, 0.055, 1.12, 0.1, 0, 3.12, zAt(0.015));
+  const frameMesh = meshFrom(frameParts, mats.cab, false, true);
+  if (frameMesh) cabGroup.add(frameMesh);
+
+  // Solar visor over the windscreen.
+  const visor = new THREE.Mesh(new THREE.BoxGeometry(2.34, 0.11, 0.34), mats.darkSoft);
+  visor.position.set(0, 3.58, zAt(0.24));
+  visor.rotation.x = -sign * 0.16;
+  cabGroup.add(visor);
+
+  // Windshield glass, split by the slim centre post.
+  const glass = new THREE.Mesh(new THREE.BoxGeometry(2.36, 1.08, 0.025), mats.cabGlass);
+  glass.position.set(0, 3.08, zAt(0.0));
+  cabGroup.add(glass);
+
+  // Dashboard body, top pad and binnacles.
+  const desk = new THREE.Mesh(new THREE.BoxGeometry(2.56, 0.46, 0.78), mats.darkSoft);
+  desk.position.set(0, 2.17, zAt(0.56));
+  desk.rotation.x = sign * 0.06;
   cabGroup.add(desk);
-  const dashTop = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.08, 0.5), mats.cab);
-  dashTop.position.set(0, 2.33, frontZ - sign * 0.6);
+  const dashTop = new THREE.Mesh(new THREE.BoxGeometry(2.42, 0.075, 0.55), mats.dark);
+  dashTop.position.set(0, 2.385, zAt(0.68));
   cabGroup.add(dashTop);
-
-  const screens = [];
-  for (const x of [-0.65, 0, 0.65]) {
-    addBox(screens, 0.5, 0.31, 0.02, x, 2.58, frontZ - sign * 0.72);
+  const lowerConsole = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.78, 0.34), mats.cab);
+  lowerConsole.position.set(0, 1.66, zAt(0.18));
+  cabGroup.add(lowerConsole);
+  for (const side of [-1, 1]) {
+    const vent = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.12, 0.04), mats.dark);
+    vent.position.set(side * 0.94, 2.26, zAt(0.93));
+    cabGroup.add(vent);
   }
-  const screenMesh = meshFrom(screens, mats.screen, false, false);
-  if (screenMesh) cabGroup.add(screenMesh);
 
-  // Levers and handbrake.
+  // Instrument binnacles angled toward the driver.
+  const housingParts = [];
+  addBox(housingParts, 0.9, 0.44, 0.26, 0.3, 2.59, zAt(0.9), 0, 0, 0);
+  addBox(housingParts, 0.62, 0.36, 0.24, -0.56, 2.57, zAt(0.92));
+  const housing = meshFrom(housingParts, mats.dark, false, true);
+  if (housing) cabGroup.add(housing);
+
+  const mainTex = makeCabDisplayTexture({
+    caption: 'КЛУБ-У · СКОРОСТЬ',
+    value: '0',
+    unit: 'КМ/Ч',
+    sub: '25 КВ · 50 ГЦ · ПИТАНИЕ НОРМА',
+    accent: '#7af2e4'
+  });
+  const mainScreen = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.72, 0.36),
+    new THREE.MeshBasicMaterial({ map: mainTex, toneMapped: false, side: THREE.DoubleSide })
+  );
+  mainScreen.position.set(0.3, 2.66, zAt(0.75));
+  mainScreen.lookAt(eye);
+  cabGroup.add(mainScreen);
+
+  const auxTex = makeCabDisplayTexture({
+    caption: 'СИГНАЛЫ · МАРШРУТ',
+    value: '0',
+    unit: 'КМ/Ч',
+    sub: 'ВПЕРЁД · ХОЛОСТОЙ ХОД',
+    accent: '#ffd07c'
+  });
+  const auxScreen = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.5, 0.27),
+    new THREE.MeshBasicMaterial({ map: auxTex, toneMapped: false, side: THREE.DoubleSide })
+  );
+  auxScreen.position.set(-0.56, 2.64, zAt(0.79));
+  auxScreen.lookAt(eye);
+  cabGroup.add(auxScreen);
+
+  // Small telltales and warning lamps on the dashboard.
+  const lamps = [];
+  for (let i = 0; i < 6; i++) {
+    addCylinder(lamps, 0.022, 0.022, 0.025, 0.72 + i * 0.075, 2.43, zAt(0.95), 'z', 8);
+  }
+  const lampMesh = meshFrom(lamps, mats.headlight, false, false);
+  if (lampMesh) cabGroup.add(lampMesh);
+
+  // Traction controller, brake valve and reverser.
   const levers = [];
-  addCylinder(levers, 0.035, 0.05, 0.62, -0.55, 2.45, frontZ - sign * 0.9, 'y', 6);
-  addCylinder(levers, 0.025, 0.04, 0.52, 0.2, 2.38, frontZ - sign * 0.9, 'y', 6);
-  addCylinder(levers, 0.025, 0.04, 0.45, 0.55, 2.35, frontZ - sign * 0.9, 'y', 6);
+  const knobs = [];
+  addCylinder(levers, 0.03, 0.045, 0.52, -0.93, 2.54, zAt(1.02), 'y', 8);
+  addCylinder(levers, 0.022, 0.035, 0.42, -0.72, 2.5, zAt(1.05), 'y', 8);
+  addCylinder(levers, 0.024, 0.036, 0.36, 0.99, 2.48, zAt(1.04), 'y', 8);
+  addBox(knobs, 0.085, 0.085, 0.3, -0.93, 2.8, zAt(1.2));
+  addBox(knobs, 0.075, 0.075, 0.26, -0.72, 2.72, zAt(1.19));
+  addBox(knobs, 0.08, 0.08, 0.22, 0.99, 2.66, zAt(1.17));
   const leverMesh = meshFrom(levers, mats.steel, false, false);
   if (leverMesh) cabGroup.add(leverMesh);
+  const knobMesh = meshFrom(knobs, mats.dark, false, false);
+  if (knobMesh) cabGroup.add(knobMesh);
 
-  // Driver and assistant seats.
-  for (const x of [-0.65, 0.65]) {
-    const seat = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.12, 0.62), mats.seat);
-    seat.position.set(x, 1.62, frontZ - sign * 1.6);
+  // Driver and assistant seats, set back so the view over the desk stays clear.
+  for (const x of [0.3, -0.72]) {
+    const seat = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.13, 0.62), mats.seat);
+    seat.position.set(x, 1.64, zAt(3.05));
     cabGroup.add(seat);
-    const back = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.8, 0.14), mats.seat);
-    back.position.set(x, 1.98, frontZ - sign * 1.9);
+    const back = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.86, 0.14), mats.seat);
+    back.position.set(x, 2.02, zAt(3.36));
     back.rotation.x = -0.12 * sign;
     cabGroup.add(back);
+    const headrest = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.26, 0.12), mats.seat);
+    headrest.position.set(x, 2.52, zAt(3.45));
+    cabGroup.add(headrest);
   }
 
-  // Cab ceiling lamp.
-  const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.03, 0.45), mats.warm);
-  lamp.position.set(0, ceilingY - 0.06, frontZ - sign * 1.5);
+  // Cab ceiling lamp and subtle warm glow strip.
+  const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.035, 0.34), mats.warm);
+  lamp.position.set(0.1, ceilingY - 0.055, zAt(1.75));
   cabGroup.add(lamp);
+  const lamp2 = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.03, 0.44), mats.warm);
+  lamp2.position.set(0, ceilingY - 0.055, zAt(0.55));
+  cabGroup.add(lamp2);
 
-  cabGroup.userData.cabPosition = new THREE.Vector3(0.65, 2.95, frontZ - sign * 1.15);
+  cabGroup.userData.cabPosition = eye.clone();
   cabGroup.userData.frontZ = frontZ;
+  cabGroup.userData.interiorRoot = true;
   group.add(cabGroup);
   return cabGroup;
 }
@@ -849,10 +992,10 @@ export function createTrain(typeId, { player = true } = {}) {
   if (typeId === 'vl80') {
     const L = 19.0;
     const front = buildVL80Section(mats, L, player, 0, true);
-    const lead = addCar(front, L, 'loco', { interior: player, cab: front.children.find(c => c.userData.cabPosition)?.userData.cabPosition || new THREE.Vector3(0.65, 2.95, L / 2 - 1.15) });
+    const lead = addCar(front, L, 'loco', { interior: player, cab: front.children.find(c => c.userData.cabPosition)?.userData.cabPosition || new THREE.Vector3(0.3, 2.99, L / 2 - 2.65) });
     leadCar = lead;
     const rear = buildVL80Section(mats, L, player, 1, false);
-    const rearCar = addCar(rear, L, 'loco', { interior: player, cab: rear.children.find(c => c.userData.cabPosition)?.userData.cabPosition || new THREE.Vector3(0.65, 2.95, L / 2 - 1.15) });
+    const rearCar = addCar(rear, L, 'loco', { interior: player, cab: rear.children.find(c => c.userData.cabPosition)?.userData.cabPosition || new THREE.Vector3(0.3, 2.99, L / 2 - 2.65) });
     tailCar = rearCar;
     for (let i = 0; i < type.cars; i++) {
       const g = buildPassengerCar(mats, 24.5, player, typeId, i);
@@ -865,7 +1008,7 @@ export function createTrain(typeId, { player = true } = {}) {
   } else if (typeId === 'ep20') {
     const L = 22.0;
     const g = buildEP20(mats, L, player);
-    const cab = g.children.find(c => c.userData.cabPosition)?.userData.cabPosition || new THREE.Vector3(0.65, 2.95, L / 2 - 1.15);
+    const cab = g.children.find(c => c.userData.cabPosition)?.userData.cabPosition || new THREE.Vector3(0.3, 2.99, L / 2 - 2.65);
     const lead = addCar(g, L, 'loco', { interior: player, cab });
     leadCar = lead;
     tailCar = lead;
@@ -881,7 +1024,7 @@ export function createTrain(typeId, { player = true } = {}) {
       const tail = i === type.cars - 1;
       const g = buildLastochkaCar(mats, L, player, lead, tail);
       if (player) doors.push(...makeDoors(g, mats, L, cars.length));
-      const cab = lead ? new THREE.Vector3(0.65, 2.95, L / 2 - 1.15) : null;
+      const cab = lead ? new THREE.Vector3(0.3, 2.99, L / 2 - 2.65) : null;
       const car = addCar(g, L, lead || tail ? 'emuCab' : 'emu', { interior: player, cab });
       if (lead) leadCar = car;
       if (tail) tailCar = car;

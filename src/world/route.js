@@ -176,10 +176,11 @@ export function regionAt(km) {
 }
 
 function projectGeo(lat, lon) {
+  // Work in metres: the renderer, terrain and chunk system are all metre-scale.
   const originLat = 69.0;
   const originLon = 33.0;
-  const scaleX = 111.32 * Math.cos(THREE.MathUtils.degToRad(62.5));
-  return new THREE.Vector2((lon - originLon) * scaleX, -(lat - originLat) * 111.32);
+  const scaleX = 111.32 * 1000 * Math.cos(THREE.MathUtils.degToRad(62.5));
+  return new THREE.Vector2((lon - originLon) * scaleX, -(lat - originLat) * 111.32 * 1000);
 }
 
 export class Route {
@@ -190,7 +191,12 @@ export class Route {
     });
 
     // Add long, natural curves between the real geographic anchors.
+    // Catmull-Rom curves cache arc lengths at arcLengthDivisions samples; the
+    // default of 200 is far too coarse for these multi-thousand-kilometre
+    // curves (it made getSpacedPoints sample wildly and fold the line back on
+    // itself). Give both curves a dense arc-length table before resampling.
     const base = new THREE.CatmullRomCurve3(basePoints, false, 'centripetal', 0.5);
+    base.arcLengthDivisions = 2000;
     const controlCount = 420;
     const controls = base.getSpacedPoints(controlCount);
     for (let i = 1; i < controls.length - 1; i++) {
@@ -207,11 +213,15 @@ export class Route {
       controls[i] = new THREE.Vector3(p.x + nx * meander, 0, p.z + nz * meander);
     }
     const curved = new THREE.CatmullRomCurve3(controls, false, 'centripetal', 0.5);
+    curved.arcLengthDivisions = 6000;
+    curved.needsUpdate = true;
     const roughLength = curved.getLength();
     const interiorLength = ROUTE_LENGTH + ROUTE_START_OFFSET;
     const scale = interiorLength / roughLength;
     const scaledPoints = curved.getSpacedPoints(controlCount).map(p => new THREE.Vector3(p.x * scale, 0, p.z * scale));
     const finalCurve = new THREE.CatmullRomCurve3(scaledPoints, false, 'centripetal', 0.5);
+    finalCurve.arcLengthDivisions = 14000;
+    finalCurve.needsUpdate = true;
     const step = 30;
     const count = Math.ceil(interiorLength / step);
     const points = finalCurve.getSpacedPoints(count);

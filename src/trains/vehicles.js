@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeSafe } from '../world/merge.js';
 
 const PI = Math.PI;
 
@@ -28,7 +28,9 @@ function addCylinder(list, rt, rb, h, x, y, z, axis = 'y', seg = 12) {
 
 function merged(list, material, cast = true, receive = true) {
   if (!list.length) return null;
-  const mesh = new THREE.Mesh(mergeGeometries(list, false), material);
+  const geo = mergeSafe(list, false);
+  if (!geo) return null;
+  const mesh = new THREE.Mesh(geo, material);
   mesh.castShadow = cast;
   mesh.receiveShadow = receive;
   return mesh;

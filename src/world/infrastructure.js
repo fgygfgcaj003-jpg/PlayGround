@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeSafe } from './merge.js';
 import { CHUNK_LENGTH, GAUGE, ROAD_D, SECOND_TRACK_D } from './terrain.js';
 import { clamp, gaussian, smoothstep } from './math.js';
 import {
@@ -42,7 +42,8 @@ function addCylinder(geos, rTop, rBottom, h, x, y, z, segments = 8, rz = 0, rx =
 
 function mergedMesh(geos, material, castShadow = true, receiveShadow = true) {
   if (!geos.length) return null;
-  const merged = mergeGeometries(geos, false);
+  const merged = mergeSafe(geos, false);
+  if (!merged) return null;
   const mesh = new THREE.Mesh(merged, material);
   mesh.castShadow = castShadow;
   mesh.receiveShadow = receiveShadow;
@@ -140,6 +141,7 @@ export class Infrastructure {
       wallB: new THREE.MeshStandardMaterial({ color: '#b7b3a8', roughness: 0.94 }),
       wallWood: new THREE.MeshStandardMaterial({ color: '#8b6e4f', roughness: 0.98 }),
       roof: new THREE.MeshStandardMaterial({ map: roofTex, color: '#675a4d', roughness: 0.95 }),
+      canopy: new THREE.MeshStandardMaterial({ color: '#a9a294', roughness: 0.82, metalness: 0.12 }),
       facadeA: new THREE.MeshStandardMaterial({ map: facadeA, roughness: 0.9 }),
       facadeB: new THREE.MeshStandardMaterial({ map: facadeB, roughness: 0.9 }),
       facadeC: new THREE.MeshStandardMaterial({ map: facadeC, roughness: 0.9 }),
@@ -208,9 +210,12 @@ export class Infrastructure {
       geo.computeVertexNormals();
       ballastParts.push(geo);
     }
-    const ballast = new THREE.Mesh(mergeGeometries(ballastParts, false), this.materials.ballast);
-    ballast.receiveShadow = true;
-    group.add(ballast);
+    const ballastGeo = mergeSafe(ballastParts, false);
+    if (ballastGeo) {
+      const ballast = new THREE.Mesh(ballastGeo, this.materials.ballast);
+      ballast.receiveShadow = true;
+      group.add(ballast);
+    }
 
     // Rails: two continuous, glinting strips per track.
     for (const centerD of [0, SECOND_TRACK_D]) {
@@ -424,25 +429,36 @@ export class Infrastructure {
 
     // Canopy columns and roof.
     const canopyLen = isMajor ? 190 : 80;
-    const roof = new THREE.Mesh(new THREE.BoxGeometry(platformWidth + 3.2, 0.22, canopyLen), this.materials.roof);
-    roof.position.set(platformCenterX + side * 0.3, 4.9, 0);
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(platformWidth + 1.1, 0.22, canopyLen), this.materials.canopy);
+    roof.position.set(platformCenterX + side * 0.35, 4.95, 0);
     roof.castShadow = true;
     roof.receiveShadow = true;
     group.add(roof);
+    // Slim fascia and warm downlights under the canopy.
+    const fascia = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.42, canopyLen), this.materials.steel);
+    fascia.position.set(platformCenterX + side * (platformWidth / 2 - 0.05), 4.72, 0);
+    group.add(fascia);
+    const downlights = [];
+    for (let z = -canopyLen / 2 + 10; z <= canopyLen / 2 - 10; z += 20) {
+      addBox(downlights, 0.38, 0.05, 3.2, platformCenterX + side * 0.9, 4.79, z);
+    }
+    const downMesh = mergedMesh(downlights, this.materials.lamp, false, false);
+    if (downMesh) group.add(downMesh);
     const cols = [];
     for (let z = -canopyLen / 2 + 8; z <= canopyLen / 2 - 8; z += 22) {
       for (const x of [platformCenterX - side * 1.4, platformCenterX + side * 1.4]) {
-        addBox(cols, 0.16, 3.7, 0.16, x, 3.0, z);
+        addBox(cols, 0.22, 3.62, 0.22, x, 3.0, z);
+        addBox(cols, 0.36, 0.12, 0.36, x, 1.32, z);
       }
     }
     const colMesh = mergedMesh(cols, this.materials.steelLight, true, true);
     if (colMesh) group.add(colMesh);
 
     // Station building.
-    const buildingX = side * 19.5;
     const bw = isMajor ? 21 : 12;
     const bd = isMajor ? 13 : 8;
     const bh = isMajor ? 8.8 : 6.2;
+    const buildingX = side * (2.6 + platformWidth + 2.6 + bw / 2);
     const building = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bd), this.materials.wallA);
     building.position.set(buildingX, bh / 2 + 0.2, 0);
     building.castShadow = true;
@@ -588,6 +604,8 @@ export class Infrastructure {
     group.userData.kind = 'bridge';
     group.userData.bridge = bridge;
     const len = bridge.length;
+    const srcBridge = this.terrain.bridges.find(b => b.km === bridge.km || Math.abs(b.s - bridge.s) < 0.5);
+    const waterY = bridge.waterY ?? srcBridge?.waterY ?? trackY - 9.5;
     const steel = [];
     const concrete = [];
     const deck = [];
@@ -612,7 +630,7 @@ export class Infrastructure {
     for (let i = 1; i < pierCount; i++) {
       const z = -len / 2 + (len / pierCount) * i;
       const top = -1.0;
-      const bottom = bridge.waterY - trackY - 4.5;
+      const bottom = waterY - trackY - 4.5;
       const h = top - bottom;
       addBox(concrete, 2.3, h, 2.5, -4.8, bottom + h / 2, z);
       addBox(concrete, 2.3, h, 2.5, 4.8, bottom + h / 2, z);
@@ -750,7 +768,7 @@ export class Infrastructure {
       mesh.renderOrder = 2;
       this.waterMeshes.push(mesh);
     }
-    for (const bridge of this.bridges) {
+    for (const bridge of this.terrain.bridges) {
       const geo = new THREE.PlaneGeometry(160, bridge.width * 0.9, 1, 1);
       geo.rotateX(-Math.PI / 2);
       const mesh = new THREE.Mesh(geo, material);
@@ -796,8 +814,6 @@ export class Infrastructure {
         varying vec3 vWorld;
         varying vec3 vView;
         #include <common>
-        #include <tonemapping_pars_fragment>
-        #include <colorspace_pars_fragment>
         void main() {
           vec3 view = normalize(vView);
           float wave = sin(vWorld.x * 0.09 + uTime * 0.55) * 0.026
