@@ -81,111 +81,201 @@ export function buildTank(faction, variant = 't72') {
   const hr = new Rig()
   const wide = enemy ? 1.07 : 1.0
   const len = enemy ? 7.9 : 7.3
+  const hullW = 2.92 * wide
 
-  // belly + hull
-  hr.add(rbox(2.9 * wide, 0.95, len, 0.12), mats.camo, 0, 1.55, 0)
-  hr.add(rbox(3.35 * wide, 0.5, len * 0.82, 0.1), mats.camo, 0, 1.98, 0.1)
-  // sloped upper glacis (front = -Z)
-  hr.add(rbox(3.15 * wide, 0.24, 2.15, 0.08), mats.camo, 0, 2.02, -2.72, -0.56)
-  hr.add(rbox(3.0 * wide, 0.2, 1.1, 0.06), mats.camo, 0, 1.58, -3.15, 0.72)
-  // engine deck
-  hr.add(box(2.55 * wide, 0.12, 1.9), mats.dark, 0, 2.27, 2.35)
-  for (let i = 0; i < 6; i++) hr.add(box(0.28, 0.05, 1.5), mats.steelDark, -0.9 * wide + i * 0.36 * wide, 2.35, 2.35)
-  // side skirts with ERA tiles
+  // ---------------- lower hull, belly, sponsons ----------------
+  hr.add(rbox(hullW, 0.62, len * 0.9, 0.08), mats.camo, 0, 1.22, 0.12)
+  hr.add(rbox(hullW * 0.96, 0.42, len * 0.94, 0.1), mats.camo, 0, 1.05, 0.1)
+  hr.add(rbox(3.42 * wide, 0.34, len * 0.78, 0.07), mats.camo, 0, 1.78, 0.25)
+  // engine deck with grilles
+  hr.add(rbox(3.1 * wide, 0.3, 2.0, 0.06), mats.camo, 0, 2.02, 2.5)
+  hr.add(box(2.72 * wide, 0.1, 1.85), mats.dark, 0, 2.2, 2.55)
+  for (let i = 0; i < 7; i++) hr.add(box(0.22, 0.045, 1.55), mats.steelDark, (-1.08 + i * 0.36) * wide, 2.27, 2.55)
+  hr.add(rbox(hullW * 0.94, 0.62, 0.3, 0.05), mats.camo, 0, 1.55, 3.7)
+
+  // ---------------- sloped glacis & nose ----------------
+  const glacisZ = -2.55, glacisY = 1.63, glacisTilt = -0.43
+  const gl = z => glacisY + (z - glacisZ) * Math.tan(-glacisTilt)
+  hr.add(rbox(3.16 * wide, 0.18, 2.75, 0.05), mats.camo, 0, glacisY, glacisZ, glacisTilt)
+  hr.add(rbox(2.94 * wide, 0.16, 1.25, 0.04), mats.camo, 0, 1.22, -3.35, 0.62)
+  hr.add(rbox(2.88 * wide, 0.5, 0.5, 0.05), mats.camo, 0, 1.42, -3.62)
+  // driver hatch + periscopes
+  hr.add(rbox(0.62 * wide, 0.1, 0.5, 0.04), mats.camo, -0.1, gl(-2.02) + 0.12, -2.02, glacisTilt)
+  for (const s of [-1, 1]) hr.add(rbox(0.16, 0.12, 0.12, 0.02), mats.glass, -0.1 + s * 0.22, gl(-2.12) + 0.17, -2.12, glacisTilt)
+  // ERA tiles on glacis
+  for (let row = 0; row < 2; row++) for (let i = 0; i < 6; i++) {
+    const z = -3.16 + row * 0.62
+    hr.add(rbox(0.46 * wide, 0.12, 0.54, 0.03), mats.camo, (-1.27 + i * 0.508) * wide, gl(z) + 0.1, z, glacisTilt)
+  }
+  // spare track links on the glacis
+  for (let i = 0; i < 3; i++) hr.add(box(0.34, 0.08, 0.16), mats.steelDark, (-0.95 + i * 0.22) * wide, gl(-1.95) + 0.13, -1.95 + i * 0.02, glacisTilt)
+  // headlights with brush guards
   for (const s of [-1, 1]) {
-    hr.add(box(0.14, 0.62, len * 0.88), mats.camo, s * 1.78 * wide, 1.42, 0.05)
+    hr.add(cyl(0.15, 0.17, 0.12, 12), mats.steelDark, s * 1.16 * wide, 1.62, -3.55, Math.PI / 2)
+    hr.add(sph(0.13, 10), mats.lightW, s * 1.16 * wide, 1.62, -3.62)
+    hr.add(box(0.06, 0.32, 0.06), mats.steelDark, s * 1.16 * wide, 1.62, -3.52)
+    hr.add(box(0.44, 0.05, 0.05), mats.steelDark, s * 1.16 * wide, 1.78, -3.52)
+  }
+  for (const s of [-1, 1]) hr.add(box(0.18, 0.2, 0.26), mats.steelDark, s * 0.82 * wide, 1.16, -3.8)
+  hr.add(box(0.72, 0.16, 0.18), mats.dark, 0, 1.12, -3.86)
+
+  // ---------------- fenders, skirts, tracks ----------------
+  for (const s of [-1, 1]) {
+    hr.add(rbox(0.6, 0.12, len * 0.92, 0.04), mats.camo, s * 1.63 * wide, 1.52, 0.1)
+    hr.add(rbox(0.56, 0.09, 1.2, 0.03), mats.camo, s * 1.63 * wide, 1.44, -3.55, 0.22)
+    hr.add(rbox(0.56, 0.09, 0.8, 0.03), mats.camo, s * 1.63 * wide, 1.44, 3.55, -0.2)
+    // upper armoured skirt with ERA
+    hr.add(box(0.1, 0.5, len * 0.82), mats.camo, s * 1.88 * wide, 1.47, 0.05)
     for (let i = 0; i < 5; i++) {
-      hr.add(rbox(0.16, 0.36, 1.02, 0.04), mats.camo, s * 1.86 * wide, 1.46, -2.65 + i * 1.32)
-      hr.add(box(0.2, 0.06, 1.06), mats.dark, s * 1.86 * wide, 1.67, -2.65 + i * 1.32)
-      if (i < 4) hr.add(rbox(0.2, 0.42, 1.12, 0.04), mats.camo, s * 1.77 * wide, 1.98, -2.5 + i * 1.3)
+      hr.add(rbox(0.14, 0.34, 0.98, 0.03), mats.camo, s * 1.95 * wide, 1.5, -2.6 + i * 1.3)
+      hr.add(box(0.17, 0.055, 1.0), mats.dark, s * 1.95 * wide, 1.7, -2.6 + i * 1.3)
     }
-    // mud guards
-    hr.add(rbox(0.72, 0.12, 1.35, 0.04), mats.camo, s * 1.68 * wide, 1.36, -3.55, 0.28)
-    hr.add(rbox(0.7, 0.1, 0.9, 0.04), mats.camo, s * 1.68 * wide, 1.36, 3.72, -0.25)
-    // track top runs
-    hr.add(box(0.6, 0.16, len + 0.2), mats.rubber, s * 1.68 * wide, 1.27, 0)
+    // rubber lower skirt with ribs
+    hr.add(box(0.06, 0.3, len * 0.8), mats.rubber, s * 1.9 * wide, 1.02, 0.08)
+    for (let i = 0; i < 6; i++) hr.add(box(0.09, 0.34, 0.06), mats.dark, s * 1.93 * wide, 1.03, -2.3 + i * 0.92)
+    // track band silhouette
+    hr.add(box(0.6, 0.12, len * 0.86), mats.rubber, s * 1.66 * wide, 1.24, 0.02)
+    hr.add(box(0.6, 0.11, len * 0.8), mats.rubber, s * 1.66 * wide, 0.16, 0.05)
+    hr.add(box(0.6, 0.12, 0.6), mats.rubber, s * 1.66 * wide, 0.72, -3.45, 0.72)
+    hr.add(box(0.6, 0.12, 0.6), mats.rubber, s * 1.66 * wide, 0.72, 3.45, -0.72)
+    // track loop: links wrap the wheels from the front idler to the rear sprocket
+    const tx = s * 1.67 * wide
+    for (let i = 0; i < 17; i++) {
+      const z = -2.9 + i * 0.3625
+      hr.add(box(0.62, 0.06, 0.29), mats.steelDark, tx, 0.09, z)
+      hr.add(box(0.62, 0.06, 0.29), mats.steelDark, tx, 1.15, z)
+    }
+    for (let i = 0; i < 6; i++) {
+      const t = (i + 0.5) / 6 * Math.PI, c = Math.cos(t) * 0.52, sn = Math.sin(t) * 0.52
+      hr.add(box(0.62, 0.06, 0.29), mats.steelDark, tx, 0.62 + c, -3.35 - sn, Math.PI - t)
+      hr.add(box(0.62, 0.06, 0.29), mats.steelDark, tx, 0.62 + c, 3.35 + sn, t)
+    }
+    // fixed idler (front) and drive sprocket (rear)
+    hr.add(cyl(0.42, 0.42, 0.5, 14), mats.steelDark, s * 1.66 * wide, 0.62, -3.35, 0, 0, Math.PI / 2)
+    hr.add(cyl(0.46, 0.46, 0.54, 14), mats.steelDark, s * 1.66 * wide, 0.62, 3.35, 0, 0, Math.PI / 2)
+    for (let t = 0; t < 8; t++) {
+      const a = t / 8 * Math.PI * 2
+      hr.add(box(0.12, 0.14, 0.12), mats.steel, s * 1.66 * wide + Math.cos(a) * 0.47, 0.62 + Math.sin(a) * 0.47, 3.35)
+    }
   }
-  // rubber skirts lower
-  hr.add(box(0.1, 0.55, len * 0.8), mats.rubber, 1.95 * wide, 1.08, 0.05)
-  hr.add(box(0.1, 0.55, len * 0.8), mats.rubber, -1.95 * wide, 1.08, 0.05)
-  // front details: lights, hooks, ERA on glacis
-  for (let i = 0; i < 4; i++) for (let j = 0; j < 2; j++) {
-    hr.add(rbox(0.62, 0.13, 0.5, 0.03), mats.camo, -0.92 * wide + i * 0.62 * wide + (j ? 0.2 : 0), 2.02 + j * 0.095, -3.12 + j * 0.58, -0.56)
-  }
-  hr.add(sph(0.15, 10), mats.lightW, -1.25 * wide, 2.13, -3.62)
-  hr.add(sph(0.15, 10), mats.lightW, 1.25 * wide, 2.13, -3.62)
-  hr.add(box(0.5, 0.15, 0.2), mats.dark, 0, 1.36, -3.68)
-  // rear: fuel drums, exhaust, log
-  for (const s of [-1, 1]) {
-    hr.add(cyl(0.34, 0.34, 1.35, 12), mats.camo, s * 1.05 * wide, 2.06, 3.88, 0, 0, Math.PI / 2)
-    hr.add(box(0.08, 0.58, 0.7), mats.dark, s * 0.38 * wide, 2.04, 3.88)
-  }
-  hr.add(cyl(0.12, 0.14, 0.75, 8), mats.steelDark, -1.45 * wide, 1.72, 3.55, Math.PI / 2 - 0.35)
-  // tow cable + log
-  hr.add(cyl(0.12, 0.13, 2.6, 8), flat(0x4a3826, { roughness: 0.95 }), 1.95 * wide, 1.86, 1.2, Math.PI / 2 + 0.08)
-  // decals & tactical markings
+
+  // side decals
   const numMat = mats.decal(enemy ? '2-14' : '317')
-  const decalGeo = new THREE.PlaneGeometry(0.78, 0.78)
+  const decalGeo = new THREE.PlaneGeometry(0.7, 0.7)
   for (const s of [-1, 1]) {
-    const d = new THREE.Mesh(decalGeo, numMat); d.position.set(s * 1.975 * wide, 1.95, 1.2); d.rotation.y = s * Math.PI / 2; hull.add(d)
+    const d = new THREE.Mesh(decalGeo, numMat)
+    d.position.set(s * 2.02 * wide, 1.62, 0.9); d.rotation.y = s * Math.PI / 2
+    hull.add(d)
   }
-  // stripe
-  hr.add(box(0.02, 0.18, 0.8), mats.accentBlue, 1.975 * wide, 1.95, -0.5)
-  hr.add(box(0.02, 0.18, 0.8), mats.accentBlue, -1.975 * wide, 1.95, -0.5)
+
+  // ---------------- rear stowage ----------------
+  for (const s of [-1, 1]) {
+    hr.add(cyl(0.3, 0.3, 1.25, 12), mats.camo, s * 0.95 * wide, 2.18, 3.92, 0, 0, Math.PI / 2)
+    hr.add(box(0.08, 0.56, 0.62), mats.dark, s * 0.34 * wide, 2.12, 3.92)
+    hr.add(box(0.5, 0.06, 0.08), mats.steelDark, s * 0.95 * wide, 2.18, 3.5)
+  }
+  hr.add(cyl(0.1, 0.12, 0.8, 8), mats.steelDark, -1.5 * wide, 1.86, 3.35, Math.PI / 2 - 0.35)
+  hr.add(cyl(0.12, 0.13, 2.4, 8), flat(0x4a3826, { roughness: 0.95 }), 1.98 * wide, 1.92, 1.35, Math.PI / 2 + 0.06)
+  hr.add(rbox(1.1, 0.3, 0.7, 0.04), mats.dark, -0.85 * wide, 2.16, 3.1)
+  hr.add(rbox(0.9, 0.26, 0.55, 0.04), mats.dark, 0.9 * wide, 2.16, 3.15)
   hr.build(hull)
 
-  // ---------------- Turret ----------------
-  const turret = new THREE.Group(); turret.position.set(0, 2.18, -0.15); hull.add(turret)
+  // ---------------- turret ----------------
+  const turret = new THREE.Group(); turret.position.set(0, 2.18, -0.1); hull.add(turret)
   const tr = new Rig()
   if (enemy) {
     // angular Abrams-style turret
-    tr.add(rbox(2.9, 0.85, 3.0, 0.16), mats.camo, 0, 0.52, 0.1)
-    tr.add(rbox(2.35, 0.52, 2.3, 0.12), mats.camo, 0, 0.98, 0.25)
-    tr.add(rbox(1.3, 0.28, 1.35, 0.08), mats.camo, 0.45, 1.2, -0.1)
-    tr.add(rbox(1.1, 0.15, 1.5, 0.05), mats.camo, 0, 0.72, -1.55, -0.12)
+    tr.add(rbox(2.85, 0.66, 2.9, 0.14), mats.camo, 0, 0.42, 0.15)
+    tr.add(rbox(2.4, 0.38, 2.3, 0.1), mats.camo, 0, 0.78, 0.25)
+    tr.add(rbox(1.35, 0.24, 1.1, 0.06), mats.camo, 0.4, 0.98, -0.1)
+    tr.add(rbox(2.55, 0.16, 1.35, 0.04), mats.camo, 0, 0.62, -1.52, -0.08)
+    // composite cheek blocks
+    for (const s of [-1, 1]) {
+      tr.add(rbox(0.44, 0.34, 1.1, 0.04), mats.camo, s * 1.18, 0.56, -0.55, 0, s * 0.2, 0)
+      tr.add(rbox(0.2, 0.26, 1.4, 0.03), mats.camo, s * 1.45, 0.5, 0.4, 0, 0, -s * 0.12)
+    }
     // bustle rack
     tr.add(box(2.25, 0.5, 0.62), mats.dark, 0, 0.72, 1.72)
     for (let i = 0; i < 5; i++) tr.add(box(0.08, 0.56, 0.7), mats.steelDark, -0.95 + i * 0.48, 0.74, 1.74)
-    // CITV
+    for (let i = 0; i < 3; i++) tr.add(box(0.38, 0.3, 0.4), mats.camo, -0.7 + i * 0.7, 1.02, 1.72)
+    // CITV and gunner sight
     tr.add(cyl(0.2, 0.24, 0.32, 10), mats.accent, 0.72, 1.45, 0.55)
     tr.add(sph(0.16, 10), mats.glass, 0.72, 1.64, 0.55)
+    tr.add(rbox(0.34, 0.3, 0.36, 0.04), mats.steelDark, -0.62, 1.14, 0.05)
+    tr.add(sph(0.12, 10), mats.glass, -0.62, 1.14, -0.12)
+    // commander cupola + M2
+    tr.add(cyl(0.46, 0.54, 0.26, 14), mats.camo, 0.4, 1.06, 0.32)
+    tr.add(cyl(0.34, 0.34, 0.07, 14), mats.dark, 0.4, 1.22, 0.32)
+    tr.add(cyl(0.04, 0.05, 0.55, 6), mats.steelDark, 0.4, 1.48, 0.2)
+    tr.add(box(0.14, 0.14, 0.5), mats.steelDark, 0.4, 1.7, -0.05)
+    tr.add(cyl(0.035, 0.045, 0.75, 6), mats.dark, 0.4, 1.72, -0.5, Math.PI / 2)
+    tr.add(box(0.2, 0.15, 0.18), mats.dark, 0.4, 1.66, 0.28)
+    // smoke dischargers
+    for (const s of [-1, 1]) for (let i = 0; i < 3; i++) tr.add(cyl(0.06, 0.06, 0.28, 7), mats.dark, s * (1.12 + i * 0.12), 0.82, -0.5, -1.1, 0, s * 0.2)
   } else {
     // rounded cast turret with ERA cheeks
-    tr.add(rbox(2.75, 0.82, 2.9, 0.36, 3), mats.camo, 0, 0.44, 0.15)
-    tr.add(rbox(2.15, 0.46, 2.15, 0.28, 3), mats.camo, 0, 0.86, 0.2)
+    tr.add(rbox(2.72, 0.74, 2.8, 0.34, 3), mats.camo, 0, 0.42, 0.12)
+    tr.add(rbox(2.15, 0.44, 2.05, 0.3, 3), mats.camo, 0, 0.84, 0.2)
+    tr.add(rbox(2.35, 0.3, 0.7, 0.08), mats.camo, 0, 0.5, -1.2)
+    // ERA cheek tiles
     for (const s of [-1, 1]) {
-      for (let i = 0; i < 3; i++) tr.add(rbox(0.66, 0.34, 0.56, 0.05), mats.camo, s * 0.82, 0.62 + (i === 1 ? 0.1 : 0), -1.22 + (i === 1 ? 0.1 : 0), -0.25, s * 0.24)
-      tr.add(rbox(0.3, 0.24, 1.4, 0.05), mats.camo, s * 1.38, 0.56, 0.15, 0, 0, -s * 0.18)
-      // smoke grenade launchers
-      for (let i = 0; i < 4; i++) tr.add(cyl(0.075, 0.075, 0.38, 7), mats.dark, s * 1.32, 0.74, -0.35 + i * 0.19, -0.6, 0, s * 0.55)
+      for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) {
+        tr.add(rbox(0.48, 0.13, 0.42, 0.03), mats.camo, s * (0.55 + j * 0.5), 0.58 + i * 0.2, -1.22 + i * 0.05, -0.18, s * 0.22)
+      }
+      tr.add(rbox(0.26, 0.28, 1.5, 0.04), mats.camo, s * 1.35, 0.5, 0.15, 0, 0, -s * 0.16)
+      tr.add(rbox(0.24, 0.24, 0.9, 0.04), mats.camo, s * 1.3, 0.78, 0.55)
+      // smoke grenade bank (2 x 3)
+      for (let row = 0; row < 2; row++) for (let i = 0; i < 3; i++) {
+        tr.add(cyl(0.065, 0.065, 0.32, 7), mats.dark, s * (1.08 + i * 0.14), 0.78 + row * 0.15, -0.62 + row * 0.12, -1.15, 0, s * 0.25)
+      }
+      // turret stowage box
+      tr.add(rbox(0.42, 0.3, 0.95, 0.04), mats.dark, s * 1.42, 0.35, 0.75)
     }
-    // commander cupola + hatch
-    tr.add(cyl(0.52, 0.62, 0.3, 14), mats.camo, 0.52, 1.06, 0.38)
-    tr.add(cyl(0.4, 0.4, 0.08, 14), mats.dark, 0.52, 1.24, 0.38)
+    // commander cupola + periscopes + NSVT
+    tr.add(cyl(0.5, 0.58, 0.28, 16), mats.camo, 0.52, 1.04, 0.4)
+    tr.add(cyl(0.4, 0.4, 0.08, 14), mats.dark, 0.52, 1.2, 0.4)
+    for (let i = 0; i < 6; i++) {
+      const a = -0.9 + i * 0.36
+      tr.add(box(0.12, 0.11, 0.12), mats.glass, 0.52 + Math.sin(a) * 0.46, 1.13, 0.4 - Math.cos(a) * 0.46)
+    }
+    tr.add(cyl(0.035, 0.045, 0.6, 6), mats.steelDark, 0.52, 1.46, 0.25)
+    tr.add(box(0.15, 0.15, 0.55), mats.steelDark, 0.52, 1.66, 0.0)
+    tr.add(cyl(0.032, 0.045, 0.8, 6), mats.dark, 0.52, 1.68, -0.5, Math.PI / 2)
+    tr.add(box(0.22, 0.16, 0.2), mats.dark, 0.52, 1.6, 0.32)
+    // loader hatch
+    tr.add(cyl(0.34, 0.38, 0.12, 16), mats.camo, -0.46, 1.04, 0.35)
+    tr.add(cyl(0.27, 0.27, 0.06, 14), mats.dark, -0.46, 1.12, 0.35)
+    // gunner sight
+    tr.add(rbox(0.34, 0.26, 0.3, 0.04), mats.steelDark, -0.3, 1.06, -0.55)
+    tr.add(sph(0.11, 10), mats.glass, -0.3, 1.06, -0.72)
     // IR searchlight
-    tr.add(cyl(0.23, 0.23, 0.28, 12), mats.steel, -0.86, 1.08, -0.2, Math.PI / 2)
-    tr.add(sph(0.18, 10), mats.lightW, -0.86, 1.08, -0.36)
+    tr.add(cyl(0.05, 0.06, 0.4, 6), mats.steelDark, -0.95, 0.86, -0.25, 0.3)
+    tr.add(cyl(0.23, 0.23, 0.28, 12), mats.steel, -0.95, 1.04, -0.42, Math.PI / 2)
+    tr.add(sph(0.17, 10), mats.lightW, -0.95, 1.04, -0.57)
+    // snorkel tube and rear stowage
+    tr.add(cyl(0.09, 0.09, 1.7, 8), mats.steelDark, 1.14, 0.6, 0.95, Math.PI / 2)
+    tr.add(rbox(0.5, 0.26, 0.5, 0.03), mats.camo, -1.05, 0.86, 1.15)
   }
-  // antenna
+  // antennas
   tr.add(cyl(0.016, 0.03, 2.3, 5), mats.dark, enemy ? -1.1 : 1.05, 1.9, 1.15, 0.06, 0, 0.07)
-  // NSVT MG
-  tr.add(box(0.08, 0.08, 0.7), mats.steelDark, enemy ? 0.45 : 0.55, 1.46, -0.15)
+  tr.add(cyl(0.014, 0.024, 1.7, 5), mats.dark, enemy ? 0.9 : -0.95, 1.6, 1.25, 0.04, 0, -0.06)
   tr.build(turret)
 
-  // gun pivot
-  const gunPivot = new THREE.Group(); gunPivot.position.set(0, 0.56, -1.42); turret.add(gunPivot)
+  // ---------------- gun pivot ----------------
+  const gunPivot = new THREE.Group(); gunPivot.position.set(0, 0.54, -1.5); turret.add(gunPivot)
   const gr = new Rig()
-  gr.add(cyl(0.3, 0.34, 0.55, 12), mats.steelDark, 0, 0, -0.1, Math.PI / 2)
-  gr.add(cyl(0.13, 0.15, 3.8, 12), mats.steelDark, 0, 0, -2.1, Math.PI / 2)
-  gr.add(cyl(0.185, 0.2, 1.75, 12), mats.steel, 0, 0, -1.85, Math.PI / 2)   // thermal sleeve
-  gr.add(cyl(0.19, 0.19, 0.42, 12), mats.steel, 0, 0, -2.85, Math.PI / 2)   // bore evacuator
-  gr.add(cyl(0.2, 0.17, 0.36, 12), mats.steelDark, 0, 0, -4.12, Math.PI / 2)  // muzzle brake
-  gr.add(cyl(0.115, 0.115, 0.05, 12), mats.dark, 0, 0, -4.31, Math.PI / 2)
-  gr.add(box(0.42, 0.3, 0.7), mats.camo, 0, 0.02, -0.62)
+  gr.add(rbox(1.15, 0.58, 0.5, 0.1), mats.camo, 0, 0.02, -0.18)
+  gr.add(cyl(0.3, 0.34, 0.6, 12), mats.steelDark, 0, 0, -0.15, Math.PI / 2)
+  gr.add(cyl(0.12, 0.145, 3.9, 12), mats.steelDark, 0, 0, -2.15, Math.PI / 2)
+  gr.add(cyl(0.17, 0.19, 1.9, 12), mats.steel, 0, 0, -1.75, Math.PI / 2)
+  for (let i = 0; i < 4; i++) gr.add(cyl(0.195, 0.195, 0.055, 12), mats.steelDark, 0, 0, -1.0 - i * 0.46, Math.PI / 2)
+  gr.add(cyl(0.185, 0.185, 0.5, 12), mats.steel, 0, 0, -2.95, Math.PI / 2)
+  gr.add(cyl(0.19, 0.16, 0.42, 12), mats.steelDark, 0, 0, -4.22, Math.PI / 2)
+  gr.add(cyl(0.11, 0.11, 0.06, 12), mats.dark, 0, 0, -4.46, Math.PI / 2)
   gr.build(gunPivot)
-  const muzzle = new THREE.Object3D(); muzzle.position.set(0, 0, -4.36); gunPivot.add(muzzle)
+  const muzzle = new THREE.Object3D(); muzzle.position.set(0, 0, -4.5); gunPivot.add(muzzle)
 
-  // ---------------- Wheels / suspension (instanced, independent travel) ----------------
+  // ---------------- wheels / suspension ----------------
   const wheelCount = 12
   const tireGeo = new THREE.CylinderGeometry(0.5, 0.5, 0.46, 16); tireGeo.rotateZ(Math.PI / 2)
   const hubGeo = new THREE.CylinderGeometry(0.25, 0.25, 0.5, 10); hubGeo.rotateZ(Math.PI / 2)
