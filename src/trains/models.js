@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { PartBuilder, MAT, makePantograph, makeBogie, WHEEL_GEO, addHeadlight } from './parts.js';
+import { PartBuilder, MAT, makePantograph, makeBogie, WHEEL_GEO, addHeadlight, makeRzdLogo, makeTextDecal } from './parts.js';
 
 const _c = new THREE.Color();
 const _m = new THREE.Matrix4();
@@ -83,10 +83,224 @@ function addCabWindows(b, glass, frontZ, y0 = 3.55, width = 3.1, rake = 0) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Shared palette + helpers for the modern RZD look
+// ---------------------------------------------------------------------------
+const RZD = {
+  grey: 0x9aa1a8, light: 0xb9bfc6, red: 0xd61f2a, redDark: 0xa5141d,
+  roof: 0x545a61, roofDark: 0x3a3f45, dark: 0x1f2328, steel: 0x8d949b,
+};
+
+function detailBogie(b, z, axles, dark = 0x1d2126, gauge = 0.76, r = 0.46, bolsterY = 0.84) {
+  // Side frames, axle boxes, springs and traction motors — reads far better than the old slab.
+  const span = axles[axles.length - 1] - axles[0];
+  for (const sx of [-1, 1]) {
+    b.box(0.2, 0.3, span + 1.9, sx * 1.02, bolsterY + 0.06, z, dark);
+    b.box(0.12, 0.14, span + 1.6, sx * 1.1, bolsterY - 0.12, z, 0x34393f);
+    for (const ax of axles) {
+      b.box(0.3, 0.44, 0.5, sx * 1.02, r + 0.18, z + ax, 0x262b31);
+      b.cyl(0.11, 0.11, 0.36, 8, sx * 1.02, r + 0.52, z + ax, 0x515860, 0, 0, 0);
+    }
+    b.box(0.08, 0.5, 0.44, sx * 1.14, bolsterY + 0.18, z, 0x353a40);
+  }
+  b.box(1.42, 0.25, 1.7, 0, 0.58, z, 0x181c20); // traction motor / gearbox mass
+  b.box(1.9, 0.14, 0.6, 0, bolsterY + 0.24, z, dark); // bolster
+}
+
+function sideDecal(group, mesh, side, x, y, z) {
+  mesh.position.set(side * x, y, z);
+  mesh.rotation.y = side * Math.PI / 2;
+  group.add(mesh);
+  return mesh;
+}
+
 // =====================================================================
-// ЭП1М — passenger electric locomotive, single section, two cabs
+// ЭП20 — modern passenger electric locomotive (RZD grey / red livery)
 // =====================================================================
 function buildEP1M(livery) {
+  const group = new THREE.Group();
+  const b = new PartBuilder();
+  const glass = new PartBuilder();
+  const decals = new THREE.Group();
+  const isRzd = true; // the EP20 always keeps RZD-style grey/red bodywork; livery only re-tints accents
+  const body = livery && livery.body && livery.body !== RZD.red && livery.body !== 0xb01a22 ? livery.body : RZD.grey;
+  const accent = (livery && livery.accent && livery.accent !== 0xffffff) ? livery.accent : RZD.red;
+  const L = 20.0, half = L / 2, w = 3.16, hw = w / 2;
+  const baseY = 1.12;
+
+  // --- lofted monocoque shell with rounded roof + tapered cab noses ---
+  const section = PartBuilder.bodySection(w, baseY, 3.42, 4.2);
+  const stations = [
+    { z: -half, sx: 0.82, sy: 0.87, dy: -0.02 },
+    { z: -half + 0.22, sx: 0.92, sy: 0.95 },
+    { z: -half + 0.62, sx: 0.98, sy: 0.995 },
+    { z: -half + 1.35, sx: 1, sy: 1 },
+    { z: -6.4, sx: 1, sy: 1 },
+    { z: -3.2, sx: 1, sy: 1 },
+    { z: 0, sx: 1, sy: 1 },
+    { z: 3.2, sx: 1, sy: 1 },
+    { z: 6.4, sx: 1, sy: 1 },
+    { z: half - 1.35, sx: 1, sy: 1 },
+    { z: half - 0.62, sx: 0.98, sy: 0.995 },
+    { z: half - 0.22, sx: 0.92, sy: 0.95 },
+    { z: half, sx: 0.82, sy: 0.87, dy: -0.02 },
+  ];
+  const paint = (x, y, z) => {
+    const az = Math.abs(z);
+    if (y > 3.94 && az < half - 1.4) return RZD.roof;
+    if (az > half - 0.75 && y > 1.9) return accent;          // red cab end mask
+    if (y > 2.2 && y < 2.7) return accent;                  // bold waist stripe
+    if (y > 3.6 && y < 3.74 && az > half - 7.6 && az < half - 1.1) return accent;
+    if (y < 1.45) return RZD.dark;
+    return body;
+  };
+  b.loft(section, stations, paint, baseY);
+
+  // --- underframe & equipment ---
+  b.box(w - 0.24, 0.4, L - 1.6, 0, 0.94, 0, 0x202429);
+  b.box(2.2, 0.52, 3.6, 0, 0.78, -1.6, 0x2a2f35);
+  b.box(1.9, 0.42, 2.2, 0, 0.76, 2.2, 0x2a2f35);
+  for (const sx of [-1, 1]) {
+    b.box(0.42, 0.5, 2.6, sx * 1.02, 0.74, -3.9, 0x262b30);
+    b.box(0.34, 0.34, 1.5, sx * 0.98, 0.72, 0.4, 0x30363c);
+  }
+  b.cyl(0.3, 0.3, 1.5, 10, 0, 0.68, 4.4, 0x3a4046, 0, 0, Math.PI / 2);
+  b.cyl(0.28, 0.28, 1.4, 10, 0, 0.68, -4.6, 0x3a4046, 0, 0, Math.PI / 2);
+
+  // --- corrugated side skin, louvers, doors ---
+  for (const sx of [-1, 1]) {
+    for (const yy of [1.62, 1.84, 2.94, 3.2]) {
+      b.box(0.028, 0.1, L - 3.6, sx * (hw + 0.006), yy, 0, 0x8a9198);
+    }
+    sideGrille(b, sx * (hw + 0.012), 3.06, -3.7, 2.9, 0.56, 0x4d545b);
+    sideGrille(b, sx * (hw + 0.012), 3.06, 3.7, 2.9, 0.56, 0x4d545b);
+    sideGrille(b, sx * (hw + 0.012), 1.9, 0, 1.6, 0.34, 0x4d545b);
+    // cab side windows with dark frames
+    for (const zz of [half - 2.35, -half + 2.35]) {
+      b.box(0.05, 0.86, 1.12, sx * (hw - 0.01), 3.26, zz, 0x1c2126);
+      glass.box(0.05, 0.7, 0.96, sx * (hw + 0.012), 3.26, zz, 0x0b1a24);
+    }
+    // cab door seams + handles + boarding steps near both ends
+    for (const end of [-1, 1]) {
+      const zDoor = end * (half - 3.6);
+      b.box(0.035, 2.25, 0.07, sx * (hw + 0.008), 2.48, zDoor - 0.55, 0x4c535a);
+      b.box(0.035, 2.25, 0.07, sx * (hw + 0.008), 2.48, zDoor + 0.55, 0x4c535a);
+      b.box(0.035, 0.07, 1.1, sx * (hw + 0.008), 3.6, zDoor, 0x4c535a);
+      b.box(0.05, 0.07, 0.28, sx * (hw + 0.03), 2.5, zDoor + end * 0.32, 0xc8cdd2);
+      b.box(0.5, 0.07, 0.95, sx * (hw - 0.28), 1.0, zDoor, 0x2b3036);
+      // grab rails
+      for (const dz of [-0.62, 0.62]) {
+        b.cyl(0.025, 0.025, 1.9, 6, sx * (hw + 0.07), 2.5, zDoor + dz, 0xb7bdc4);
+      }
+    }
+    // RZD branding
+    sideDecal(decals, makeRzdLogo(2.3), sx, hw + 0.02, 2.78, 2.7);
+    sideDecal(decals, makeTextDecal('ЭП20-002', { color: '#e9edf0', font: 'italic 900 96px Arial', size: 1.5 }), sx, hw + 0.02, 3.3, -4.2);
+  }
+
+  // --- front / rear ends ---
+  for (const end of [-1, 1]) {
+    const zf = end * half;
+    // dark windshield mask
+    b.box(2.36, 0.86, 0.07, 0, 3.18, zf + end * 0.035, 0x161b20);
+    // split windscreen
+    for (const wx of [-0.58, 0.58]) {
+      glass.box(1.08, 0.72, 0.05, wx, 3.2, zf + end * 0.075, 0x0a1822, -0.12 * end, 0, 0);
+    }
+    b.box(0.075, 0.82, 0.09, 0, 3.2, zf + end * 0.08, 0x161b20);
+    // wipers
+    for (const wx of [-0.7, 0.7]) {
+      b.box(0.035, 0.72, 0.035, wx, 2.95, zf + end * 0.12, 0x101418, 0, 0, wx > 0 ? 0.5 : -0.5);
+    }
+    // lower light cluster mask
+    b.box(2.28, 0.56, 0.08, 0, 1.98, zf + end * 0.035, 0x1a1f24);
+    b.box(2.0, 0.06, 0.1, 0, 2.3, zf + end * 0.05, 0x33393f);
+    // cab roof marker
+    b.box(0.7, 0.14, 0.12, 0, 3.82, zf - end * 0.14, 0x1a1f24);
+    // anticlimber / buffer beam
+    b.box(w * 0.86, 0.28, 0.26, 0, 0.98, zf + end * 0.04, 0x22262b);
+    addBuffers(b, zf + end * 0.13, w * 0.86, 1.08);
+    // coupler + hoses
+    b.box(0.34, 0.32, 0.72, 0, 0.82, zf + end * 0.26, 0x1b1f23);
+    b.box(0.5, 0.16, 0.2, 0, 0.82, zf + end * 0.56, 0x22262b);
+    for (const hx of [-0.38, 0.38]) {
+      b.cyl(0.05, 0.05, 0.55, 6, hx, 0.98, zf + end * 0.24, 0x111417, 0.5, 0, 0);
+    }
+    // number plate
+    b.box(0.72, 0.16, 0.03, 0, 2.46, zf + end * 0.085, 0xe4e8ec);
+  }
+
+  // --- roof equipment ---
+  b.box(1.5, 0.14, L - 4.4, 0, 4.22, 0, RZD.roofDark);
+  b.box(1.15, 0.3, 2.0, 0, 4.38, 0, 0x40464d);
+  b.box(1.05, 0.26, 1.6, 0, 4.36, 1.75, 0x40464d);
+  b.box(1.05, 0.24, 1.5, 0, 4.35, -1.7, 0x40464d);
+  for (const zz of [-4.3, -2.6, 2.5, 4.2]) {
+    for (const sx of [-1, 1]) {
+      b.cyl(0.075, 0.1, 0.3, 8, sx * 1.02, 4.32, zz, 0x6b5b4b);
+    }
+  }
+  // horns
+  for (const sx of [-1, 1]) {
+    b.cyl(0.08, 0.12, 0.42, 8, sx * 0.62, 4.24, 6.7, 0x363c42, Math.PI / 2, 0, 0);
+    b.cyl(0.08, 0.12, 0.42, 8, sx * 0.62, 4.24, -6.7, 0x363c42, Math.PI / 2, 0, 0);
+  }
+
+  // --- bogies + wheels ---
+  for (const bz of [6.15, -6.15]) detailBogie(b, bz, [-1.9, 0, 1.9]);
+  const wheelData = [];
+  addWheels(wheelData, 6.15, [-1.9, 0, 1.9]);
+  addWheels(wheelData, -6.15, [-1.9, 0, 1.9]);
+
+  const bodyMesh = b.build(MAT.body);
+  const glassMesh = glass.build(MAT.glass);
+  group.add(bodyMesh, glassMesh, decals);
+
+  const wheels = makeWheels(wheelData);
+  group.add(wheels);
+
+  // two pantographs
+  const pantoA = makePantograph(0x2f353b, 1.12);
+  pantoA.position.set(0, 4.28, -3.4);
+  const pantoB = makePantograph(0x2f353b, 1.12);
+  pantoB.position.set(0, 4.28, 3.4);
+  group.add(pantoA, pantoB);
+
+  // lamps: head (front +z), tail (rear -z)
+  const head = makeLamps(group, [
+    { x: -0.86, y: 1.98, z: half + 0.085, r: 0.145 },
+    { x: 0.86, y: 1.98, z: half + 0.085, r: 0.145 },
+    { x: 0, y: 3.82, z: half - 0.07, r: 0.09 },
+  ], 0xfff2d0);
+  makeTaillights(group, [
+    { x: -0.86, y: 1.98, z: -half - 0.085 },
+    { x: 0.86, y: 1.98, z: -half - 0.085 },
+  ]);
+  // LED daytime running strips around the headlights (bloom picks these up)
+  for (const sx of [-1, 1]) {
+    const strip = new THREE.Mesh(
+      new THREE.BoxGeometry(0.5, 0.035, 0.05),
+      new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xf4f8ff, emissiveIntensity: 1.4, roughness: 0.3 })
+    );
+    strip.position.set(sx * 0.86, 2.17, half + 0.085);
+    group.add(strip);
+  }
+  const spot = new THREE.SpotLight(0xfff1cf, 0, 460, 0.42, 0.55, 1.2);
+  spot.position.set(0, 3.4, half - 0.5);
+  spot.target.position.set(0, 0.4, half + 90);
+  group.add(spot, spot.target);
+
+  group.userData = {
+    length: L, wheels, pantographs: [pantoA, pantoB], headLights: head, tailLights: [],
+    spotLights: [spot], cabZ: half - 2.2, cabType: 'ep1m', axles: 6,
+    mass: 129000, power: 7200, maxSpeed: 160,
+    bodyMesh, glassMesh, decals,
+  };
+  return group;
+}
+
+// Legacy EP1M body retained temporarily for reference; not exported.
+function _legacyEP1M(livery) {
   const group = new THREE.Group();
   const b = new PartBuilder();
   const glass = new PartBuilder();
@@ -398,7 +612,147 @@ function addPassengerDoors(b, glass, w, zs, livery) {
   }
 }
 
-function buildPassengerCar(type, livery) {
+// =====================================================================
+// Passenger cars — RZD grey body, red "firm" stripe, rounded roof, RZD logo
+// =====================================================================
+function buildPassengerCar(type, _livery) {
+  const group = new THREE.Group();
+  const b = new PartBuilder();
+  const glass = new PartBuilder();
+  const decals = new THREE.Group();
+  const cfg = {
+    plackart: { L: 24.5, win: 9, doors: [-10.3, 10.3], kind: 'std' },
+    coupe: { L: 24.5, win: 9, doors: [-10.3, 10.3], kind: 'std' },
+    sv: { L: 24.5, win: 8, doors: [-10.3, 10.3], kind: 'std' },
+    double: { L: 26.0, win: 10, doors: [-10.7, 10.7], kind: 'double' },
+    restaurant: { L: 24.5, win: 6, doors: [-10.3, 10.3], kind: 'restaurant' },
+    baggage: { L: 24.5, win: 3, doors: [-10.3, 10.3], kind: 'baggage' },
+  }[type] || { L: 24.5, win: 9, doors: [-10.3, 10.3], kind: 'std' };
+  const L = cfg.L, half = L / 2, w = 3.1, hw = w / 2, baseY = 1.05;
+  // Every passenger car wears the national RZD livery: grey body, red stripe and logo.
+  const body = 0x989fa6, accent = RZD.red;
+
+  // --- rounded lofted shell with chamfered ends ---
+  const section = PartBuilder.bodySection(w, baseY, 3.56, 4.3);
+  const stations = [
+    { z: -half, sx: 0.92, sy: 0.95 },
+    { z: -half + 0.28, sx: 0.98, sy: 0.988 },
+    { z: -half + 0.72, sx: 1, sy: 1 },
+    { z: half - 0.72, sx: 1, sy: 1 },
+    { z: half - 0.28, sx: 0.98, sy: 0.988 },
+    { z: half, sx: 0.92, sy: 0.95 },
+  ];
+  const paint = (x, y, z) => {
+    const az = Math.abs(z);
+    if (y > 4.1) return 0x5a6067;                        // silver-grey roof
+    if (az > half - 0.62 && y > 1.5) return accent;       // red end walls
+    if (cfg.kind === 'double') {
+      if ((y > 2.78 && y < 3.02) || (y > 4.02 && y < 4.12)) return accent;
+    } else if (y > 2.88 && y < 3.22) return accent;       // main waist stripe
+    if (y > 3.98 && y < 4.07 && az < half - 0.72) return accent; // thin upper line
+    if (y < 1.42) return 0x262b30;                        // underframe shadow
+    return body;
+  };
+  b.loft(section, stations, paint, baseY);
+
+  // underframe
+  b.box(w - 0.3, 0.44, L - 1.4, 0, 0.9, 0, 0x202429);
+  b.box(2.1, 0.55, 3.4, 0, 0.72, -2.2, 0x2b3035);
+  b.box(1.8, 0.45, 2.2, 0, 0.7, 1.9, 0x2b3035);
+  b.cyl(0.28, 0.28, 1.6, 10, 1.05, 0.64, 4.2, 0x343a40, 0, 0, 0);
+  b.box(0.9, 0.42, 1.8, -0.9, 0.68, 4.3, 0x30363c);
+
+  // --- side windows, frames, doors ---
+  for (const sx of [-1, 1]) {
+    // subtle corrugation lines on the lower body
+    for (const yy of [1.58, 1.78, 2.58]) {
+      b.box(0.024, 0.09, L - 2.0, sx * (hw + 0.004), yy, 0, 0x848b92);
+    }
+    const zMin = -half + 2.1, zMax = half - 2.1;
+    if (cfg.kind === 'double') {
+      for (let i = 0; i < cfg.win; i++) {
+        const z = zMin + 0.5 + i * ((zMax - zMin - 1.0) / (cfg.win - 1));
+        for (const yy of [3.66, 2.24]) {
+          b.box(0.05, 0.7, 0.98, sx * (hw - 0.012), yy, z, 0x2e343a);
+          glass.box(0.045, 0.58, 0.86, sx * (hw + 0.014), yy, z, 0x0a1620);
+        }
+      }
+    } else if (cfg.kind === 'restaurant') {
+      for (let i = 0; i < cfg.win; i++) {
+        const z = -half + 3.3 + i * ((L - 6.6) / (cfg.win - 1));
+        b.box(0.05, 1.04, 1.72, sx * (hw - 0.012), 3.4, z, 0x2e343a);
+        glass.box(0.045, 0.9, 1.58, sx * (hw + 0.014), 3.4, z, 0x0a1620);
+      }
+    } else if (cfg.kind === 'baggage') {
+      for (let i = 0; i < cfg.win; i++) {
+        const z = -3.2 + i * 3.2;
+        b.box(0.05, 0.72, 1.1, sx * (hw - 0.012), 3.62, z, 0x2e343a);
+        glass.box(0.045, 0.58, 0.96, sx * (hw + 0.014), 3.62, z, 0x0a1620);
+      }
+    } else {
+      for (let i = 0; i < cfg.win; i++) {
+        const z = -half + 3.0 + i * ((L - 6.0) / Math.max(1, cfg.win - 1));
+        b.box(0.05, 0.78, 1.14, sx * (hw - 0.012), 3.62, z, 0x2e343a);
+        glass.box(0.045, 0.64, 1.0, sx * (hw + 0.014), 3.62, z, 0x0a1620);
+      }
+    }
+    // doors
+    for (const z of cfg.doors) {
+      b.box(0.06, 2.3, 1.2, sx * (hw + 0.004), 2.42, z, 0x848b92);
+      b.box(0.075, 2.36, 0.07, sx * (hw + 0.008), 2.42, z - 0.63, 0x4a5158);
+      b.box(0.075, 2.36, 0.07, sx * (hw + 0.008), 2.42, z + 0.63, 0x4a5158);
+      b.box(0.075, 0.07, 1.33, sx * (hw + 0.008), 3.6, z, 0x4a5158);
+      b.box(0.085, 0.7, 0.78, sx * (hw + 0.01), 3.24, z, 0x2e343a);
+      glass.box(0.08, 0.56, 0.64, sx * (hw + 0.016), 3.24, z, 0x0a1620);
+      b.box(0.08, 0.07, 0.26, sx * (hw + 0.03), 2.45, z + (z > 0 ? -0.42 : 0.42), 0xc8cdd2);
+      b.box(0.55, 0.08, 1.16, sx * (hw - 0.34), 1.0, z, 0x272c31);
+      // red accent panel on the door sill
+      b.box(0.03, 0.24, 1.16, sx * (hw + 0.045), 1.66, z, accent);
+    }
+    // RZD logo on the grey lower body
+    sideDecal(decals, makeRzdLogo(1.55), sx, hw + 0.018, 2.24, -5.8);
+    sideDecal(decals, makeTextDecal('001', { color: '#f0f2f4', font: 'bold 150px Arial', size: 0.8, italic: 0 }), sx, hw + 0.018, 1.72, half - 3.4);
+  }
+
+  // --- gangway bellows + buffers at both ends ---
+  for (const end of [-1, 1]) {
+    const ze = end * half;
+    b.box(1.55, 2.45, 0.5, 0, 2.5, ze + end * 0.16, 0x1b1f23);
+    for (let i = 0; i < 4; i++) {
+      b.box(1.62, 2.5, 0.08, 0, 2.5, ze + end * (0.02 + i * 0.12), 0x2a3035);
+    }
+    b.box(1.9, 0.34, 0.3, 0, 0.94, ze - end * 0.04, 0x202429);
+    addBuffers(b, ze + end * 0.1, w * 0.84, 1.06);
+    b.box(0.32, 0.3, 0.55, 0, 0.78, ze + end * 0.22, 0x1a1e22);
+    // red end stripe continues across the end wall
+    b.box(2.2, 0.34, 0.05, 0, 3.05, ze + end * 0.014, accent);
+  }
+
+  // --- roof equipment ---
+  b.box(1.6, 0.16, L - 3.4, 0, 4.3, 0, 0x4c535a);
+  b.box(1.15, 0.34, 2.4, 0, 4.46, -3.6, 0x6a7178);
+  b.box(1.05, 0.3, 1.8, 0, 4.44, 3.1, 0x6a7178);
+  b.cyl(0.16, 0.16, 0.22, 10, 0, 4.46, 0, 0x4a5158);
+  for (const zz of [-6.2, 6.2]) b.box(0.8, 0.12, 0.8, 0, 4.32, zz, 0x434a51);
+
+  // --- bogies + wheels ---
+  for (const bz of [half - 3.5, -half + 3.5]) detailBogie(b, bz, [-1.25, 1.25], 0x22262b, 0.76, 0.46, 0.82);
+  const wheelData = [];
+  addWheels(wheelData, half - 3.5, [-1.25, 1.25]);
+  addWheels(wheelData, -half + 3.5, [-1.25, 1.25]);
+
+  const bodyMesh = b.build(MAT.body);
+  const glassMesh = glass.build(MAT.glass);
+  group.add(bodyMesh, glassMesh, decals);
+  const wheels = makeWheels(wheelData);
+  group.add(wheels);
+
+  group.userData = { length: L, wheels, pantographs: [], doors: [], type, bodyMesh, glassMesh, decals };
+  return group;
+}
+
+// Legacy flat-sided passenger car retained for reference; not exported.
+function _legacyPassengerCar(type, livery) {
   const group = new THREE.Group();
   const b = new PartBuilder();
   const glass = new PartBuilder();

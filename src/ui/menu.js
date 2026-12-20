@@ -70,7 +70,7 @@ export class Menu {
     this.state = {
       mode: 'free',
       locoKind: 'ep1m',
-      livery: 'red',
+      livery: 'rzd',
       carType: 'mixed',
       carCount: 10,
       from: 'murmansk',
@@ -162,8 +162,10 @@ export class Menu {
     const parts = [loco];
     let total = locoLen;
     let z = locoLen / 2;
+    const rzdCars = LIVERIES.rzd;
     for (const kind of cars) {
-      const c = buildCar(kind, livery);
+      const isPassengerCar = ['plackart', 'coupe', 'sv', 'double', 'restaurant', 'baggage'].includes(kind);
+      const c = buildCar(kind, isPassengerCar ? rzdCars : livery);
       const len = c.userData.length;
       c.position.z = -(z + len / 2);
       z += len; total += len;
@@ -282,7 +284,7 @@ export class Menu {
 
   applyMode(mode) {
     const s = this.state;
-    if (mode === 'passenger') { s.locoKind = 'ep1m'; s.livery = 'red'; s.carType = 'mixed'; s.carCount = Math.max(6, Math.min(s.carCount, 16)); }
+    if (mode === 'passenger') { s.locoKind = 'ep1m'; s.livery = 'rzd'; s.carType = 'mixed'; s.carCount = Math.max(6, Math.min(s.carCount, 16)); }
     else if (mode === 'freight') { if (s.locoKind === 'ep1m' || s.locoKind === 'ed9m') { s.locoKind = 'vl80'; s.livery = 'green'; } s.carType = 'mixed'; s.carCount = Math.max(8, Math.min(s.carCount, 24)); }
     else if (mode === 'suburban') { s.locoKind = 'ed9m'; s.livery = 'emu'; s.from = 'murmansk'; s.to = 'kandalaksha'; s.carCount = 6; s.carType = 'emu'; }
     else if (mode === 'free' && s.locoKind === 'ed9m') { /* keep emu free ride */ }

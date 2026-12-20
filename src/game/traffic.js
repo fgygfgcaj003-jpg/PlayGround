@@ -44,7 +44,7 @@ export class Traffic {
       if (i === Math.floor(n / 2) && rnd() < 0.6) cars.push('restaurant');
       else cars.push(pool[Math.floor(rnd() * pool.length)]);
     }
-    return { loco: 'ep1m', livery: rnd() < 0.7 ? 'red' : LIVERIES_AI[Math.floor(rnd() * LIVERIES_AI.length)], cars };
+    return { loco: 'ep1m', livery: rnd() < 0.6 ? 'rzd' : rnd() < 0.5 ? 'red' : LIVERIES_AI[Math.floor(rnd() * LIVERIES_AI.length)], cars };
   }
 
   _stopsFor(s0, dir, kind, maxDist = 90000) {

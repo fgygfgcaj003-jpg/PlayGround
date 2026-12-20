@@ -63,7 +63,8 @@ export class Train {
     let mass = locoDef.mass;
     let idx = 1;
     for (const kind of cars) {
-      const g = buildCar(kind, livery);
+      const isPassengerCar = ['plackart', 'coupe', 'sv', 'double', 'restaurant', 'baggage'].includes(kind);
+      const g = buildCar(kind, isPassengerCar ? LIVERIES.rzd : livery);
       const len = g.userData.length;
       // EMU intermediate cab cars can point either way; rear 'head' is flipped
       const flip = locoKind === 'ed9m' && kind === 'head';

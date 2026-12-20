@@ -8,10 +8,117 @@ const _v = new THREE.Vector3();
 const _s = new THREE.Vector3(1, 1, 1);
 const _color = new THREE.Color();
 
+// Shared environment uniforms for the train window / paint shaders. SkySystem updates these
+// every frame so the clearcoat sheen and window reflections match the weather and time of day.
+export const TRAIN_ENV = {
+  uSunDir: { value: new THREE.Vector3(0.3, 0.7, 0.2) },
+  uSunColor: { value: new THREE.Color(0xfff1d4) },
+  uSkyTop: { value: new THREE.Color(0x2f6fb8) },
+  uSkyHor: { value: new THREE.Color(0xb9d2e6) },
+  uNight: { value: 0 },
+  uWet: { value: 0 },
+};
+
+export function updateTrainEnv({ sunDir, sunColor, skyTop, skyHor, night, wet }) {
+  if (sunDir) TRAIN_ENV.uSunDir.value.copy(sunDir);
+  if (sunColor) TRAIN_ENV.uSunColor.value.copy(sunColor);
+  if (skyTop) TRAIN_ENV.uSkyTop.value.copy(skyTop);
+  if (skyHor) TRAIN_ENV.uSkyHor.value.copy(skyHor);
+  if (night !== undefined) TRAIN_ENV.uNight.value = night;
+  if (wet !== undefined) TRAIN_ENV.uWet.value = wet;
+}
+
+// Glossy railway paint: vertex-coloured physical material with a procedural clearcoat shader
+// (fresnel sheen + rain/grime streaks along the lower body, wetter when the weather is rainy).
+function makePaintMaterial() {
+  const mat = new THREE.MeshPhysicalMaterial({
+    vertexColors: true,
+    roughness: 0.36,
+    metalness: 0.42,
+    clearcoat: 0.65,
+    clearcoatRoughness: 0.2,
+  });
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uWet = TRAIN_ENV.uWet;
+    shader.uniforms.uSkyTop = TRAIN_ENV.uSkyTop;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vObjPos;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvObjPos = position;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+        varying vec3 vObjPos;
+        uniform float uWet;
+        uniform vec3 uSkyTop;`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        {
+          // dark grime creeping up from the underframe + vertical rain streaks
+          float low = smoothstep(2.05, 0.85, vObjPos.y);
+          float streak = 0.5 + 0.5 * sin(vObjPos.z * 2.9 + sin(vObjPos.x * 9.0) * 1.7);
+          float grime = low * 0.2 + smoothstep(2.9, 1.2, vObjPos.y) * streak * (0.05 + uWet * 0.1);
+          diffuseColor.rgb *= 1.0 - grime;
+        }`)
+      .replace('#include <opaque_fragment>', `{
+          // cool sky-coloured fresnel rim, stronger when the body is wet
+          vec3 vn = normalize(vNormal);
+          vec3 vv = normalize(vViewPosition);
+          float fres = pow(1.0 - clamp(dot(vn, vv), 0.0, 1.0), 3.0);
+          outgoingLight += mix(vec3(0.55, 0.68, 0.88), uSkyTop, 0.5) * fres * (0.32 + uWet * 0.45);
+        }
+        #include <opaque_fragment>`);
+  };
+  mat.customProgramCacheKey = () => 'rzd-train-paint-v1';
+  return mat;
+}
+
+// Reflective glazing: reflects the procedural sky gradient and sun/specular with fresnel,
+// plus a warm interior glow at night.
+function makeGlassMaterial() {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uSunDir: TRAIN_ENV.uSunDir,
+      uSunColor: TRAIN_ENV.uSunColor,
+      uSkyTop: TRAIN_ENV.uSkyTop,
+      uSkyHor: TRAIN_ENV.uSkyHor,
+      uNight: TRAIN_ENV.uNight,
+    },
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    vertexShader: `
+      varying vec3 vWorldPos;
+      varying vec3 vWorldNormal;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        vWorldNormal = mat3(modelMatrix) * normal;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }`,
+    fragmentShader: `
+      varying vec3 vWorldPos;
+      varying vec3 vWorldNormal;
+      uniform vec3 uSunDir, uSunColor, uSkyTop, uSkyHor;
+      uniform float uNight;
+      void main() {
+        vec3 N = normalize(vWorldNormal);
+        vec3 V = normalize(cameraPosition - vWorldPos);
+        if (dot(N, V) < 0.0) N = -N;
+        vec3 R = reflect(-V, N);
+        float up = clamp(R.y * 0.5 + 0.5, 0.0, 1.0);
+        vec3 sky = mix(uSkyHor, uSkyTop, pow(up, 0.65));
+        float fres = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 3.0);
+        float spec = pow(max(dot(R, normalize(uSunDir)), 0.0), 180.0) * 3.0;
+        vec3 col = mix(vec3(0.016, 0.03, 0.045), sky, 0.32 + fres * 0.68);
+        col += uSunColor * spec;
+        col += vec3(1.0, 0.72, 0.4) * uNight * (0.1 + fres * 0.35);
+        gl_FragColor = vec4(col, 0.74 + fres * 0.24);
+      }`,
+  });
+}
+
 export const MAT = {
-  body: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.46, metalness: 0.32 }),
+  body: makePaintMaterial(),
   matte: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, metalness: 0.06 }),
-  glass: new THREE.MeshStandardMaterial({ color: 0x0c1a26, roughness: 0.06, metalness: 0.85, transparent: true, opacity: 0.86 }),
+  glass: makeGlassMaterial(),
   darkGlass: new THREE.MeshStandardMaterial({ color: 0x060d14, roughness: 0.12, metalness: 0.7 }),
   steel: new THREE.MeshStandardMaterial({ color: 0x3a3f45, roughness: 0.5, metalness: 0.8 }),
   wheel: new THREE.MeshStandardMaterial({ color: 0x24282c, roughness: 0.62, metalness: 0.55 }),
@@ -30,12 +137,90 @@ export class PartBuilder {
     if (matrix) g.applyMatrix4(matrix);
     const n = g.attributes.position.count;
     const arr = new Float32Array(n * 3);
-    _color.set(color);
-    for (let i = 0; i < n; i++) { arr[i * 3] = _color.r; arr[i * 3 + 1] = _color.g; arr[i * 3 + 2] = _color.b; }
+    if (typeof color === 'function') {
+      // Per-vertex procedural paint: colour may vary across the surface (stripes, noses, roofs).
+      const p = g.attributes.position;
+      for (let i = 0; i < n; i++) {
+        const c = color(p.getX(i), p.getY(i), p.getZ(i));
+        _color.set(c);
+        arr[i * 3] = _color.r; arr[i * 3 + 1] = _color.g; arr[i * 3 + 2] = _color.b;
+      }
+    } else {
+      _color.set(color);
+      for (let i = 0; i < n; i++) { arr[i * 3] = _color.r; arr[i * 3 + 1] = _color.g; arr[i * 3 + 2] = _color.b; }
+    }
     g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
     g.deleteAttribute('uv'); g.deleteAttribute('uv1'); g.deleteAttribute('tangent');
     this.geos.push(g);
     return this;
+  }
+
+  // Loft a closed cross-section [[x,y],...] along Z through a list of stations. Each station
+  // is { z, sx, sy, dy } — scaling lets us sculpt rounded noses, raked cab fronts and tails.
+  // A colour function (x,y,z) paints stripes / ends directly into vertex colours.
+  loft(section, stations, color, baseY = 1.1) {
+    const n = section.length;
+    const m = stations.length;
+    const pos = [];
+    const idx = [];
+    for (let j = 0; j < m; j++) {
+      const st = stations[j];
+      const sx = st.sx ?? 1, sy = st.sy ?? 1, dy = st.dy ?? 0;
+      for (let i = 0; i < n; i++) {
+        const [x, y] = section[i];
+        pos.push(x * sx, baseY + (y - baseY) * sy + dy, st.z);
+      }
+    }
+    for (let j = 0; j < m - 1; j++) {
+      for (let i = 0; i < n; i++) {
+        const a = j * n + i, b = j * n + (i + 1) % n;
+        const c = (j + 1) * n + i, d = (j + 1) * n + (i + 1) % n;
+        idx.push(a, b, c, b, d, c);
+      }
+    }
+    // end caps (fan around the centroid of each end ring)
+    for (const end of [0, m - 1]) {
+      let cx = 0, cy = 0;
+      for (let i = 0; i < n; i++) { cx += pos[(end * n + i) * 3]; cy += pos[(end * n + i) * 3 + 1]; }
+      cx /= n; cy /= n;
+      const ci = pos.length / 3;
+      pos.push(cx, cy, stations[end].z);
+      for (let i = 0; i < n; i++) {
+        const a = end * n + i, b = end * n + (i + 1) % n;
+        if (end === 0) idx.push(ci, b, a);
+        else idx.push(ci, a, b);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    // Weld normals across the caps/rim for smooth shading, then hand off the indexed -> non-indexed
+    // conversion to add() with our procedural colour function.
+    if (g.index && g.attributes.normal) {
+      // toNonIndexed in add() preserves the computed smooth normals.
+    }
+    return this.add(g, color);
+  }
+
+  // Rounded body cross-section with a soft roof arc. Returns points ordered around the loop.
+  static bodySection(w, yBottom = 1.08, ySide = 3.45, yTop = 4.26, shoulder = 0.55) {
+    const hw = w / 2;
+    const pts = [];
+    pts.push([hw * 0.94, yBottom]);
+    pts.push([hw, yBottom + 0.25]);
+    pts.push([hw, ySide]);
+    // roof shoulder arcs over to the crown
+    const steps = 6;
+    for (let i = 1; i <= steps; i++) {
+      const a = (i / steps) * Math.PI * 0.5;
+      const x = hw * (1 - Math.pow(Math.sin(a), 1.35) * 0.94);
+      const y = ySide + (yTop - ySide) * Math.pow(Math.sin(a), 0.85);
+      pts.push([x, y]);
+    }
+    // mirror down the other side (skip the crown duplicate)
+    for (let i = pts.length - 2; i >= 0; i--) pts.push([-pts[i][0], pts[i][1]]);
+    return pts;
   }
 
   _mat(x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
@@ -218,6 +403,67 @@ export function addHeadlight(group, x, y, z, color = 0xfff4cf, radius = 0.16) {
 
 export function createWheelSet(wheelRadius = 0.46) {
   return { wheelRadius, data: [] };
+}
+
+// ---------------------------------------------------------------------------
+// Texture decals (RZD branding, locomotive/car numbers). Drawn to canvas so the
+// game stays fully self-contained with no external image assets.
+// ---------------------------------------------------------------------------
+function canvasTexture(w, h, draw) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const ctx = c.getContext('2d');
+  draw(ctx, w, h);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}
+
+export function makeTextDecal(text, opts = {}) {
+  const { color = '#e01b24', font = 'italic 900 150px Arial', w = 512, h = 256, size = 1.6, italic = 0.18 } = opts;
+  const tex = canvasTexture(w, h, (ctx) => {
+    ctx.clearRect(0, 0, w, h);
+    ctx.save();
+    ctx.translate(w / 2, h / 2);
+    ctx.transform(1, 0, -italic, 1, 0, 0);
+    ctx.fillStyle = color;
+    ctx.font = font;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, 0, 8);
+    ctx.restore();
+  });
+  const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: true });
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(size, size * (h / w)), mat);
+  mesh.renderOrder = 2;
+  return mesh;
+}
+
+export function makeRzdLogo(size = 2.5) {
+  const tex = canvasTexture(512, 256, (ctx, w, h) => {
+    ctx.clearRect(0, 0, w, h);
+    ctx.save();
+    ctx.translate(w / 2, h / 2 - 4);
+    ctx.transform(1, 0, -0.2, 1, 0, 0);
+    ctx.fillStyle = '#e3222b';
+    ctx.font = 'italic 900 150px Arial, sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('РЖД', 0, 0);
+    // signature sweeping underline of the RZD mark
+    ctx.beginPath();
+    ctx.moveTo(-196, 78);
+    ctx.bezierCurveTo(-70, 52, 80, 52, 198, 22);
+    ctx.lineTo(198, 44);
+    ctx.bezierCurveTo(80, 76, -70, 84, -196, 104);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  });
+  const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: true });
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(size, size * 0.5), mat);
+  mesh.renderOrder = 2;
+  return mesh;
 }
 
 export function addWheel(set, x, y, z) {
