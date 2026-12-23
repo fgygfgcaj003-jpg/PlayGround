@@ -28,12 +28,79 @@ export const HELI_LAUNCH_LIMITS = {
 
 const MISSILE_NAMES = ['ptur', 'rocket', 'rpg', 'atgm'];
 
+// Дистанция боевого патрулирования Ми-24: вертолёт держит противника на расстоянии,
+// не заходит в упор и атакует ПТУР только на коротком заходе с дистанции.
+export const HELI_STANDOFF = {
+  minRange: 58,     // ближе не подлетать
+  orbitRange: 80,   // рабочая дистанция барражирования
+  maxRange: 104,    // дальше — подтягиваемся
+  attackBreak: 58,  // аварийный отворот, если цель сама приблизилась
+  altitude: 38,
+  lockRange: 165,
+};
+
+// Разбиение геометрии на части по треугольникам (для отрыва лопастей и хвоста).
+function partitionGeometry(geom, classify) {
+  const pos = geom.attributes.position, norm = geom.attributes.normal, uv = geom.attributes.uv;
+  const idx = geom.index;
+  const count = idx ? idx.count : pos.count;
+  const buckets = new Map();
+  const get = key => {
+    let b = buckets.get(key);
+    if (!b) { b = { pos: [], norm: [], uv: [] }; buckets.set(key, b); }
+    return b;
+  };
+  for (let i = 0; i < count; i += 3) {
+    const ia = idx ? idx.getX(i) : i, ib = idx ? idx.getX(i + 1) : i + 1, ic = idx ? idx.getX(i + 2) : i + 2;
+    const ax = pos.getX(ia), ay = pos.getY(ia), az = pos.getZ(ia);
+    const bx = pos.getX(ib), by = pos.getY(ib), bz = pos.getZ(ib);
+    const cx = pos.getX(ic), cy = pos.getY(ic), cz = pos.getZ(ic);
+    const key = classify((ax + bx + cx) / 3, (ay + by + cy) / 3, (az + bz + cz) / 3);
+    if (key === null || key === undefined) continue;
+    const b = get(key);
+    const ids = [ia, ib, ic];
+    for (const id of ids) {
+      b.pos.push(pos.getX(id), pos.getY(id), pos.getZ(id));
+      if (norm) b.norm.push(norm.getX(id), norm.getY(id), norm.getZ(id));
+      if (uv) b.uv.push(uv.getX(id), uv.getY(id));
+    }
+  }
+  const out = new Map();
+  for (const [key, b] of buckets) {
+    if (!b.pos.length) continue;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(b.pos, 3));
+    if (b.norm.length) g.setAttribute('normal', new THREE.Float32BufferAttribute(b.norm, 3));
+    else g.computeVertexNormals();
+    if (b.uv.length) g.setAttribute('uv', new THREE.Float32BufferAttribute(b.uv, 2));
+    out.set(key, g);
+  }
+  return out;
+}
+
+// Фаза 5-лопастного винта: определяем ориентацию лопастей, чтобы резать по осям.
+function rotorBladePhase(geom, blades = 5, minR = 1.6) {
+  const pos = geom.attributes.position;
+  let re = 0, im = 0;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), z = pos.getZ(i);
+    const r = Math.hypot(x, z);
+    if (r < minR) continue;
+    const th = Math.atan2(x, z);
+    re += r * Math.cos(blades * th);
+    im += r * Math.sin(blades * th);
+  }
+  if (Math.hypot(re, im) < 1e-3) return 0;
+  return Math.atan2(im, re) / blades;
+}
+
 export class VehicleSystem {
   constructor(ctx) {
     this.ctx = ctx;
     this.helis = [];
     this.btrs = [];
     this.rockets = [];
+    this.debris = [];
     this.ready = false;
     this._tmpA = V3(); this._tmpB = V3(); this._tmpC = V3(); this._tmpQ = new THREE.Quaternion();
     this._init();
@@ -68,10 +135,11 @@ export class VehicleSystem {
       rotorAngle: 0, tailAngle: 0, rotorSpeed: 0,
       turretYaw: 0, turretPitch: 0, turretAim: false,
       route: [[-52, -58], [-6, -70], [46, -42], [70, 6], [46, 50], [-2, 62], [-50, 44], [-72, 0], [-52, -40]],
-      routeIdx: 0, target: null, targetT: 0, attackState: 'patrol', attackT: 0, attackSide: 1, attackBank: 0,
+      routeIdx: 0, target: null, targetT: 0, attackState: 'patrol', attackT: 0, attackSide: 1, attackBank: 0, attackPassCd: 0,
       missileAmmo: 4, missileCd: 0, missileSalvo: 0, lastLaunchCheck: null,
       burstLeft: 0, nextShot: 0, fireCooldown: 0, lastShotT: -9, smokeT: 0, lastHitBy: null, lastDamageT: -99,
-      fallSpin: 0, pad, isGLB: false, hitMeshes: [], marker: null, wreckT: 0, spinT: 0,
+      fallSpin: 0, spinYaw: 0, pad, isGLB: false, hitMeshes: [], marker: null, wreckT: 0, spinT: 0,
+      _debrisSpawned: false, _debrisState: null,
     };
     this._bindParts(heli, parts, false);
     this.helis.push(heli);
@@ -211,8 +279,8 @@ export class VehicleSystem {
       heli.vel.x *= Math.pow(.6, dt); heli.vel.z *= Math.pow(.6, dt);
       heli.pos.addScaledVector(heli.vel, dt);
       heli.roll += heli.fallSpin * dt;
-      heli.pitch = damp(heli.pitch, .32, 1.2, dt);
-      heli.yaw += .7 * dt * heli.attackSide;
+      heli.pitch = damp(heli.pitch, .32 + .1 * Math.sin(heli.stateT * 5.5), 1.2, dt);
+      heli.yaw += (heli.spinYaw || .8) * dt;
       g.rotation.set(heli.pitch, heli.yaw, heli.roll);
       g.updateMatrixWorld(true);
       heli.rotorAngle += 18 * dt; heli.tailAngle += 26 * dt;
@@ -244,6 +312,7 @@ export class VehicleSystem {
     // пилот мёртв — машина неуправляема
     if (!heli.crew.pilot.alive) {
       heli.state = 'falling'; heli.stateT = 0; heli.fallSpin = rand(1.2, 2.2) * choose([-1, 1]);
+      heli.spinYaw = rand(.9, 1.6) * Math.sign(heli.fallSpin || 1);
       heli.vel.set(Math.sin(heli.yaw) * 5, -1, Math.cos(heli.yaw) * 5);
       this.ctx.banner?.('ПИЛОТ Ми-24 МЁРТВ', 'ВЕРТОЛЁТ ТЕРЯЕТ УПРАВЛЕНИЕ', 'blue', 2400);
       this.ctx.radioSay?.('СОКОЛ', 'Пилот вертолёта готов! Машина падает!', .96, 1.12);
@@ -259,9 +328,9 @@ export class VehicleSystem {
       let best = null, bestScore = -1e9;
       for (const e of enemies) {
         const d = Math.hypot(e.pos.x - heli.pos.x, e.pos.z - heli.pos.z);
-        if (d > 150) continue;
+        if (d > HELI_STANDOFF.lockRange) continue;
         if (!this.ctx.hasLOS(heli.pos.x, heli.pos.z, e.pos.x, e.pos.z)) continue;
-        let score = 150 - d;
+        let score = 160 - d;
         // предпочтение скоплениям и точкам захвата
         let near = 0;
         for (const o of enemies) if (o !== e && Math.hypot(o.pos.x - e.pos.x, o.pos.z - e.pos.z) < 12) near++;
@@ -270,60 +339,104 @@ export class VehicleSystem {
       }
       heli.target = best;
       if (best && heli.attackState === 'patrol' && heli.pos.distanceTo(heli.pad ? V3(heli.pad.x, 2.6, heli.pad.z) : heli.pos) > 18) {
-        heli.attackState = 'dive'; heli.attackT = 0; heli.attackSide = choose([-1, 1]);
+        const d0 = Math.hypot(heli.pos.x - best.pos.x, heli.pos.z - best.pos.z);
+        heli.attackState = d0 < HELI_STANDOFF.minRange - 8 ? 'extend' : 'orbit';
+        heli.attackT = 0; heli.attackSide = choose([-1, 1]); heli.attackPassCd = rand(.5, 1.4);
       }
       if (!best && heli.attackState !== 'patrol') { heli.attackState = 'patrol'; heli.attackT = 0; }
     }
 
-    // --- навигация: маршрут или атака ---
+    // --- навигация: маршрут, барражирование на дистанции или короткий заход ---
     const pad = heli.pad || { x: 62, z: -52 };
     const onPad = Math.hypot(heli.pos.x - pad.x, heli.pos.z - pad.z) < 13 && heli.pos.y < 22;
     let desiredYaw = heli.yaw, desiredPitch = 0, desiredRoll = 0, desiredAlt = 36, speed = 15;
+    let orbitVel = null, extendVel = null;
     heli.attackBank = 0;
 
     if (heli.target && heli.target.alive && !onPad) {
       const tx = heli.target.pos.x, tz = heli.target.pos.z;
-      const dx = tx - heli.pos.x, dz = tz - heli.pos.z;
-      const horiz = Math.hypot(dx, dz) || 1;
-      if (heli.attackState === 'patrol') heli.attackState = 'dive';
+      const rx = heli.pos.x - tx, rz = heli.pos.z - tz;
+      const radial = Math.hypot(rx, rz) || 1;
+      const ux = rx / radial, uz = rz / radial;
+      const yawToTarget = Math.atan2(-rx, -rz);
+      const orbitR = HELI_STANDOFF.orbitRange + Math.sin(S.time * .37) * 6;
+      const side = heli.attackSide;
+      if (heli.attackState === 'patrol') {
+        heli.attackState = radial < HELI_STANDOFF.minRange - 8 ? 'extend' : 'orbit';
+        heli.attackT = 0; heli.attackPassCd = rand(.5, 1.4); heli.attackSide = choose([-1, 1]);
+      }
       heli.attackT += dt;
-      if (heli.attackState === 'dive') {
-        // заход на цель с креном и пикированием
-        const lead = 14;
-        const txp = tx + Math.sin(heli.yaw) * lead * .2, tzp = tz + Math.cos(heli.yaw) * lead * .2;
-        desiredYaw = Math.atan2(txp - heli.pos.x, tzp - heli.pos.z);
-        const startAlt = 34, endAlt = 15;
-        const k = clamp(horiz / 70, 0, 1);
-        desiredAlt = lerp(endAlt, startAlt, k);
-        desiredPitch = k < .75 ? 0.2 : 0.12;
-        // принудительный крен в сторону захода (чтобы ракеты можно было пускать только в наклоне)
-        const yawErr = wrapPi(desiredYaw - heli.yaw);
-        const forcedBank = heli.attackSide * .36;
-        desiredRoll = clamp(-yawErr * 1.15 + forcedBank, -.95, .95);
-        speed = 21;
-        // запуск ракет только при выполнении условия наклона
+      heli.attackPassCd = Math.max(0, (heli.attackPassCd || 0) - dt);
+      desiredAlt = HELI_STANDOFF.altitude + Math.sin(S.time * .3) * 2;
+
+      // цель сама подошла слишком близко — немедленно отворот на дистанцию
+      if (heli.attackState === 'orbit' && radial < HELI_STANDOFF.minRange - 8) {
+        heli.attackState = 'extend'; heli.attackT = 0;
+      }
+
+      if (heli.attackState === 'orbit') {
+        // барражирование по кругу радиуса ~80 м: нос идёт по касательной с доворотом к цели,
+        // скорость стабилизируется по радиусу, чтобы не приближаться к противнику
+        const phi = Math.atan2(rx, rz);
+        const nphi = phi + heli.attackSide * 0.42;
+        const Rlead = clamp(orbitR, HELI_STANDOFF.minRange, HELI_STANDOFF.maxRange);
+        const px = tx + Math.sin(nphi) * Rlead, pz = tz + Math.cos(nphi) * Rlead;
+        desiredYaw = Math.atan2(px - heli.pos.x, pz - heli.pos.z);
+        desiredPitch = 0.02;
+        speed = 15;
+        const tangX = heli.attackSide * uz, tangZ = -heli.attackSide * ux;
+        const vRad = -clamp((radial - orbitR) * 0.55, -12, 12);
+        const tangSpeed = radial < HELI_STANDOFF.minRange ? 7 : 14;
+        let ox = tangX * tangSpeed + ux * vRad;
+        let oz = tangZ * tangSpeed + uz * vRad;
+        if (radial < HELI_STANDOFF.minRange) {
+          const push = (HELI_STANDOFF.minRange - radial) * 1.25 + 4;
+          ox += ux * push; oz += uz * push;
+        }
+        orbitVel = { x: ox, z: oz };
+        // короткий заход на пуск ПТУР только с дальней дистанции
+        if (heli.missileAmmo > 0 && heli.missileCd <= 0 && heli.attackPassCd <= 0 &&
+            radial >= HELI_STANDOFF.minRange && radial <= HELI_STANDOFF.maxRange) {
+          heli.attackState = 'attack'; heli.attackT = 0; heli.missileSalvo = 0;
+        }
+      } else if (heli.attackState === 'attack') {
+        // заход на пуск: доворот на цель, крен и пикирование (условия пуска ПТУР)
+        desiredYaw = yawToTarget;
+        desiredPitch = 0.14;
+        const errToT = wrapPi(yawToTarget - heli.yaw);
+        desiredRoll = -(Math.abs(errToT) < 0.12 ? side : Math.sign(errToT)) * 0.36;
+        desiredAlt = 33;
+        speed = 17;
+        heli.attackBank = desiredRoll;
         const dist3 = Math.hypot(tx - heli.pos.x, (heli.target.y || 1.2) - heli.pos.y, tz - heli.pos.z);
-        if (heli.missileAmmo > 0 && heli.missileCd <= 0 && dist3 > 18 && horiz < 120) {
+        if (heli.missileAmmo > 0 && heli.missileCd <= 0 && dist3 > 28) {
           const chk = this.canLaunchMissiles(heli);
           if (chk.ok) {
             this.heliTryLaunch(heli);
             heli.missileSalvo++;
-            if (heli.missileSalvo >= 2 || horiz < 34) {
-              heli.attackState = 'pull'; heli.attackT = 0; heli.missileSalvo = 0;
-            }
+            heli.attackState = 'extend'; heli.attackT = 0; heli.attackPassCd = rand(2.6, 3.8);
           }
         }
-        if (heli.attackT > 4.2) { heli.attackState = 'pull'; heli.attackT = 0; heli.missileSalvo = 0; }
+        if (heli.attackState === 'attack') {
+          if (heli.missileAmmo <= 0) {
+            heli.attackState = 'orbit'; heli.attackT = 0; heli.attackPassCd = rand(1.2, 2.2);
+          } else if (heli.attackT > 2.4 || radial < HELI_STANDOFF.attackBreak) {
+            heli.attackState = 'extend'; heli.attackT = 0; heli.attackPassCd = rand(2.2, 3.2);
+          }
+        }
       } else {
-        // отворот после атаки: сильный крен и уход в сторону
-        heli.attackT += dt;
-        const away = Math.atan2(heli.pos.x - tx, heli.pos.z - tz) + heli.attackSide * .55;
-        desiredYaw = away;
-        desiredPitch = -0.05;
-        desiredRoll = heli.attackSide * .72;
-        desiredAlt = 34;
-        speed = 20;
-        if (heli.attackT > 4.5) { heli.attackState = 'patrol'; heli.attackT = 0; heli.routeIdx = (heli.routeIdx + 1) % heli.route.length; }
+        // отход/разворот на безопасную дистанцию
+        desiredYaw = Math.atan2(ux, uz);
+        desiredPitch = -0.04;
+        desiredAlt = HELI_STANDOFF.altitude + 4;
+        speed = radial < HELI_STANDOFF.minRange ? 19 : 15;
+        extendVel = {
+          x: ux * Math.max(13, speed) + side * uz * 3,
+          z: uz * Math.max(13, speed) - side * ux * 3,
+        };
+        if (radial >= Math.max(orbitR, HELI_STANDOFF.orbitRange) || (heli.attackT > 4.2 && radial >= HELI_STANDOFF.minRange + 4)) {
+          heli.attackState = 'orbit'; heli.attackT = 0;
+        }
       }
     } else {
       // патруль по маршруту
@@ -338,15 +451,12 @@ export class VehicleSystem {
         desiredYaw = Math.atan2(tx - heli.pos.x, tz - heli.pos.z);
       }
       if (Math.hypot(tx - heli.pos.x, tz - heli.pos.z) < 14 && !onPad) heli.routeIdx = (heli.routeIdx + 1) % heli.route.length;
-      if (heli.target && heli.target.alive && !onPad && Math.hypot(heli.target.pos.x - heli.pos.x, heli.target.pos.z - heli.pos.z) < 125) {
-        heli.attackState = 'dive'; heli.attackT = 0; heli.attackSide = choose([-1, 1]);
-      }
     }
 
     // --- наклонный полёт: крен из ошибки курса, тангаж, боковой дрейф ---
     const yawErr = wrapPi(desiredYaw - heli.yaw);
     const autoBank = clamp(-yawErr * 1.45, -.85, .85);
-    const targetRoll = heli.attackState === 'patrol' ? autoBank : desiredRoll;
+    const targetRoll = heli.attackState === 'attack' ? desiredRoll : autoBank;
     heli.roll = damp(heli.roll, targetRoll, 2.9, dt);
     heli.pitch = damp(heli.pitch, desiredPitch, 2.6, dt);
     // координированный разворот: крен создаёт угловую скорость рыскания
@@ -358,8 +468,16 @@ export class VehicleSystem {
     const fwd = this._tmpA.set(0, 0, 1).applyQuaternion(g.quaternion);
     const strafe = -Math.sin(heli.roll) * 9.5;
     const lat = this._tmpB.set(1, 0, 0).applyQuaternion(g.quaternion);
-    heli.vel.x = fwd.x * speed + lat.x * strafe;
-    heli.vel.z = fwd.z * speed + lat.z * strafe;
+    if (orbitVel) {
+      heli.vel.x = damp(heli.vel.x, orbitVel.x, 1.8, dt);
+      heli.vel.z = damp(heli.vel.z, orbitVel.z, 1.8, dt);
+    } else if (extendVel) {
+      heli.vel.x = damp(heli.vel.x, extendVel.x, 1.8, dt);
+      heli.vel.z = damp(heli.vel.z, extendVel.z, 1.8, dt);
+    } else {
+      heli.vel.x = fwd.x * speed + lat.x * strafe;
+      heli.vel.z = fwd.z * speed + lat.z * strafe;
+    }
     // высота: автопилот удерживает эшелон, при пикировании снижается к цели
     const vyAuto = clamp((desiredAlt - heli.pos.y) * .8, -7, 7);
     heli.vel.y = fwd.y * speed + vyAuto;
@@ -546,8 +664,13 @@ export class VehicleSystem {
     if (!heli || heli.state !== 'active') return;
     heli.hp = 0;
     heli.state = 'falling'; heli.stateT = 0;
-    heli.fallSpin = rand(.9, 1.7) * (Math.sign(heli.roll) || choose([-1, 1]));
-    heli.vel.set(Math.sin(heli.yaw) * 10 + rand(-3, 3), -2, Math.cos(heli.yaw) * 10 + rand(-3, 3));
+    const spinSign = Math.sign(heli.roll) || choose([-1, 1]);
+    heli.fallSpin = rand(1.8, 2.8) * spinSign;
+    heli.spinYaw = rand(1.2, 2.0) * spinSign;
+    heli.vel.set(Math.sin(heli.yaw) * 9 + rand(-3, 3), -1.5, Math.cos(heli.yaw) * 9 + rand(-3, 3));
+    // взрыв в воздухе: отрываем лопасти и хвост, они разлетаются в разные стороны
+    this._heliExplosionFx(heli);
+    this._scatterHeliDebris(heli);
     const fromPlayer = !!opts.fromPlayer;
     const kname = fromPlayer ? 'ОПЕРАТОР 04' : (opts.killer?.callsign || 'ОГОНЬ ПВО');
     const wname = opts.weapon === 'rpg' ? 'РПГ-7В' : opts.weapon === 'atgm' ? 'ПТУР' : opts.weapon === 'nade' ? 'РГД-5' : 'ОГОНЬ';
@@ -565,6 +688,8 @@ export class VehicleSystem {
 
   _crashHeli(heli) {
     const x = heli.pos.x, z = heli.pos.z;
+    // если вертолёт упал после гибели пилота — лопасти и хвост разлетаются при ударе
+    if (!heli._debrisSpawned) this._scatterHeliDebris(heli);
     // обломки остаются на земле
     heli.state = 'wreck'; heli.wreckT = 26; heli.respawnT = 26;
     heli.pos.y = .8;
@@ -586,17 +711,284 @@ export class VehicleSystem {
     }
   }
 
+  // ============================================================
+  // Обломки Ми-24: лопасти, хвостовая балка, киль и рулевой винт
+  // ============================================================
+  _heliExplosionFx(heli) {
+    const p = heli.pos;
+    const cam = this.ctx.camera && this.ctx.camera.position;
+    const dist = cam ? cam.distanceTo(p) : 60;
+    this.ctx.audio?.explosion?.(dist);
+    this.ctx.flash?.(p, 4.2);
+    for (let i = 0; i < 10; i++) {
+      const a = rand(0, Math.PI * 2), r = rand(.4, 2.4);
+      const pos = this._tmpA.set(p.x + Math.cos(a) * r, p.y + rand(-.4, 1.2), p.z + Math.sin(a) * r);
+      this.ctx.puff(pos, i % 3 ? 0xffb347 : 0xff6a1f, {
+        scale: rand(1.2, 2.4), life: rand(.35, .65), vx: Math.cos(a) * rand(1, 5), vy: rand(1, 4), vz: Math.sin(a) * rand(1, 5), grow: 2.2,
+      });
+      if (i % 2 === 0) this.ctx.puff(pos, 0x262421, {
+        kind: 'smoke', scale: rand(1.2, 2.2), life: rand(1.0, 1.8), vx: Math.cos(a) * rand(1, 4), vy: rand(1, 3), vz: Math.sin(a) * rand(1, 4), grow: 2.8,
+      });
+    }
+  }
+
+  _addDebrisPiece(heli, obj, pos, opts = {}) {
+    const dir = pos.clone().sub(heli.pos);
+    if (dir.lengthSq() < .01) dir.set(rand(-1, 1), .6, rand(-1, 1));
+    dir.normalize();
+    const speed = opts.speed ?? rand(7, 13);
+    const vel = dir.multiplyScalar(speed).addScaledVector(heli.vel, .35);
+    vel.x += rand(-3.2, 3.2); vel.z += rand(-3.2, 3.2);
+    vel.y += rand(opts.upMin ?? 4, opts.upMax ?? 9);
+    const ang = V3(rand(-1, 1), rand(-1, 1), rand(-1, 1));
+    if (ang.lengthSq() < .01) ang.set(1, .3, .5);
+    ang.normalize().multiplyScalar(opts.spin ?? rand(3, 8));
+    obj.position.copy(pos);
+    this.ctx.scene.add(obj);
+    this.debris.push({
+      obj, vel, ang, life: opts.life ?? 34, owner: heli, burnT: opts.burn ?? rand(1.4, 2.8),
+      puffT: 0, floor: opts.floor ?? .35, rest: false, radius: opts.radius ?? 1, _tmp: V3(),
+    });
+  }
+
+  _bakedDebrisGroup(meshes, center, name) {
+    const group = new THREE.Group(); group.name = name || 'HeliDebris';
+    for (const m of meshes) {
+      if (!m.geometry) continue;
+      const geo = m.geometry.clone();
+      geo.applyMatrix4(m.matrixWorld);
+      geo.translate(-center.x, -center.y, -center.z);
+      const mm = new THREE.Mesh(geo, m.material);
+      mm.castShadow = true; mm.receiveShadow = true;
+      group.add(mm);
+    }
+    group.position.copy(center);
+    return group;
+  }
+
+  _scatterHeliDebris(heli) {
+    if (!heli || heli._debrisSpawned) return;
+    heli._debrisSpawned = true;
+    const parts = heli.parts, g = heli.group;
+    g.updateMatrixWorld(true);
+    const state = { bodyMesh: null, origGeom: null, restGeom: null, hidden: [], hiddenMeshes: [] };
+    heli._debrisState = state;
+    const isGLB = !!parts.isGLB;
+    const under = (obj, root) => { let o = obj; while (o) { if (o === root) return true; o = o.parent; } return false; };
+
+    // --- несущий винт: 5 отдельных лопастей ---
+    if (isGLB && parts.rotor) {
+      const rMeshes = [];
+      parts.rotor.traverse(o => { if (o.isMesh && o.geometry && o.name !== 'RotorDisc' && o.geometry.type !== 'RingGeometry') rMeshes.push(o); });
+      for (const rm of rMeshes) {
+        const geom = rm.geometry;
+        const blades = 5;
+        const phase = rotorBladePhase(geom, blades, 1.4);
+        const step = Math.PI * 2 / blades;
+        const buckets = partitionGeometry(geom, (x, y, z) => {
+          const th = Math.atan2(x, z);
+          const d = ((th - phase + step / 2) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
+          return Math.floor(d / step) % blades;
+        });
+        for (const bg of buckets.values()) {
+          bg.applyMatrix4(rm.matrixWorld);
+          bg.computeBoundingBox();
+          const c = bg.boundingBox.getCenter(new THREE.Vector3());
+          bg.translate(-c.x, -c.y, -c.z);
+          const dm = new THREE.Mesh(bg, rm.material);
+          dm.name = 'MainRotorBladeDebris'; dm.castShadow = true; dm.receiveShadow = true;
+          this._addDebrisPiece(heli, dm, c, { speed: rand(6, 11), upMin: 4, upMax: 9, spin: rand(5, 11), burn: rand(1.2, 2.6), radius: 1.5 });
+        }
+      }
+      parts.rotor.visible = false; state.hidden.push(parts.rotor);
+    } else if (parts.rotor) {
+      const arms = (parts.blades && parts.blades.length) ? parts.blades : parts.rotor.children.filter(c => c.isGroup && c.children.length);
+      for (const arm of arms) {
+        const meshes = [];
+        arm.traverse(o => { if (o.isMesh && o.geometry) meshes.push(o); });
+        if (!meshes.length) continue;
+        const box = new THREE.Box3().setFromObject(arm);
+        const c = box.getCenter(new THREE.Vector3());
+        const grp = this._bakedDebrisGroup(meshes, c, 'MainRotorBladeDebris');
+        this._addDebrisPiece(heli, grp, c, { speed: rand(6, 11), upMin: 4, upMax: 9, spin: rand(5, 11), burn: rand(1.2, 2.6), radius: 1.5 });
+      }
+      parts.rotor.visible = false; state.hidden.push(parts.rotor);
+    }
+
+    // --- хвост: балка, киль/стабилизатор и рулевой винт ---
+    if (isGLB) {
+      const bodyMesh = parts.model?.children.find(m => m.isMesh && (m.name || '').includes('mi_24v_0'));
+      if (bodyMesh) {
+        const geom = bodyMesh.geometry;
+        const cut = -3.05, finCut = -8.5;
+        const buckets = partitionGeometry(geom, (x, y, z) => (z < finCut ? 'fin' : z < cut ? 'boom' : 'rest'));
+        const rest = buckets.get('rest');
+        const boom = buckets.get('boom'), fin = buckets.get('fin');
+        if (rest && (boom || fin)) {
+          state.bodyMesh = bodyMesh; state.origGeom = geom; state.restGeom = rest;
+          bodyMesh.geometry = rest;
+          for (const [bg, key] of [[boom, 'boom'], [fin, 'fin']]) {
+            if (!bg) continue;
+            bg.applyMatrix4(bodyMesh.matrixWorld);
+            bg.computeBoundingBox();
+            const c = bg.boundingBox.getCenter(new THREE.Vector3());
+            bg.translate(-c.x, -c.y, -c.z);
+            const dm = new THREE.Mesh(bg, bodyMesh.material);
+            dm.name = key === 'fin' ? 'TailFinDebris' : 'TailBoomDebris';
+            dm.castShadow = true; dm.receiveShadow = true;
+            this._addDebrisPiece(heli, dm, c, {
+              speed: key === 'fin' ? rand(7, 12) : rand(6, 10), upMin: 3, upMax: 8, spin: rand(4, 9),
+              burn: rand(1.6, 3), radius: key === 'fin' ? 2.2 : 2.4,
+            });
+          }
+        } else {
+          state.restGeom = rest || null;
+          // на всякий случай освобождаем лишние буферы
+          boom?.dispose(); fin?.dispose();
+        }
+      }
+      if (parts.tailRotor) {
+        const meshes = [];
+        parts.tailRotor.traverse(o => { if (o.isMesh && o.geometry) meshes.push(o); });
+        if (meshes.length) {
+          const c = new THREE.Box3().setFromObject(parts.tailRotor).getCenter(new THREE.Vector3());
+          const grp = this._bakedDebrisGroup(meshes, c, 'TailRotorDebris');
+          this._addDebrisPiece(heli, grp, c, { speed: rand(8, 13), upMin: 4, upMax: 9, spin: rand(8, 15), burn: rand(1.0, 2.2), radius: .8 });
+        }
+        parts.tailRotor.visible = false; state.hidden.push(parts.tailRotor);
+      }
+    } else {
+      // процедурный резерв: выделяем меши хвостовой части корпуса
+      const bodyMeshes = [];
+      const inv = new THREE.Matrix4().copy(g.matrixWorld).invert();
+      const tmp = new THREE.Vector3();
+      parts.model.traverse(o => {
+        if (!o.isMesh || !o.geometry) return;
+        if (under(o, parts.rotor) || under(o, parts.tailRotor)) return;
+        if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+        o.geometry.boundingBox.getCenter(tmp).applyMatrix4(o.matrixWorld).applyMatrix4(inv);
+        if (tmp.z < -3.05) bodyMeshes.push(o);
+      });
+      const boom = [], fin = [];
+      for (const m of bodyMeshes) {
+        m.geometry.boundingBox.getCenter(tmp).applyMatrix4(m.matrixWorld).applyMatrix4(inv);
+        (tmp.z < -6.0 ? fin : boom).push(m);
+      }
+      for (const [arr, key] of [[boom, 'boom'], [fin, 'fin']]) {
+        if (!arr.length) continue;
+        const box = new THREE.Box3();
+        for (const m of arr) box.expandByObject(m);
+        const c = box.getCenter(new THREE.Vector3());
+        const grp = this._bakedDebrisGroup(arr, c, key === 'fin' ? 'TailFinDebris' : 'TailBoomDebris');
+        this._addDebrisPiece(heli, grp, c, {
+          speed: key === 'fin' ? rand(7, 12) : rand(6, 10), upMin: 3, upMax: 8, spin: rand(4, 9),
+          burn: rand(1.6, 3), radius: 2,
+        });
+        for (const m of arr) { m.visible = false; state.hiddenMeshes.push(m); }
+      }
+      if (parts.tailRotor) {
+        const meshes = [];
+        parts.tailRotor.traverse(o => { if (o.isMesh && o.geometry) meshes.push(o); });
+        if (meshes.length) {
+          const c = new THREE.Box3().setFromObject(parts.tailRotor).getCenter(new THREE.Vector3());
+          const grp = this._bakedDebrisGroup(meshes, c, 'TailRotorDebris');
+          this._addDebrisPiece(heli, grp, c, { speed: rand(8, 13), upMin: 4, upMax: 9, spin: rand(8, 15), burn: rand(1.0, 2.2), radius: .8 });
+        }
+        parts.tailRotor.visible = false; state.hidden.push(parts.tailRotor);
+      }
+    }
+  }
+
+  _restoreHeliModel(heli) {
+    const st = heli._debrisState;
+    if (st) {
+      if (st.bodyMesh && st.origGeom) {
+        st.bodyMesh.geometry = st.origGeom;
+        if (st.restGeom && st.restGeom !== st.origGeom) st.restGeom.dispose();
+      }
+      for (const o of st.hidden) o.visible = true;
+      for (const m of st.hiddenMeshes) m.visible = true;
+      heli._debrisState = null;
+    }
+    heli._debrisSpawned = false;
+    this._clearHeliDebris(heli);
+  }
+
+  _disposeDebrisObj(obj) {
+    obj.traverse(o => {
+      if (o.isMesh && o.geometry && !o.userData.sharedGeo) {
+        // удаляем только геометрию обломков (она всегда клонируется при отрыве)
+        o.geometry.dispose();
+      }
+    });
+  }
+
+  _removeDebris(index) {
+    const d = this.debris[index];
+    if (!d) return;
+    this.ctx.scene.remove(d.obj);
+    this._disposeDebrisObj(d.obj);
+    this.debris.splice(index, 1);
+  }
+
+  _clearHeliDebris(heli) {
+    for (let i = this.debris.length - 1; i >= 0; i--) {
+      if (this.debris[i].owner === heli) this._removeDebris(i);
+    }
+  }
+
+  _updateDebris(dt) {
+    for (let i = this.debris.length - 1; i >= 0; i--) {
+      const d = this.debris[i];
+      d.life -= dt;
+      if (d.life <= 0) { this._removeDebris(i); continue; }
+      if (!d.rest) {
+        d.vel.y -= 16 * dt;
+        d.obj.position.addScaledVector(d.vel, dt);
+        d.obj.rotation.x += d.ang.x * dt;
+        d.obj.rotation.y += d.ang.y * dt;
+        d.obj.rotation.z += d.ang.z * dt;
+        if (d.obj.position.y <= d.floor) {
+          d.obj.position.y = d.floor;
+          const impact = Math.abs(d.vel.y);
+          if (impact > 2.2) {
+            d.vel.y = impact * 0.26;
+            d.vel.x *= 0.5; d.vel.z *= 0.5;
+            d.ang.multiplyScalar(0.45);
+            if (impact > 5 && Math.random() < .5) {
+              this.ctx.puff(d.obj.position, 0x8a7f70, { kind: 'dust', scale: rand(.8, 1.5), life: rand(.6, 1.0), vy: rand(.4, 1.2), grow: 2.4 });
+            }
+          } else {
+            d.vel.set(0, 0, 0); d.ang.set(0, 0, 0); d.rest = true;
+          }
+        }
+      }
+      if (d.burnT > 0) {
+        d.burnT -= dt;
+        d.puffT -= dt;
+        if (d.puffT <= 0) {
+          d.puffT = .11;
+          const p = d.obj.position;
+          const pos = d._tmp.set(p.x + rand(-.4, .4), p.y + rand(-.2, .4), p.z + rand(-.4, .4));
+          this.ctx.puff(pos, 0x262421, { kind: 'smoke', scale: rand(.7, 1.4), life: rand(.6, 1.1), vy: rand(.4, 1.2), grow: 2.4 });
+          if (Math.random() < .55) this.ctx.puff(pos, 0xff8a2a, { scale: rand(.35, .7), life: .22, vy: rand(.2, .8), grow: 1.4 });
+        }
+      }
+    }
+  }
+
   _respawnHeli(heli, silent = false) {
     const pad = heli.pad || { x: 62, z: -52 };
+    this._restoreHeliModel(heli);
     heli.hp = heli.maxHp; heli.state = 'active'; heli.stateT = 0;
     heli.pos.set(pad.x, 2.6, pad.z);
     heli.vel.set(0, 0, 0);
     heli.yaw = 0; heli.pitch = 0; heli.roll = 0;
     heli.group.rotation.set(0, 0, 0);
     heli.group.visible = true;
-    heli.missileAmmo = 4; heli.missileCd = 0; heli.attackState = 'patrol'; heli.attackT = 0; heli.routeIdx = 0;
+    heli.missileAmmo = 4; heli.missileCd = 0; heli.missileSalvo = 0; heli.attackState = 'patrol'; heli.attackT = 0; heli.attackPassCd = 0; heli.attackSide = 1; heli.routeIdx = 0;
     heli.target = null; heli.targetT = 0; heli.burstLeft = 0; heli.fireCooldown = 1.2; heli.turretYaw = 0; heli.turretPitch = 0;
-    heli.lastLaunchCheck = null; heli._smokeT = 0;
+    heli.lastLaunchCheck = null; heli._smokeT = 0; heli.fallSpin = 0; heli.spinYaw = 0;
     for (const role of ['pilot', 'gunner']) {
       heli.crew[role].alive = true; heli.crew[role].hp = heli.crew[role].maxHp;
       const grp = role === 'pilot' ? heli.parts.pilotRear : heli.parts.pilotFront;
@@ -971,8 +1363,9 @@ export class VehicleSystem {
   }
 
   reset() {
-    // убрать ракеты
+    // убрать ракеты и обломки
     while (this.rockets.length) this._removeRocket(this.rockets.length - 1);
+    while (this.debris.length) this._removeDebris(0);
     for (const h of this.helis) {
       h.group.visible = true;
       for (const role of ['pilot', 'gunner']) h.crew[role].alive = true;
@@ -993,6 +1386,7 @@ export class VehicleSystem {
     for (const h of this.helis) this._updateHeli(h, dt);
     for (const b of this.btrs) this._updateBtr(b, dt);
     this._updateRockets(dt);
+    this._updateDebris(dt);
   }
 
   /** Все активные hitbox-меши техники (для rayTargets). */
