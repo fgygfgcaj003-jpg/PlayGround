@@ -691,7 +691,7 @@ export function createMi24Fallback() {
   const hitMeshes = [...pilotHitMeshes];
   g.traverse(o => { if (o.isMesh) hitMeshes.push(o); });
   return {
-    group: g, model: g, rotor: h.rotor, tailRotor: h.trHub, turretYaw, gunPitch,
+    group: g, model: g, rotor: h.rotor, tailRotor: h.trHub, blades: h.blades, turretYaw, gunPitch,
     pilotFront, pilotRear, pilotHitMeshes, missiles: [], pods: [{ x: 2.25, y: -.66, z: .75 }, { x: -2.25, y: -.66, z: .75 }, { x: 1.15, y: -.66, z: .75 }, { x: -1.15, y: -.66, z: .75 }],
     hitMeshes, isGLB: false, size: 17.5, gunMuzzleLocal: new THREE.Vector3(0, -.6, 4.2), rotorDisc: null,
   };
