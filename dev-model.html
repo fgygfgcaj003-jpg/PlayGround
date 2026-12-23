@@ -1,0 +1,26 @@
+<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;height:100%;background:#111;overflow:hidden}canvas{display:block}#log{position:fixed;left:8px;top:8px;color:#cfc;font:11px monospace;white-space:pre;background:rgba(0,0,0,.55);padding:6px;max-height:96vh;overflow:hidden}</style>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script></head><body><div id="log"></div>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from './vendor/addons/loaders/GLTFLoader.js';
+const renderer = new THREE.WebGLRenderer({ antialias: true }); renderer.setSize(innerWidth, innerHeight); document.body.appendChild(renderer.domElement);
+renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping;
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x7a8894);
+scene.add(new THREE.HemisphereLight(0xdfeaff, 0x554433, 1.4)); const dl = new THREE.DirectionalLight(0xfff0dd, 2.5); dl.position.set(8, 14, 10); scene.add(dl);
+const grid = new THREE.GridHelper(40, 40, 0x444444, 0x333333); scene.add(grid);
+const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, .1, 300);
+const params = new URLSearchParams(location.search);
+const view = params.get('view') || 'side';
+const gltf = await new GLTFLoader().loadAsync('./assets/models/mil_mi-24v_hind.glb');
+const root = gltf.scene; scene.add(root); root.updateMatrixWorld(true);
+const lines = [];
+root.traverse(o => { if (o.isMesh) { const b = new THREE.Box3().setFromObject(o); lines.push(`${o.name.slice(0, 32)} | c=(${b.getCenter(new THREE.Vector3()).toArray().map(v => v.toFixed(2)).join(',')}) s=(${b.getSize(new THREE.Vector3()).toArray().map(v => v.toFixed(2)).join(',')}) mat=${o.material.name?.slice(0, 8)}`); } });
+document.getElementById('log').textContent = lines.join('\n');
+window.__model = { root, gltf, camera, scene, renderer, THREE };
+if (view === 'side') { camera.position.set(16, 4, 2); camera.lookAt(0, 2, -2.5); }
+else if (view === 'front') { camera.position.set(2.5, 2.2, 16); camera.lookAt(0, 1.5, 2); }
+else if (view === 'top') { camera.position.set(0, 24, -2); camera.lookAt(0, 1, -2); }
+else if (view === 'cockpit') { camera.position.set(2.4, 2.9, 5.6); camera.lookAt(0, 1.8, 2.2); }
+else { camera.position.set(9, 5, 10); camera.lookAt(0, 2, -1); }
+function loop() { requestAnimationFrame(loop); renderer.render(scene, camera); } loop();
+</script></body></html>

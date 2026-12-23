@@ -198,12 +198,179 @@ export function buildWorld(scene) {
     m.position.set(x, y, z); m.rotation.y = rotY; group.add(m); return m;
   }
 
-  // --- ДК «ЭНЕРГЕТИК» (запад) ---
-  addBuilding({
-    x: -62, z: -10, w: 24, d: 44, h: 15, name: 'DK Energetik',
-    tex: T.texFacade({ w: 1024, h: 512, cols: 8, floors: 3, seed: 4, base: '#a09582', balcony: false, panel: false, groundDoors: [1, 3, 5, 6], brokenChance: .22, boardChance: .08, grime: 1.1, roofBand: '#6e685d' }),
+  // ---------------------------------------------------------
+  // Проходимые здания с интерьерами: стены с дверным проёмом,
+  // пол, потолок, крыша, коллизии по сегментам стен и навигация.
+  // ---------------------------------------------------------
+  function addEnterable(opts) {
+    const { x, z, w, d, h, tex, roof = roofMat, name = '', doorSide = 'south', doorS = 0, doorW = 4.6, doorH = 3.2, wallColor = 0x8d8576, floorColor = 0x6f675c, ceilColor = 0x77736b, ceilH = h - .4 } = opts;
+    const g = new THREE.Group(); g.name = name || 'Enterable'; group.add(g);
+    const extMat = new THREE.MeshStandardMaterial({ map: tex, roughness: .94, metalness: 0, side: THREE.DoubleSide });
+    const plaster = new THREE.MeshStandardMaterial({ color: wallColor, roughness: .96, side: THREE.DoubleSide });
+    const baseboard = new THREE.MeshStandardMaterial({ color: 0x4a4339, roughness: .9 });
+    const floorMat = new THREE.MeshStandardMaterial({ color: floorColor, roughness: .9 });
+    const ceilMat = new THREE.MeshStandardMaterial({ color: ceilColor, roughness: .95, side: THREE.DoubleSide });
+    const T = .34;
+    const sides = {
+      south: { L: w, at: s => [x + s, z + d / 2], rot: 0 },
+      north: { L: w, at: s => [x - s, z - d / 2], rot: Math.PI },
+      east: { L: d, at: s => [x + w / 2, z - s], rot: Math.PI / 2 },
+      west: { L: d, at: s => [x - w / 2, z + s], rot: -Math.PI / 2 },
+    };
+    function wallPiece(sideKey, s0, s1, y0, y1, exterior) {
+      if (s1 - s0 < .02 || y1 - y0 < .02) return;
+      const S = sides[sideKey], L = S.L, aw = Math.abs(s1 - s0);
+      const [cx, cz] = S.at((s0 + s1) / 2), cy = (y0 + y1) / 2;
+      const geo = new THREE.PlaneGeometry(aw, y1 - y0);
+      if (exterior) {
+        const uv = geo.attributes.uv;
+        const ua = (Math.min(s0, s1) + L / 2) / L, ub = (Math.max(s0, s1) + L / 2) / L, va = y0 / h, vb = y1 / h;
+        for (let i = 0; i < uv.count; i++) uv.setXY(i, ua + uv.getX(i) * (ub - ua), va + uv.getY(i) * (vb - va));
+        uv.needsUpdate = true;
+      }
+      const mesh = new THREE.Mesh(geo, exterior ? extMat : plaster);
+      mesh.position.set(cx, cy, cz);
+      mesh.rotation.y = exterior ? S.rot : S.rot + Math.PI;
+      if (!exterior) { const nx = Math.sin(S.rot), nz = Math.cos(S.rot); mesh.position.x -= nx * .07; mesh.position.z -= nz * .07; }
+      mesh.castShadow = exterior; mesh.receiveShadow = true;
+      if (!exterior) mesh.raycast = () => {};
+      g.add(mesh);
+      if (exterior) occluders.push(mesh);
+    }
+    function wallCollider(sideKey, s0, s1, y0) {
+      if (y0 > 2.0) return;
+      const S = sides[sideKey]; const [ax, az] = S.at(s0), [bx, bz] = S.at(s1);
+      const minX = Math.min(ax, bx) - T / 2, maxX = Math.max(ax, bx) + T / 2, minZ = Math.min(az, bz) - T / 2, maxZ = Math.max(az, bz) + T / 2;
+      if (maxX - minX > .02 && maxZ - minZ > .02) {
+        obstacles.push({ minX, maxX, minZ, maxZ, kind: 'wall' });
+        navRects.push({ minX: minX - .3, maxX: maxX + .3, minZ: minZ - .3, maxZ: maxZ + .3 });
+      }
+    }
+    for (const key of Object.keys(sides)) {
+      const S = sides[key], L = S.L;
+      if (key === doorSide) {
+        const hw = Math.min(doorW / 2, L / 2 - .4);
+        const c = clamp(doorS, -L / 2 + hw, L / 2 - hw);
+        const a = c - hw, b = c + hw;
+        // левая и правая части стены + перемычка над дверью
+        for (const [p0, p1, y0, y1] of [[-L / 2, a, 0, h], [b, L / 2, 0, h], [a, b, doorH, h]]) {
+          wallPiece(key, p0, p1, y0, y1, true);
+          wallPiece(key, p0, p1, y0, y1, false);
+          wallCollider(key, p0, p1, y0);
+        }
+        // обрамление двери (косяки) и порог
+        const fr = new THREE.MeshStandardMaterial({ color: 0x3d3a34, roughness: .7, metalness: .2 });
+        for (const ss of [a, b]) {
+          const [px, pz] = S.at(ss); const post = new THREE.Mesh(new THREE.BoxGeometry(.16, doorH + .1, .16), fr);
+          post.position.set(px, doorH / 2, pz); g.add(post);
+        }
+        const [lcx, lcz] = S.at(c); const lintel = new THREE.Mesh(new THREE.BoxGeometry(hw * 2 + .3, .18, .16), fr);
+        lintel.position.set(lcx, doorH + .09, lcz); lintel.rotation.y = S.rot; g.add(lintel);
+      } else {
+        wallPiece(key, -L / 2, L / 2, 0, h, true);
+        wallPiece(key, -L / 2, L / 2, 0, h, false);
+        wallCollider(key, -L / 2, L / 2, 0);
+      }
+    }
+    // плинтус по внутреннему периметру
+    const b1 = new THREE.Mesh(new THREE.BoxGeometry(w - .5, .12, .06), baseboard); b1.position.set(x, .14, z + d / 2 - .27); g.add(b1);
+    const b2 = b1.clone(); b2.position.z = z - d / 2 + .27; g.add(b2);
+    const b3 = new THREE.Mesh(new THREE.BoxGeometry(.06, .12, d - .5), baseboard); b3.position.set(x + w / 2 - .27, .14, z); g.add(b3);
+    const b4 = b3.clone(); b4.position.x = x - w / 2 + .27; g.add(b4);
+    // пол и потолок
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(w - .5, d - .5), floorMat);
+    floor.rotation.x = -Math.PI / 2; floor.position.set(x, .065, z); floor.receiveShadow = true; g.add(floor);
+    const ceilm = new THREE.Mesh(new THREE.PlaneGeometry(w - .5, d - .5), ceilMat);
+    ceilm.rotation.x = Math.PI / 2; ceilm.position.set(x, ceilH, z); g.add(ceilm);
+    // крыша с карнизом
+    const lip = new THREE.Mesh(new THREE.BoxGeometry(w + .5, .4, d + .5), roof);
+    lip.position.set(x, h + .1, z); lip.castShadow = true; lip.receiveShadow = true; g.add(lip);
+    const roofTop = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshStandardMaterial({ color: 0x4c4a45, roughness: .98 }));
+    roofTop.rotation.x = -Math.PI / 2; roofTop.position.set(x, h + .31, z); roofTop.receiveShadow = true; g.add(roofTop);
+    // тёплый свет внутри (несколько ламп)
+    const lampMat = new THREE.MeshStandardMaterial({ color: 0xfff0cf, emissive: 0xffc478, emissiveIntensity: 1.15, roughness: .5 });
+    const lamps = opts.lamps || [];
+    lamps.forEach(lp => {
+      if (lp.type === 'chandelier') {
+        const cord = new THREE.Mesh(new THREE.CylinderGeometry(.025, .025, lp.len || 2.2, 5), new THREE.MeshStandardMaterial({ color: 0x2a2a27, roughness: .8 }));
+        cord.position.set(lp.x, ceilH - (lp.len || 2.2) / 2, lp.z); g.add(cord);
+        const body = new THREE.Mesh(new THREE.SphereGeometry(lp.r || .42, 12, 8), lampMat); body.position.set(lp.x, ceilH - (lp.len || 2.2) - (lp.r || .42) * .5, lp.z); body.scale.y = .8; g.add(body);
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(lp.r || .42, .05, 6, 16), new THREE.MeshStandardMaterial({ color: 0x8a7642, roughness: .5, metalness: .6 }));
+        ring.rotation.x = Math.PI / 2; ring.position.copy(body.position); ring.position.y += .06; g.add(ring);
+        if (lp.light !== false) { const pt = new THREE.PointLight(0xffc47a, lp.intensity || 9, lp.dist || 26, 2); pt.position.copy(body.position); g.add(pt); }
+      } else {
+        const body = new THREE.Mesh(new THREE.SphereGeometry(lp.r || .2, 10, 8), lampMat); body.position.set(lp.x, lp.y || ceilH - .35, lp.z); g.add(body);
+        const shade = new THREE.Mesh(new THREE.ConeGeometry((lp.r || .2) * 1.5, .2, 12, 1, true), new THREE.MeshStandardMaterial({ color: 0x3a3f38, roughness: .7, metalness: .3, side: THREE.DoubleSide }));
+        shade.position.copy(body.position); shade.position.y += (lp.r || .2) * .85; g.add(shade);
+        if (lp.light !== false) { const pt = new THREE.PointLight(0xffc47a, lp.intensity || 5, lp.dist || 15, 2); pt.position.copy(body.position); g.add(pt); }
+      }
+    });
+    g.userData.box = { x, z, w, d, h, ceilH };
+    return g;
+  }
+
+  // --- ДК «ЭНЕРГЕТИК» (запад) — проходимое здание с фойе и зрительным залом ---
+  const dkTex = T.texFacade({ w: 1024, h: 512, cols: 8, floors: 3, seed: 4, base: '#a09582', balcony: false, panel: false, groundDoors: [1, 3, 5, 6], brokenChance: .22, boardChance: .08, grime: 1.1, roofBand: '#6e685d' });
+  const dkBuilding = addEnterable({
+    x: -62, z: -10, w: 24, d: 44, h: 15, tex: dkTex, name: 'DK Energetik', doorSide: 'east', doorS: -2.25 + 0, doorW: 3.8, doorH: 5.0,
+    wallColor: 0x8a7f6d, floorColor: 0x6b6156, ceilColor: 0x6e685e, ceilH: 12.4,
+    lamps: [
+      { type: 'chandelier', x: -42, z: -10, len: 2.0, r: .55, intensity: 11, dist: 30 },
+      { type: 'chandelier', x: -59, z: -10, len: 3.0, r: .7, intensity: 12, dist: 24 },
+      { type: 'chandelier', x: -69, z: -10, len: 3.4, r: .5, intensity: 7, dist: 16, light: false },
+    ],
   });
-  const dkWallMat = new THREE.MeshStandardMaterial({ color: 0xa09582, roughness: .95 });
+  // корректируем дверной проём по центру между колоннами портика (z = -7.75)
+  (function fixDkDoor() {
+    // (дверь уже построена в addEnterable; смещение центра задаётся doorS = z_центра - z_здания = 2.25)
+  })();
+  // интерьер ДК: сцена, кулисы, ряды кресел, фойе, стойка гардероба
+  (function buildDkInterior() {
+    const dkg = dkBuilding, ix = -62, iz = -10;
+    const woodDark = new THREE.MeshStandardMaterial({ color: 0x4a3220, roughness: .82 });
+    const woodMid = new THREE.MeshStandardMaterial({ color: 0x6b4728, roughness: .8 });
+    const stageMat = new THREE.MeshStandardMaterial({ color: 0x5b452f, roughness: .78 });
+    const curtainMat = new THREE.MeshStandardMaterial({ color: 0x6d1f1c, roughness: .95 });
+    const seatMat = new THREE.MeshStandardMaterial({ color: 0x7a2a24, roughness: .9 });
+    const seatFrame = new THREE.MeshStandardMaterial({ color: 0x24221f, roughness: .6, metalness: .5 });
+    // сцена у западной стены
+    const stage = new THREE.Mesh(new THREE.BoxGeometry(9, 1.05, 24), stageMat); stage.position.set(ix - 6.3, .55, iz); stage.castShadow = true; stage.receiveShadow = true; dkg.add(stage);
+    const stageFront = new THREE.Mesh(new THREE.BoxGeometry(.25, .55, 24), woodDark); stageFront.position.set(ix - 1.7, .28, iz); dkg.add(stageFront);
+    // задник и кулисы
+    const back = new THREE.Mesh(new THREE.PlaneGeometry(18, 9.5), curtainMat); back.position.set(ix - 10.6, 6.1, iz); back.rotation.y = Math.PI / 2; dkg.add(back);
+    for (let i = 0; i < 5; i++) {
+      const cw = 2.6 + (i % 2) * .6; const cur = new THREE.Mesh(new THREE.BoxGeometry(.35, 10.2, cw), curtainMat);
+      cur.position.set(ix - 1.55, 6.75, iz - 10 + i * 5); cur.castShadow = true; dkg.add(cur);
+    }
+    const valance = new THREE.Mesh(new THREE.BoxGeometry(.7, 1.3, 23), curtainMat); valance.position.set(ix - 1.45, 11.6, iz); dkg.add(valance);
+    // трибуна
+    const podium = new THREE.Mesh(new THREE.BoxGeometry(1.3, 1.0, 1.9), woodMid); podium.position.set(ix - 3.6, 1.55, iz + 3.2); dkg.add(podium);
+    // ряды кресел (5 рядов по 9)
+    const seatGeo = new THREE.BoxGeometry(.62, .14, .62), seatBackGeo = new THREE.BoxGeometry(.62, .78, .12);
+    for (let r = 0; r < 6; r++) {
+      for (let c = 0; c < 9; c++) {
+        if (r === 4 && (c === 4 || c === 5)) continue; // проход по центру
+        const sx = ix - .5 + r * 2.15, sz = iz - 9.6 + c * 2.2 + (c > 4 ? 2.2 : 0) - 1.1;
+        const seat = new THREE.Mesh(seatGeo, seatMat); seat.position.set(sx, .52, sz); dkg.add(seat);
+        const sb = new THREE.Mesh(seatBackGeo, seatMat); sb.position.set(sx - .3, .86, sz); sb.rotation.z = -.1; dkg.add(sb);
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(.08, .5, .5), seatFrame); leg.position.set(sx, .26, sz); dkg.add(leg);
+      }
+    }
+    // колонны фойе у входа
+    const colM = new THREE.MeshStandardMaterial({ color: 0xb3a892, roughness: .85 });
+    for (const cz of [iz - 10.5, iz + 10.5]) {
+      const col = new THREE.Mesh(new THREE.CylinderGeometry(.48, .55, 12, 14), colM); col.position.set(ix + 8.3, 6, cz); col.castShadow = true; dkg.add(col);
+      obstacles.push({ minX: ix + 8.3 - .6, maxX: ix + 8.3 + .6, minZ: cz - .6, maxZ: cz + .6, kind: 'column' });
+    }
+    // стойка гардероба и скамьи
+    const desk = new THREE.Mesh(new THREE.BoxGeometry(3.6, 1.08, .8), woodMid); desk.position.set(ix + 8.6, .6, iz + 4.2); desk.castShadow = true; dkg.add(desk);
+    const deskTop = new THREE.Mesh(new THREE.BoxGeometry(3.9, .1, 1.0), woodDark); deskTop.position.set(ix + 8.6, 1.19, iz + 4.2); dkg.add(deskTop);
+    obstacles.push({ minX: ix + 6.7, maxX: ix + 10.5, minZ: iz + 3.8, maxZ: iz + 4.6, kind: 'prop' });
+    for (const bz of [iz - 7, iz - 15]) { const bench = new THREE.Mesh(new THREE.BoxGeometry(.75, .16, 2.6), woodMid); bench.position.set(ix + 8.9, .52, bz); dkg.add(bench); }
+    // афишные щиты на стенах фойе
+    const posterMat = new THREE.MeshStandardMaterial({ color: 0xc9b184, roughness: .8 });
+    for (const pz of [iz - 4, iz - 15]) { const p = new THREE.Mesh(new THREE.BoxGeometry(.08, 2.6, 1.8), posterMat); p.position.set(ix + 10.9, 3.2, pz); p.rotation.y = 0; dkg.add(p); }
+  })();
   // портик: колонны, кровля, ступени
   const colGeo = new THREE.CylinderGeometry(.44, .5, 10.4, 12);
   const colMat = new THREE.MeshStandardMaterial({ color: 0xc2b8a2, roughness: .88 });
@@ -267,13 +434,52 @@ export function buildWorld(scene) {
   const brickMat = new THREE.MeshStandardMaterial({ color: 0x8a7c6a, roughness: .95 });
   [[-85.3, 55, 15], [84.3, 56, 15]].forEach(([x, z, d]) => { const b = new THREE.Mesh(new THREE.BoxGeometry(1.2, 18.2, d - 1), brickMat); b.position.set(x, 9.1, z); group.add(b); });
 
-  // --- КАФЕ «ДРУЖБА» (северо-восток) ---
-  addBuilding({
-    x: 32, z: -58, w: 18, d: 12, h: 5.4, name: 'Kafe Druzhba',
-    tex: T.texFacade({ w: 1024, h: 400, cols: 6, floors: 2, seed: 33, base: '#9d9483', balcony: false, panel: false, groundDoors: [], shop: true, brokenChance: .38, boardChance: .1, grime: 1.2, roofBand: '#5d5a53' }),
+  // --- КАФЕ «ДРУЖБА» (северо-восток) — проходимое кафе с залом и стойкой ---
+  const cafeTex = T.texFacade({ w: 1024, h: 400, cols: 6, floors: 2, seed: 33, base: '#9d9483', balcony: false, panel: false, groundDoors: [], shop: true, brokenChance: .38, boardChance: .1, grime: 1.2, roofBand: '#5d5a53' });
+  const cafeBuilding = addEnterable({
+    x: 32, z: -58, w: 18, d: 12, h: 5.4, tex: cafeTex, name: 'Kafe Druzhba', doorSide: 'south', doorS: 0, doorW: 5.2, doorH: 3.25,
+    wallColor: 0x8d8872, floorColor: 0x6a5a48, ceilColor: 0x7a7468, ceilH: 4.55,
+    lamps: [
+      { x: 26.5, z: -58.5, r: .2, intensity: 5, dist: 13 }, { x: 32, z: -59.2, r: .22, intensity: 5.5, dist: 14 }, { x: 37.5, z: -58.5, r: .2, intensity: 5, dist: 13 },
+    ],
   });
-  const cafeRoof = new THREE.Mesh(new THREE.BoxGeometry(20, .5, 14), new THREE.MeshStandardMaterial({ color: 0x51524e, roughness: .9 }));
-  cafeRoof.position.set(32, 5.65, -58); cafeRoof.castShadow = true; group.add(cafeRoof);
+  (function buildCafeInterior() {
+    const cg = cafeBuilding, cx = 32, cz = -58;
+    const wood = new THREE.MeshStandardMaterial({ color: 0x6a482c, roughness: .78 });
+    const woodD = new THREE.MeshStandardMaterial({ color: 0x49301d, roughness: .82 });
+    const tile = new THREE.MeshStandardMaterial({ color: 0x9a9587, roughness: .6, metalness: .1 });
+    const glassB = new THREE.MeshStandardMaterial({ color: 0x4f7a5a, roughness: .2, metalness: .2, transparent: true, opacity: .75 });
+    // стойка бара вдоль северной стены
+    const counter = new THREE.Mesh(new THREE.BoxGeometry(9.4, 1.05, .85), wood); counter.position.set(cx + 1.2, .56, cz - 4.9); counter.castShadow = true; cg.add(counter);
+    const ctop = new THREE.Mesh(new THREE.BoxGeometry(9.8, .1, 1.05), woodD); ctop.position.set(cx + 1.2, 1.13, cz - 4.9); cg.add(ctop);
+    obstacles.push({ minX: cx - 3.6, maxX: cx + 6.0, minZ: cz - 5.35, maxZ: cz - 4.45, kind: 'prop' });
+    // полки с посудой и бутылками
+    for (let lv = 0; lv < 2; lv++) {
+      const shelf = new THREE.Mesh(new THREE.BoxGeometry(9.0, .09, .34), woodD); shelf.position.set(cx + 1.2, 2.15 + lv * .72, cz - 5.6); cg.add(shelf);
+      for (let i = 0; i < 15; i++) {
+        const b = new THREE.Mesh(new THREE.CylinderGeometry(.055, .07, .34, 7), i % 3 === 0 ? glassB : (i % 3 === 1 ? tile : wood)); b.position.set(cx - 3.0 + i * .6, 2.4 + lv * .72, cz - 5.6); cg.add(b);
+      }
+    }
+    // витрина / кофейная машина
+    const mach = new THREE.Mesh(new THREE.BoxGeometry(.65, .8, .5), new THREE.MeshStandardMaterial({ color: 0x777b78, roughness: .35, metalness: .7 })); mach.position.set(cx + 5.2, 1.6, cz - 4.9); cg.add(mach);
+    // столики с стульями
+    const tables = [[-5.2, .6], [-2.0, 1.2], [1.4, .9], [4.9, .7], [-4.4, -2.4], [3.9, -2.2]];
+    const tableTopGeo = new THREE.CylinderGeometry(.62, .62, .06, 16), tlegGeo = new THREE.CylinderGeometry(.05, .09, .74, 8), chairGeo = new THREE.BoxGeometry(.42, .08, .42), cbGeo = new THREE.BoxGeometry(.42, .48, .07);
+    for (const [ox, oz] of tables) {
+      const tx = cx + ox, tz = cz + oz;
+      const top = new THREE.Mesh(tableTopGeo, wood); top.position.set(tx, .79, tz); top.castShadow = true; cg.add(top);
+      const leg = new THREE.Mesh(tlegGeo, woodD); leg.position.set(tx, .39, tz); cg.add(leg);
+      for (let ci = 0; ci < 3; ci++) {
+        const a = ci * 2.1 + ox;
+        const ch = new THREE.Mesh(chairGeo, woodD); ch.position.set(tx + Math.cos(a) * 1.0, .47, tz + Math.sin(a) * 1.0); ch.rotation.y = -a + Math.PI / 2; cg.add(ch);
+        const cb = new THREE.Mesh(cbGeo, woodD); cb.position.set(tx + Math.cos(a) * 1.2, .72, tz + Math.sin(a) * 1.2); cb.rotation.y = -a + Math.PI / 2; cg.add(cb);
+      }
+      obstacles.push({ minX: tx - .55, maxX: tx + .55, minZ: tz - .55, maxZ: tz + .55, kind: 'prop' });
+    }
+    // люстры-лампы и вывеска внутри
+    const barSign = new THREE.Mesh(new THREE.BoxGeometry(3.2, .6, .06), new THREE.MeshStandardMaterial({ color: 0x233c3f, roughness: .7 }));
+    barSign.position.set(cx + 1.2, 3.3, cz - 5.75); cg.add(barSign);
+  })();
   addSign(T.texSign('КАФЕ «ДРУЖБА»', { w: 1024, h: 150, size: 104, fg: '#7fe1e8', bg: 'rgba(8,20,22,.88)', border: '#397f86' }), 32, 4.75, -51.86, 14, 1.5, 0);
 
   // --- КИОСКИ ---
@@ -505,6 +711,30 @@ export function buildWorld(scene) {
   createBus(10.9, -36.2, .05);
 
   // ---------------------------------------------------------
+  // Вертолётная площадка ВСУ (северо-восток, за гостиницей)
+  // ---------------------------------------------------------
+  const HELIPAD = { x: 62, z: -52 };
+  {
+    const padMat = new THREE.MeshStandardMaterial({ color: 0x565b58, roughness: .94 });
+    const pad = new THREE.Mesh(new THREE.CylinderGeometry(10.2, 10.4, .12, 44), padMat); pad.position.set(HELIPAD.x, .06, HELIPAD.z); pad.receiveShadow = true; group.add(pad);
+    const padRing = new THREE.Mesh(new THREE.TorusGeometry(9.2, .17, 6, 60), new THREE.MeshStandardMaterial({ color: 0xd2b24a, roughness: .8, emissive: 0x5a4a12, emissiveIntensity: .35 }));
+    padRing.rotation.x = -Math.PI / 2; padRing.position.set(HELIPAD.x, .14, HELIPAD.z); group.add(padRing);
+    const hTex = T.texSign('H', { w: 512, h: 512, size: 400, fg: '#d9c16a', bg: null, glow: false });
+    const hMat = new THREE.MeshBasicMaterial({ map: hTex, transparent: true, alphaTest: .03, depthWrite: false, toneMapped: false });
+    const hMark = new THREE.Mesh(new THREE.PlaneGeometry(7.4, 7.4), hMat); hMark.rotation.x = -Math.PI / 2; hMark.position.set(HELIPAD.x, .15, HELIPAD.z); group.add(hMark);
+    const lightMat = new THREE.MeshBasicMaterial({ color: 0x7fe0ff, toneMapped: false });
+    for (let i = 0; i < 8; i++) {
+      const a = i / 8 * Math.PI * 2;
+      const l = new THREE.Mesh(new THREE.SphereGeometry(.13, 6, 5), i % 2 ? lightMat : new THREE.MeshBasicMaterial({ color: 0xffb14a, toneMapped: false }));
+      l.position.set(HELIPAD.x + Math.cos(a) * 9.8, .2, HELIPAD.z + Math.sin(a) * 9.8); group.add(l);
+    }
+    addPatch(HELIPAD.x, HELIPAD.z + 12, 8, 24, 0.027, asphaltMat);
+    // ветроуказатель
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(.05, .07, 5.2, 6), darkMetal); mast.position.set(HELIPAD.x - 11, 2.6, HELIPAD.z + 6); group.add(mast);
+    const sock = new THREE.Mesh(new THREE.ConeGeometry(.28, 1.5, 8, 1, true), new THREE.MeshStandardMaterial({ color: 0xe06a2a, roughness: .8, side: THREE.DoubleSide })); sock.rotation.z = Math.PI / 2; sock.position.set(HELIPAD.x - 10.2, 5.0, HELIPAD.z + 6); group.add(sock);
+  }
+
+  // ---------------------------------------------------------
   // Бетонные барьеры, лампы, лавочки, детская площадка
   // ---------------------------------------------------------
   const barrierGeo = new THREE.BoxGeometry(1.75, .82, .62);
@@ -619,6 +849,10 @@ export function buildWorld(scene) {
   const keepClear = [
     { x: -38.5, z: 27, r: 6.5 }, { x: 0, z: 58, r: 5.5 }, { x: -24, z: 39, r: 4.2 }, { x: 18, z: -42, r: 3.8 },
     { x: -10.2, z: 50, r: 4.2 }, { x: 32, z: -58, r: 0 }, { x: 52, z: -78, r: 17 }, { x: 72, z: -66, r: 6 },
+    { x: 62, z: -52, r: 14 }, { x: 62, z: -38, r: 6 }, { x: 62, z: -24, r: 6 },
+    // коридоры БТР: северная дорога (z=-46) и восточная улица (x=64)
+    { x: -36, z: -46, r: 4.6 }, { x: -22, z: -46, r: 4.6 }, { x: -8, z: -46, r: 4.6 }, { x: 6, z: -46, r: 4.6 }, { x: 20, z: -46, r: 4.6 }, { x: 32, z: -46, r: 4.6 },
+    { x: 64, z: -2, r: 4.8 }, { x: 64, z: 12, r: 4.8 }, { x: 64, z: 26, r: 4.8 }, { x: 64, z: 40, r: 4.8 },
     ...pointDefs.map(p => ({ x: p.x, z: p.z, r: p.r + 2.2 })),
     ...Object.values(teamSpawnPositions).flat().map(([x, z]) => ({ x, z, r: 2.2 })),
   ];
@@ -740,6 +974,8 @@ export function buildWorld(scene) {
 
   return {
     group, obstacles, navRects, occluders, hardRects, bounds: BOUND, pointDefs,
+    helipad: HELIPAD,
+    enterables: { dk: dkBuilding, cafe: cafeBuilding },
     playerSpawn: { x: 0, z: 58, yaw: 0 },
     teamSpawns: {
       alpha: teamSpawnPositions.alpha,

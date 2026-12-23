@@ -171,6 +171,52 @@ export class AudioEngine {
     else { this.click(0.5, 1900, 0.05); setTimeout(() => this.click(0.4, 950, 0.06), 110); }
   }
 
+  rpgLaunch(distance = 0, isPlayer = false) {
+    if (!this.ready) return; const c = this.ctx, t = c.currentTime + (isPlayer ? 0 : Math.min(0.22, distance / 343));
+    const att = isPlayer ? 1 : Math.max(.1, Math.min(1, 24 / (distance + 8)));
+    // хлопок выстрела из РПГ
+    const n = this._noiseSrc(); const f = c.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = .8;
+    f.frequency.setValueAtTime(1300, t); f.frequency.exponentialRampToValueAtTime(320, t + .28);
+    const e = c.createGain(); e.gain.setValueAtTime(.0001, t); e.gain.linearRampToValueAtTime(.5 * att, t + .008); e.gain.exponentialRampToValueAtTime(.0001, t + .38);
+    n.connect(f); f.connect(e); e.connect(this.sfx); n.start(t, Math.random()); n.stop(t + .42);
+    // низкий выдох/реактивная струя
+    const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(120, t); o.frequency.exponentialRampToValueAtTime(42, t + .32);
+    const og = c.createGain(); og.gain.setValueAtTime(.26 * att, t); og.gain.exponentialRampToValueAtTime(.0001, t + .34);
+    o.connect(og); og.connect(this.sfx); o.start(t); o.stop(t + .36);
+    // свист уходящей ракеты
+    const w = this._noiseSrc(); const wf = c.createBiquadFilter(); wf.type = 'bandpass'; wf.Q.value = 4;
+    wf.frequency.setValueAtTime(2200, t + .02); wf.frequency.exponentialRampToValueAtTime(700, t + .6);
+    const wg = c.createGain(); wg.gain.setValueAtTime(.0001, t + .02); wg.gain.linearRampToValueAtTime(.12 * att, t + .08); wg.gain.exponentialRampToValueAtTime(.0001, t + .62);
+    w.connect(wf); wf.connect(wg); wg.connect(this.sfx); w.start(t + .02, Math.random()); w.stop(t + .65);
+  }
+
+  btrShot(distance = 20) {
+    if (!this.ready) return; const c = this.ctx, t = c.currentTime + Math.min(.25, distance / 343);
+    const att = Math.max(.08, Math.min(1, 42 / (distance + 10)));
+    // тяжёлый удар КПВТ 14,5
+    const n = this._noiseSrc(); const f = c.createBiquadFilter(); f.type = 'lowpass';
+    f.frequency.setValueAtTime(900, t); f.frequency.exponentialRampToValueAtTime(140, t + .22);
+    const e = c.createGain(); e.gain.setValueAtTime(.0001, t); e.gain.linearRampToValueAtTime(.62 * att, t + .004); e.gain.exponentialRampToValueAtTime(.0001, t + .26);
+    n.connect(f); f.connect(e); e.connect(this.sfx); n.start(t, Math.random()); n.stop(t + .3);
+    const o = c.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime(115, t); o.frequency.exponentialRampToValueAtTime(38, t + .16);
+    const og = c.createGain(); og.gain.setValueAtTime(.5 * att, t); og.gain.exponentialRampToValueAtTime(.0001, t + .18);
+    o.connect(og); og.connect(this.sfx); o.start(t); o.stop(t + .2);
+    const n2 = this._noiseSrc(); const f2 = c.createBiquadFilter(); f2.type = 'highpass'; f2.frequency.value = 1900;
+    const e2 = c.createGain(); e2.gain.setValueAtTime(.18 * att, t); e2.gain.exponentialRampToValueAtTime(.0001, t + .035);
+    n2.connect(f2); f2.connect(e2); e2.connect(this.sfx); n2.start(t, Math.random()); n2.stop(t + .05);
+  }
+
+  heliGun(distance = 20) {
+    if (!this.ready) return; const c = this.ctx, t = c.currentTime + Math.min(.25, distance / 343);
+    const att = Math.max(.06, Math.min(1, 34 / (distance + 14)));
+    const n = this._noiseSrc(); const f = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 760; f.Q.value = 1.1;
+    const e = c.createGain(); e.gain.setValueAtTime(.0001, t); e.gain.linearRampToValueAtTime(.36 * att, t + .003); e.gain.exponentialRampToValueAtTime(.0001, t + .12);
+    n.connect(f); f.connect(e); e.connect(this.sfx); n.start(t, Math.random()); n.stop(t + .15);
+    const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(95, t); o.frequency.exponentialRampToValueAtTime(46, t + .09);
+    const og = c.createGain(); og.gain.setValueAtTime(.22 * att, t); og.gain.exponentialRampToValueAtTime(.0001, t + .1);
+    o.connect(og); og.connect(this.sfx); o.start(t); o.stop(t + .12);
+  }
+
   bulletImpact(distance = 10, kind = 'concrete') {
     if (!this.ready) return; const c = this.ctx, t = c.currentTime + Math.min(0.12, distance / 343);
     const att = Math.max(0.1, Math.min(1, 12 / (distance + 5)));

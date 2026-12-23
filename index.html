@@ -67,6 +67,9 @@
       <div class="mini-legend"><span><i class="dot blue"></i>СИНИЕ</span><span><i class="dot red"></i>ПРОТИВНИК</span><span><i class="dot green"></i>ТОЧКА</span></div>
     </div>
 
+    <!-- техника ВСУ: состояние Ми-24В и БТР-80 -->
+    <div id="vehStatus"></div>
+
     <!-- objectives -->
     <div id="objectives">
       <div class="obj-title">ОПЕРАТИВНЫЕ ТОЧКИ</div>
@@ -134,13 +137,14 @@
     <div class="weapon-hud">
       <div class="weapon-top"><span id="weaponClass">ШТУРМОВАЯ ВИНТОВКА</span><span id="fireMode">АВТО</span></div>
       <div class="weapon-main"><span id="ammo">30</span><span class="ammo-sep">/</span><span id="reserve">150</span></div>
-      <div class="weapon-name-row"><span id="weaponName">АК-74М</span><span class="caliber">5.45×39</span></div>
+      <div class="weapon-name-row"><span id="weaponName">АК-74М</span><span class="caliber" id="weaponCal">5.45×39</span></div>
       <div class="weapon-bullets" id="bulletPips"></div>
       <div class="equip-row">
         <div class="equip" data-slot="med"><span class="key">4</span><b id="medCount">2</b><small>БИНТ</small></div>
         <div class="equip" data-slot="tourn"><span class="key">5</span><b id="tournCount">1</b><small>ЖГУТ</small></div>
         <div class="equip" data-slot="morph"><span class="key">6</span><b id="morphCount">1</b><small>МОРФИН</small></div>
         <div class="equip" data-slot="nade"><span class="key">G</span><b id="nadeCount">2</b><small>РГД-5</small></div>
+        <div class="equip" data-slot="rpg"><span class="key">3</span><b id="rpgCount">4</b><small>РПГ-7В</small></div>
       </div>
     </div>
 
@@ -211,7 +215,7 @@
         <div><kbd>W A S D</kbd><span>движение</span></div><div><kbd>SHIFT</kbd><span>бег</span></div>
         <div><kbd>C</kbd><span>присесть</span></div><div><kbd>Z</kbd><span>лечь</span></div>
         <div><kbd>ПКМ</kbd><span>прицел</span></div><div><kbd>Q / E</kbd><span>выглянуть</span></div>
-        <div><kbd>R</kbd><span>перезарядка</span></div><div><kbd>1 / 2</kbd><span>оружие</span></div>
+        <div><kbd>R</kbd><span>перезарядка</span></div><div><kbd>1 / 2 / 3</kbd><span>АК / ПМ / РПГ</span></div>
         <div><kbd>G</kbd><span>граната</span></div><div><kbd>4 5 6</kbd><span>бинт / жгут / морфин</span></div>
         <div><kbd>F</kbd><span>быстрое лечение</span></div><div><kbd>V</kbd><span>радио-команда</span></div>
       </div>
@@ -291,7 +295,7 @@
         <div><kbd>SHIFT</kbd><span>бег (расходует дыхание)</span></div><div><kbd>C / CTRL</kbd><span>присесть</span></div>
         <div><kbd>Z</kbd><span>лечь (сбивает пламя, точнее стрельба)</span></div><div><kbd>ПРОБЕЛ</kbd><span>прыжок / попытка встать</span></div>
         <div><kbd>Q / E</kbd><span>выглянуть из-за укрытия</span></div><div><kbd>R</kbd><span>перезарядка</span></div>
-        <div><kbd>1 / 2 / КОЛЕСО</kbd><span>АК-74М / ПМ</span></div><div><kbd>G</kbd><span>граната РГД-5</span></div>
+        <div><kbd>1 / 2 / 3 / КОЛЕСО</kbd><span>АК-74М / ПМ / РПГ-7В</span></div><div><kbd>G</kbd><span>граната РГД-5</span></div>
         <div><kbd>4</kbd><span>бинт (останавливает лёгкое кровотечение)</span></div><div><kbd>5</kbd><span>жгут (останавливает тяжёлое кровотечение конечности)</span></div>
         <div><kbd>6</kbd><span>морфин (снимает боль, не останавливает кровь)</span></div><div><kbd>F</kbd><span>авто-лечение самой опасной раны</span></div>
         <div><kbd>V</kbd><span>радио-команда отряду</span></div><div><kbd>P / ESC</kbd><span>пауза</span></div>

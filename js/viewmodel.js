@@ -2,6 +2,7 @@
 // Оружие от первого лица: АК-74М и ПМ, руки оператора, вспышка
 // ============================================================
 import * as THREE from 'three';
+import { createRPG7 } from './vehicles.js';
 
 const M = {
   metal: new THREE.MeshStandardMaterial({ color: 0x202326, roughness: .38, metalness: .72 }),
@@ -104,14 +105,26 @@ export function createViewmodel(camera) {
   const root = new THREE.Group(); root.name = 'Viewmodel'; camera.add(root);
   const ak = new THREE.Group(); ak.add(buildAK()); root.add(ak);
   const pm = new THREE.Group(); pm.add(buildPM()); root.add(pm);
-  pm.visible = false;
+  const rpg = new THREE.Group(); rpg.name = 'ViewRPG';
+  const rpgModel = createRPG7(true); rpgModel.scale.setScalar(.62); rpgModel.rotation.y = Math.PI; rpgModel.position.set(.02, -.03, .06);
+  rpg.add(rpgModel);
+  const rpgHand = new THREE.Group();
+  add(rpgHand, new THREE.BoxGeometry(.07, .085, .085), M.glove, .010, -.09, .12, .22);
+  add(rpgHand, new THREE.BoxGeometry(.08, .08, .26), M.sleeve, .075, -.18, .23, .32, -.16, -.05);
+  add(rpgHand, new THREE.BoxGeometry(.07, .075, .12), M.glove, -.01, -.09, -.15, .12, .08, .18);
+  add(rpgHand, new THREE.BoxGeometry(.085, .08, .28), M.sleeve, -.13, -.18, -.05, .28, .42, .3);
+  rpg.add(rpgHand);
+  root.add(rpg);
+  pm.visible = false; rpg.visible = false;
   const muzzleTex = texMuzzle();
   const flashMat = new THREE.MeshBasicMaterial({ map: muzzleTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, side: THREE.DoubleSide, toneMapped: false });
   const flash = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), flashMat);
   flash.position.set(0, .01, -.84); flash.scale.setScalar(.0001); flash.renderOrder = 999; ak.add(flash);
   const flash2 = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), flashMat.clone());
   flash2.position.set(0, .01, -.84); flash2.rotation.y = Math.PI / 2; flash2.scale.setScalar(.0001); flash2.renderOrder = 999; ak.add(flash2);
-  const light = new THREE.PointLight(0xffb060, 0, 9, 2); light.position.set(.1, .02, -.9); ak.add(light);
+  const rpgFlash = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 1.7), flashMat.clone());
+  rpgFlash.position.set(0, .02, -1.15); rpgFlash.scale.setScalar(.0001); rpgFlash.renderOrder = 999; rpg.add(rpgFlash);
+  const light = new THREE.PointLight(0xffb060, 0, 9, 2); light.position.set(.1, .02, -.9); root.add(light);
 
   // «фонарик» для подсветки оружия
   const fill = new THREE.PointLight(0xffe2bd, .55, 2.4, 2); fill.position.set(.25, .25, .05); camera.add(fill);
@@ -128,16 +141,30 @@ export function createViewmodel(camera) {
   let casingIdx = 0;
 
   const vm = {
-    root, ak, pm, flash, flash2, light, fill, casings,
+    root, ak, pm, rpg, rpgModel, flash, flash2, rpgFlash, light, fill, casings,
     weapon: 'ak',
     flashTime: 0,
-    setWeapon(w) { vm.weapon = w; ak.visible = w === 'ak'; pm.visible = w === 'pm'; if (w !== 'ak') { flashT = 0; } },
+    setWeapon(w) {
+      vm.weapon = w;
+      ak.visible = w === 'ak'; pm.visible = w === 'pm'; rpg.visible = w === 'rpg';
+      flashT = 0; flash.scale.setScalar(.0001); flash2.scale.setScalar(.0001); rpgFlash.scale.setScalar(.0001);
+      flashMat.opacity = 0; flash2.material.opacity = 0; rpgFlash.material.opacity = 0; light.intensity = 0;
+    },
     fireFlash() {
       flashT = .055; vm.flashTime = .055;
+      if (vm.weapon === 'rpg') {
+        rpgFlash.rotation.z = Math.random() * Math.PI;
+        const rs = .24 + Math.random() * .1;
+        rpgFlash.scale.setScalar(rs); rpgFlash.material.opacity = 1;
+        flashMat.opacity = 0; flash2.material.opacity = 0;
+        light.intensity = 5.5;
+        return;
+      }
       flash.rotation.z = Math.random() * Math.PI;
       const s = .28 + Math.random() * .16;
       flash.scale.setScalar(s); flash2.scale.setScalar(s * .85);
       flashMat.opacity = 1; flash2.material.opacity = 1;
+      rpgFlash.material.opacity = 0; rpgFlash.scale.setScalar(.0001);
       light.intensity = 5.5;
     },
     ejectCasing() {
@@ -151,9 +178,9 @@ export function createViewmodel(camera) {
       if (flashT > 0) {
         flashT -= dt;
         const k = Math.max(0, flashT / .055);
-        flashMat.opacity = k; flash2.material.opacity = k;
+        flashMat.opacity = k; flash2.material.opacity = k; rpgFlash.material.opacity = k;
         light.intensity = 5.5 * k;
-        if (flashT <= 0) { flash.scale.setScalar(.0001); flash2.scale.setScalar(.0001); light.intensity = 0; }
+        if (flashT <= 0) { flash.scale.setScalar(.0001); flash2.scale.setScalar(.0001); rpgFlash.scale.setScalar(.0001); light.intensity = 0; }
       }
       for (const c of casings) {
         if (c.life <= 0) continue;
