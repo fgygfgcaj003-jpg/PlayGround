@@ -10,7 +10,8 @@ import { createSoldier, createBody, ZONE_KEYS, ZONE_NAMES, ZONE_MULT, ZONE_BLEED
 import { createViewmodel } from './viewmodel.js';
 import { createPost } from './post.js';
 import { NavGrid, hasLOS } from './nav.js';
-import { WEAPONS, ALPHA_NAMES, BRAVO_NAMES, rankInfo, loadProfile, saveProfile, clamp, lerp, damp, rand, choose, wrapDeg, fmtTime, fmtClock, PLAYER_LINES, RADIO_LINES } from './data.js';
+import { VehicleSystem } from './vehicle_system.js';
+import { WEAPONS, FACTIONS, VEHICLE_LINES, ALPHA_NAMES, BRAVO_NAMES, rankInfo, loadProfile, saveProfile, clamp, lerp, damp, rand, choose, wrapDeg, fmtTime, fmtClock, PLAYER_LINES, RADIO_LINES } from './data.js';
 
 const $ = id => document.getElementById(id);
 const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -30,9 +31,9 @@ const el = {
   damageVignette: $('damageVignette'), bloodOverlay: $('bloodOverlay'), flashOverlay: $('flashOverlay'), damageDirs: $('damageDirs'),
   pointBanner: $('pointBanner'), centerMsg: $('centerMsg'), visorHint: $('visorHint'),
   voiceLine: $('voiceLine'), voiceName: $('voiceName'), voiceText: $('voiceText'), subtitle: $('subtitle'), interactPrompt: $('interactPrompt'),
-  ammo: $('ammo'), reserve: $('reserve'), weaponName: $('weaponName'), weaponClass: $('weaponClass'), fireMode: $('fireMode'), bulletPips: $('bulletPips'),
-  medCount: $('medCount'), tournCount: $('tournCount'), morphCount: $('morphCount'), nadeCount: $('nadeCount'),
-  equip: { med: document.querySelector('[data-slot="med"]'), tourn: document.querySelector('[data-slot="tourn"]'), morph: document.querySelector('[data-slot="morph"]'), nade: document.querySelector('[data-slot="nade"]') },
+  ammo: $('ammo'), reserve: $('reserve'), weaponName: $('weaponName'), weaponClass: $('weaponClass'), fireMode: $('fireMode'), bulletPips: $('bulletPips'), weaponCal: $('weaponCal'), vehStatus: $('vehStatus'),
+  medCount: $('medCount'), tournCount: $('tournCount'), morphCount: $('morphCount'), nadeCount: $('nadeCount'), rpgCount: $('rpgCount'),
+  equip: { med: document.querySelector('[data-slot="med"]'), tourn: document.querySelector('[data-slot="tourn"]'), morph: document.querySelector('[data-slot="morph"]'), nade: document.querySelector('[data-slot="nade"]'), rpg: document.querySelector('[data-slot="rpg"]') },
   zoneSvg: {}, partRows: {},
   bloodBar: $('bloodBar'), painBar: $('painBar'), staminaBar: $('staminaBar'), bleedMark: $('bleedMark'), statusChips: $('statusChips'),
   radLevel: $('radLevel'), radBar: $('radBar'), stanceLabel: $('stanceLabel'), exposureLabel: $('exposureLabel'),
@@ -61,7 +62,7 @@ const S = {
   phase: 'boot', paused: false, over: false, time: 0, matchTime: 720, matchLen: 720,
   tickets: { alpha: 150, bravo: 150 }, maxTickets: 150, bleedAcc: { alpha: 0, bravo: 0 },
   dmgFlash: 0, flash: 0, fade: 0, hitFlash: 0, overT: 0, slowmo: 1,
-  player: null, bots: [], points: [], allHitMeshes: [], rayTargets: [], tracers: [], impacts: [], botFlashes: [], grenades: [], blasts: [], hotspots: [],
+  player: null, bots: [], points: [], allHitMeshes: [], vehicleHitMeshes: [], rayTargets: [], tracers: [], impacts: [], botFlashes: [], grenades: [], blasts: [], hotspots: [],
   stats: { kills: 0, deaths: 0, headshots: 0, shots: 0, hits: 0, damage: 0, captures: 0, xp: 0 },
   timers: { banner: 0, center: 0, zonePop: 0, hitmarker: 0, subtitle: 0, voice: 0, visor: 0, down: 0 },
   radioCooldown: 0, orderCooldown: 0, voiceCooldown: 0, subCooldown: 0, bleedVoiceCooldown: 0, hudT: 0, miniT: 0, compassT: 0, mmBase: null,
@@ -72,7 +73,7 @@ const input = { locked: false, mouseDown: false, ads: false, touchFire: false, t
 const keys = Object.create(null);
 
 // ---------- three.js ----------
-let renderer, scene, camera, world, nav, post, vm, raycaster, clockLast = 0, qualityPR = 1;
+let renderer, scene, camera, world, nav, post, vm, raycaster, vehicleSystem = null, clockLast = 0, qualityPR = 1;
 const _v1 = V3(), _v2 = V3(), _v3 = V3(), _q1 = new THREE.Quaternion(), _m1 = new THREE.Matrix4();
 const startTime = performance.now();
 
@@ -242,8 +243,13 @@ function addDamageDir(ax, az) {
 }
 
 function makeBot(team, idx, slot, x, z, callsign) {
+  // «Долг» (alpha): АК-74М (в т.ч. с прицелом/ПБС) и РПГ-7В у гранатомётчиков; ВСУ (bravo): АК-74М
+  const variant = team === 'alpha'
+    ? ((idx === 1 || idx === 8 || idx === 12) ? 'rpg' : idx % 7 === 4 ? 'scope' : idx % 7 === 6 ? 'suppressor' : 'std')
+    : (idx % 9 === 5 ? 'scope' : 'std');
   const bot = {
-    id: team + idx, team, slot, callsign, alive: false, group: null, model: null, hitMeshes: [],
+    id: team + idx, team, slot, callsign, variant, rpgCd: 0, vehicleTarget: null, vehicleTargetT: 0,
+    alive: false, group: null, model: null, hitMeshes: [],
     yaw: 0, body: createBody(), blood: 100, bleedRate: 0, pain: 0, armor: 0,
     skill: rand(.55, .95), aggression: rand(.3, 1), pref: idx % 3, voiceVariant: idx,
     goal: { x: 0, z: 0 }, goalTimer: 0, path: [], pathIdx: 0, pathTimer: 0,
@@ -269,7 +275,7 @@ function initBots() {
   for (let i = 0; i < 15; i++) {
     const sp = world.teamSpawns.bravo[i]; S.bots.push(makeBot('bravo', i, i, sp[0], sp[1], BRAVO_NAMES[i]));
   }
-  S.rayTargets = world.occluders.concat(S.allHitMeshes);
+  rebuildRayTargets();
   // маркеры союзников
   el.allyTags.innerHTML = '';
   S.bots.filter(b => b.team === 'alpha').forEach(b => {
@@ -311,7 +317,7 @@ function respawnPlayer() {
   p.stance = 'stand'; p.y = 0; p.vy = 0; p.downed = false; p.ads = 0; p.aiming = false; p.reloadT = 0; p.reloadTotal = 1;
   p.fireT = 0; p.bloom = 0; p.medBusy = 0; p.medTotal = 1; p.medKind = ''; p.grenadeCd = 0; p.grenadeBusy = 0; p.triggerHeld = false;
   p.deadT = 0; p.camH = 1.68; p.curSpeed = 0; p.moveAmt = 0; p.hurtT = 0; p.stepT = 0; p.bobT = 0; p.sprintAmt = 0; p.dose = 0; p.radRate = .14;
-  p.weapons = { ak: { ammo: WEAPONS.ak.mag, reserve: WEAPONS.ak.reserve }, pm: { ammo: WEAPONS.pm.mag, reserve: WEAPONS.pm.reserve } };
+  p.weapons = { ak: { ammo: WEAPONS.ak.mag, reserve: WEAPONS.ak.reserve }, pm: { ammo: WEAPONS.pm.mag, reserve: WEAPONS.pm.reserve }, rpg: { ammo: WEAPONS.rpg.mag, reserve: WEAPONS.rpg.reserve } };
   p.current = 'ak'; p.grenades = 2; p.meds = { bandage: 2, tourniquet: 1, morphine: 1 };
   p.lastVoice = -99; p.lastHurtVoice = -99; p.lastGrunt = -99; p.bleedMsgT = 0; p.painMsgT = 0; p.downedMsgT = 0;
   p.deathRoll = 0; p.medZone = null; p.totalBleed = 0; p.morphineT = 0; p.switchT = 0; p.switchT = 0; p.reloadStage = 0;
@@ -326,7 +332,7 @@ function killBot(bot, killer, zone, weaponId, opts = {}) {
   bot.alive = false; bot.deadT = 0; bot.respawnT = rand(4.6, 7.6); bot.fallDir = Math.random() < .5 ? 1 : -1;
   bot.targetRef = null; bot.burstLeft = 0; bot.healing = false; bot.fallRoll = rand(-.28, .28);
   S.tickets[bot.team] = Math.max(0, S.tickets[bot.team] - 1);
-  const wname = weaponId === 'ak' ? 'АК-74М' : weaponId === 'pm' ? 'ПМ' : weaponId === 'nade' ? 'РГД-5' : 'КРОВЬ';
+  const wname = weaponId === 'bleed' || !weaponId ? 'КРОВЬ' : weaponLabel(weaponId);
   const zshort = zone ? ZONE_NAMES[zone].split(' ')[0] : 'КРОВЬ';
   const playerKill = killer === S.player || killer === 'player';
   const kname = playerKill ? 'ОПЕРАТОР 04' : (killer && killer.callsign ? killer.callsign : 'КРОВОТЕЧЕНИЕ');
@@ -416,8 +422,8 @@ function damagePlayer(zone, rawDmg, attacker, cause = 'shot') {
   if (line) playerSay(line, { grunt: gruntKind, gruntLevel: 1, gap: dmg > 28 ? 1.25 : 2.3, dur: 2100 });
   else if (S.time - p.lastGrunt > 1.0) { p.lastGrunt = S.time; }
   // смерть / критические состояния
-  if (body.cur.head <= 0) return killPlayer(attacker, 'ГОЛОВА · СМЕРТЕЛЬНОЕ РАНЕНИЕ', zone);
-  if (body.cur.thorax <= 0) return killPlayer(attacker, 'ГРУДНАЯ КЛЕТКА · СМЕРТЕЛЬНОЕ РАНЕНИЕ', zone);
+  if (body.cur.head <= 0) return killPlayer(attacker, 'ГОЛОВА · СМЕРТЕЛЬНОЕ РАНЕНИЕ', zone, cause);
+  if (body.cur.thorax <= 0) return killPlayer(attacker, 'ГРУДНАЯ КЛЕТКА · СМЕРТЕЛЬНОЕ РАНЕНИЕ', zone, cause);
   if (body.cur.stomach <= 0) {
     body.bleeding.stomach = Math.max(body.bleeding.stomach, 1.15);
     p.pain = Math.min(100, p.pain + 18);
@@ -441,17 +447,17 @@ function checkDowned() {
   }
 }
 
-function killPlayer(attacker, reason, zone) {
+function killPlayer(attacker, reason, zone, cause = 'shot') {
   const p = S.player; if (!p.alive) return;
   p.alive = false; p.deadT = 0; p.deadReason = reason; p.respawnT = 5.8; p.ads = 0; p.triggerHeld = false; p.reloadT = 0; p.medBusy = 0; p.medKind = '';
   S.tickets.alpha = Math.max(0, S.tickets.alpha - 1); S.stats.deaths++; p.deaths++;
   el.crosshair.classList.add('hide');
-  const kname = attacker && attacker.callsign ? attacker.callsign : 'КРОВОТЕЧЕНИЕ';
-  const wname = attacker ? 'АК-74М' : 'КРОВЬ';
+  const kname = attacker && attacker.callsign ? attacker.callsign : (cause === 'blast' ? 'ВЗРЫВ' : 'КРОВОТЕЧЕНИЕ');
+  const wname = attacker && attacker.weaponName ? attacker.weaponName : (cause === 'blast' ? 'ОСКОЛКИ / ВЗРЫВ' : attacker ? 'АК-74М' : 'КРОВЬ');
   const zshort = zone ? ZONE_NAMES[zone].split(' ')[0] : 'КРОВЬ';
   addKillFeed(kname, wname, 'ОПЕРАТОР 04', true, zshort);
   el.downOverlay.classList.add('on'); el.downReason.textContent = reason; S.timers.down = 0;
-  el.downStats.innerHTML = `УБИТ: <b>${attacker ? attacker.callsign : 'КРОВОТЕЧЕНИЕ'}</b> · ${attacker ? 'ОГОНЬ ПРОТИВНИКА' : 'ПОТЕРЯ КРОВИ'}<br>УБИТО В БОЮ: ${S.stats.kills} · ПОПАДАНИЙ: ${S.stats.hits}`;
+  el.downStats.innerHTML = `УБИТ: <b>${kname}</b> · ${attacker || cause === 'blast' ? (wname || 'ОГОНЬ ПРОТИВНИКА') : 'ПОТЕРЯ КРОВИ'}<br>УБИТО В БОЮ: ${S.stats.kills} · ПОПАДАНИЙ: ${S.stats.hits}`;
   const last = choose(['А-а-а-а...', 'Не... не так...', 'Мама...', 'Только не так...']);
   playerSay(last, { force: true, grunt: 'death', gap: 0, dur: 3000, pitch: .62, rate: .82, volume: 1 });
   S.radioCooldown = S.time + 1.2;
@@ -483,6 +489,119 @@ function resolveCircle(pos, r) {
   pos.x = clamp(pos.x, -B, B); pos.z = clamp(pos.z, -B, B);
 }
 function armsUsable() { const c = S.player.body.cur; return c.armL > 0 || c.armR > 0; }
+
+function rebuildRayTargets() {
+  S.vehicleHitMeshes = vehicleSystem ? vehicleSystem.getHitMeshes() : [];
+  S.rayTargets = world.occluders.concat(S.allHitMeshes, S.vehicleHitMeshes);
+}
+
+/** Проверка препятствий для наземной техники (круг радиуса r). */
+function pointBlocked(x, z, r = 0, ignore = null) {
+  if (Math.abs(x) > world.bounds - 3 - r || Math.abs(z) > world.bounds - 3 - r) return true;
+  for (const o of world.obstacles) {
+    if (o === ignore) continue;
+    if (x > o.minX - r && x < o.maxX + r && z > o.minZ - r && z < o.maxZ + r) return true;
+  }
+  return false;
+}
+
+function weaponLabel(id) {
+  return id === 'rpg' ? 'РПГ-7В' : id === 'atgm' ? 'ПТУР «Штурм»' : id === 'nade' ? 'РГД-5' :
+    id === 'yak' ? 'ЯкБ-12,7' : id === 'btr' ? 'КПВТ 14,5' : id === 'heliCrash' ? 'КРУШЕНИЕ Ми-24' :
+    id === 'btrCrash' ? 'КРУШЕНИЕ БТР-80' : id === 'pm' ? 'ПМ' : id === 'sniper' ? 'СВД' : 'АК-74М';
+}
+
+/** Цели-противники для ИИ техники/ракет (обёртки с живыми getter'ами). */
+function getEnemies(team) {
+  const out = [];
+  const wrapBot = bot => ({
+    kind: 'bot', ref: bot, team: bot.team, callsign: bot.callsign,
+    get pos() { return bot.pos; }, get alive() { return bot.alive; },
+    get curSpeed() { return bot.curSpeed || 0; }, get y() { return 1.1; },
+  });
+  const p = S.player;
+  const wrapPlayer = () => ({
+    kind: 'player', ref: p, team: 'alpha', callsign: 'ОПЕРАТОР 04',
+    get pos() { return p.pos; }, get alive() { return p.alive; },
+    get curSpeed() { return p.curSpeed || 0; }, get y() { return (p.camH || 1.5) * .72; },
+  });
+  const known = team === 'alpha' || team === 'bravo';
+  for (const bot of S.bots) {
+    if (!bot.alive) continue;
+    if (known && bot.team === team) continue;
+    out.push(wrapBot(bot));
+  }
+  if (p && p.alive && (!known || team === 'bravo')) out.push(wrapPlayer());
+  return out;
+}
+
+function hitPlayer(zone, dmg, attacker, cause = 'shot') {
+  if (!S.player || !S.player.alive) return;
+  damagePlayer(zone, dmg, attacker, cause);
+}
+
+function spawnBlast(x, y, z, R, color = 0xffb060) {
+  const b = S.blasts.find(q => !q.active) || S.blasts[0];
+  b.active = true; b.life = b.max = .55; b.r = R; b.mesh.position.set(x, Math.max(.4, y), z);
+  b.mesh.material.color.setHex(color); b.mesh.scale.setScalar(.4); b.mesh.visible = true;
+  b.light.position.set(x, Math.max(.4, y) + 1.2, z); b.light.intensity = 0;
+}
+
+/** Полноценный взрыв (РПГ/ПТУР/крушение техники): урон бойцам, игроку и технике. */
+function explode(x, y, z, opts = {}) {
+  const R = opts.radius || 9, base = opts.damage || 100, team = opts.team || null, fromPlayer = !!opts.fromPlayer;
+  const cy = Math.max(y, .4);
+  spawnBlast(x, cy, z, R, opts.color || 0xffb060);
+  audio.explosion(dist2(x, z, S.player.pos.x, S.player.pos.z));
+  for (let i = 0; i < 10; i++) {
+    const a = i / 10 * TAU;
+    spawnPuff(_v1.set(x + Math.cos(a) * rand(.5, 2.6), cy + rand(.2, 1.8), z + Math.sin(a) * rand(.5, 2.6)), i % 3 ? 0x6d655a : 0xffc276,
+      { kind: i % 3 ? 'smoke' : 'dust', scale: rand(1.0, 1.9), life: rand(.6, 1.2), vx: Math.cos(a) * rand(1, 3.6), vy: rand(.5, 2.6), vz: Math.sin(a) * rand(1, 3.6), grav: -.4, grow: 2.8 });
+  }
+  const defaultKiller = { callsign: team === 'bravo' ? 'ВСУ' : team === 'alpha' ? 'ДОЛГ' : 'ВЗРЫВ', pos: { x, z }, weaponName: weaponLabel(opts.weapon) };
+  const killerObj = opts.killer && opts.killer.callsign ? opts.killer : defaultKiller;
+  // бойцы
+  for (const bot of S.bots) {
+    if (!bot.alive) continue;
+    const d = Math.hypot(x - bot.pos.x, z - bot.pos.z);
+    if (d > R) continue;
+    const dy = Math.abs((bot.pos.y || 0) + 1.05 - cy);
+    const dist3 = Math.hypot(d, dy);
+    if (dist3 > R * 1.15) continue;
+    if (!hasLOS(x, z, bot.pos.x, bot.pos.z, world.obstacles)) continue;
+    const fall = 1 - clamp(dist3 / (R * 1.1), 0, 1);
+    const friendly = team && bot.team === team;
+    const mult = friendly ? .3 : 1;
+    const pl = fromPlayer && !friendly;
+    const zone = choose(['thorax', 'thorax', 'stomach', 'legL', 'legR', 'armL', 'armR', 'head']);
+    const dmg = (base * .38 + base * .72 * fall) * mult;
+    if (dmg < 4) continue;
+    hitBot(bot, zone, dmg, opts.weapon || 'nade', _v1.set(bot.pos.x, 1.1, bot.pos.z), _tmpA.set(bot.pos.x - x, 0, bot.pos.z - z).normalize(), pl, true, { killer: pl ? S.player : killerObj });
+    if (bot.alive && fall > .35) {
+      hitBot(bot, choose(['legL', 'legR', 'armL', 'armR']), (10 + 34 * fall) * mult, opts.weapon || 'nade',
+        _v1.set(bot.pos.x, .8, bot.pos.z), _tmpB.set(0, 1, 0), pl, true, { killer: pl ? S.player : killerObj });
+    }
+  }
+  // игрок
+  const p = S.player;
+  if (p && p.alive) {
+    const pd = Math.hypot(x - p.pos.x, z - p.pos.z);
+    if (pd < R && hasLOS(x, z, p.pos.x, p.pos.z, world.obstacles)) {
+      const fall = 1 - clamp(pd / R, 0, 1);
+      p.shake = Math.min(2, p.shake + fall * 1.8);
+      S.flash = Math.max(S.flash, fall * .55);
+      if (p.spawnProtect <= 0) {
+        const friendly = team === p.team;
+        const pk = friendly ? null : killerObj;
+        damagePlayer(choose(['thorax', 'stomach', 'legL', 'legR', 'armL']), (base * .26 + base * .6 * fall) * (friendly ? .35 : 1), pk, 'blast');
+      }
+      if (pd < 5) addDamageDir(x, z);
+    }
+  }
+  if (team) alertNoise({ x, z }, team, 68);
+  // техника (БТР/Ми-24) — через систему техники
+  if (vehicleSystem) vehicleSystem.applyExplosion(x, cy, z, R, base, opts);
+}
 
 function alertNoise(pos, sourceTeam, radius = 44) {
   for (const b of S.bots) {
@@ -595,6 +714,67 @@ function botShoot(b) {
   alertNoise(b.pos, b.team, 26);
 }
 
+/** Гранатомётчик «Долга» (РПГ-7В) ведёт огонь по бронетехнике и Ми-24 ВСУ. */
+function updateBotRpg(b, dt) {
+  b.rpgCd = Math.max(0, (b.rpgCd || 0) - dt);
+  b.vehicleTargetT = (b.vehicleTargetT || 0) - dt;
+  if (b.vehicleTargetT <= 0) {
+    b.vehicleTargetT = .5;
+    let best = null, bestScore = 1e9;
+    for (const v of vehicleSystem.getEnemyVehicles(b.team)) {
+      if (v.state !== 'active') continue;
+      const d = Math.hypot(v.pos.x - b.pos.x, v.pos.z - b.pos.z);
+      if (d > 138 || d < 7) continue;
+      if (!hasLOS(b.pos.x, b.pos.z, v.pos.x, v.pos.z, world.obstacles)) continue;
+      const sc = d - (v.kind === 'btr' ? 12 : 0);
+      if (sc < bestScore) { bestScore = sc; best = v; }
+    }
+    if (best && best !== b.vehicleTarget) {
+      b.vehicleTarget = best;
+      if (S.time > (b.lastSpotSay || -99) + 10 && S.time > S.radioCooldown + 2) {
+        b.lastSpotSay = S.time;
+        radioSay(b.callsign, choose(best.kind === 'heli' ? VEHICLE_LINES.heliSpot : VEHICLE_LINES.btrSpot), .94, 1.14);
+      }
+    } else if (!best) b.vehicleTarget = null;
+  }
+  const v = b.vehicleTarget;
+  if (!v || v.state !== 'active') return false;
+  const vx = v.pos.x, vz = v.pos.z;
+  const dist = Math.hypot(vx - b.pos.x, vz - b.pos.z);
+  if (dist > 155) { b.vehicleTarget = null; return false; }
+  const aimYaw = Math.atan2(vx - b.pos.x, vz - b.pos.z);
+  b.yaw = turnTo(b.yaw, aimYaw, 4.6, dt);
+  const aimErr = Math.abs(wrapPi(aimYaw - b.yaw));
+  if (b.rpgCd <= 0 && dist > 11 && dist < 132 && aimErr < .18 && hasLOS(b.pos.x, b.pos.z, vx, vz, world.obstacles)) {
+    const speed = 58, grav = 1.15;
+    const flight = dist / speed;
+    const lvx = v.kind === 'heli' ? (v.vel ? v.vel.x : 0) : Math.sin(v.yaw || 0) * (v.speed || 0);
+    const lvz = v.kind === 'heli' ? (v.vel ? v.vel.z : 0) : Math.cos(v.yaw || 0) * (v.speed || 0);
+    const leadX = vx + lvx * flight * .9, leadZ = vz + lvz * flight * .9;
+    const targetY = v.kind === 'heli' ? v.pos.y + 1.3 : 1.55;
+    const yawJit = rand(-1, 1) * .035;
+    const ox = b.pos.x + Math.sin(b.yaw + yawJit) * 1.0, oz = b.pos.z + Math.cos(b.yaw + yawJit) * 1.0;
+    const dir = _v1.set(leadX - ox, targetY - 1.47, leadZ - oz);
+    dir.y += .5 * grav * flight;
+    dir.x += rand(-1.1, 1.1); dir.z += rand(-1.1, 1.1); dir.y += rand(-.8, .8);
+    dir.normalize();
+    const start = V3(ox, 1.48, oz);
+    vehicleSystem.spawnRPG(start, dir, {
+      team: b.team, fromPlayer: false, source: b, speed,
+      killer: { callsign: b.callsign, pos: { x: b.pos.x, z: b.pos.z }, weaponName: 'РПГ-7В' },
+      damage: 235, radius: 11,
+    });
+    spawnPuff(start, 0xffc46a, { scale: .32, life: .1, vy: .2, grow: 1.6 });
+    spawnPuff(V3(ox - Math.sin(b.yaw) * .85, 1.36, oz - Math.cos(b.yaw) * .85), 0x9d968a, {
+      kind: 'smoke', scale: .62, life: .75, vx: -Math.sin(b.yaw) * 2.6, vy: .45, vz: -Math.cos(b.yaw) * 2.6, grow: 2.4,
+    });
+    audio.rpgLaunch?.(dist2(b.pos.x, b.pos.z, S.player.pos.x, S.player.pos.z), false);
+    b.rpgCd = rand(6.0, 9.0); b.alerted = true; b.lastShotTime = S.time; b.recoil = 1;
+    alertNoise(b.pos, b.team, 42);
+  }
+  return true;
+}
+
 function choosePointGoal(b) {
   let best = null, bestScore = -1e9;
   S.points.forEach((pt, idx) => {
@@ -646,6 +826,16 @@ function updateBots(dt) {
         b.bleedRate = 0; b.blood = Math.min(100, b.blood + 20); b.pain *= .35;
         b.healCooldown = rand(12, 18);
       }
+    }
+    // гранатомётчики «Долга» работают по Ми-24 и БТР ВСУ
+    if (b.variant === 'rpg' && vehicleSystem && updateBotRpg(b, dt)) {
+      b.pos.y = 0; b.moving = false; b.curSpeed = 0;
+      b.group.rotation.set(0, b.yaw, 0);
+      if (b.model && b.model.rifle) {
+        b.recoil = Math.max(0, (b.recoil || 0) - dt * 7.5);
+        b.model.rifle.position.z = .3 - b.recoil * .07;
+      }
+      continue;
     }
     // восприятие
     if (!(b.percT >= 0)) b.percT = rand(0, .25);
@@ -811,7 +1001,9 @@ function switchWeapon(id) {
   audio.reload('out');
 }
 function cycleWeapon(dir) {
-  const p = S.player; switchWeapon(p.current === 'ak' ? 'pm' : 'ak');
+  const p = S.player; const order = ['ak', 'pm', 'rpg'];
+  const i = order.indexOf(p.current);
+  switchWeapon(order[(i + (dir >= 0 ? 1 : -1) + order.length) % order.length]);
 }
 function startReload() {
   const p = S.player; if (!p.alive) return;
@@ -835,7 +1027,38 @@ function fireShot() {
   if (st.ammo <= 0) {
     audio.dryFire();
     if (st.reserve > 0) startReload();
-    else showCenter('ПАТРОНЫ КОНЧИЛИСЬ', 1200, '#ffb0a8');
+    else showCenter('БОЕПРИПАСЫ КОНЧИЛИСЬ', 1200, '#ffb0a8');
+    return;
+  }
+  // ---- РПГ-7В: реактивная граната ----
+  if (p.current === 'rpg') {
+    st.ammo--; p.shots++; S.stats.shots++;
+    p.fireT = 60 / w.rpm;
+    p.recoilP += w.recoilP; p.recoilY += rand(-w.recoilY, w.recoilY);
+    p.recoilKick = Math.min(1.5, p.recoilKick + w.kick);
+    p.shake = Math.min(1.9, p.shake + .6);
+    S.flash = Math.min(1, S.flash + .14);
+    camera.getWorldDirection(_v1);
+    const dir = _v1.clone();
+    const muzzle = _tmpA.copy(camera.position).addScaledVector(dir, .85); muzzle.y -= .16;
+    if (vehicleSystem) vehicleSystem.spawnRPG(muzzle, dir, {
+      team: p.team, fromPlayer: true, source: p, speed: 58,
+      killer: { callsign: 'ОПЕРАТОР 04', pos: p.pos, weaponName: 'РПГ-7В' },
+      damage: 240, radius: 11.5,
+    });
+    spawnPuff(muzzle, 0xffc46a, { scale: .36, life: .12, vy: .2, grow: 1.8 });
+    for (let i = 0; i < 5; i++) {
+      _tmpB.copy(camera.position).addScaledVector(dir, -rand(.6, 1.5));
+      spawnPuff(_tmpB, i ? 0x8d867b : 0xd8c7a6, {
+        kind: 'smoke', scale: rand(.4, .8), life: rand(.55, 1.0),
+        vx: -dir.x * rand(2.6, 5.2) + rand(-.5, .5), vy: rand(.2, 1.0), vz: -dir.z * rand(2.6, 5.2) + rand(-.5, .5), grow: 2.5,
+      });
+    }
+    vm.fireFlash();
+    audio.rpgLaunch?.(0, true);
+    alertNoise(p.pos, p.team, 82);
+    if (Math.random() < .7) playerSay(choose(PLAYER_LINES.rocket), { gap: 2, dur: 1200, pitch: .76, rate: 1.08 });
+    if (st.ammo === 0 && st.reserve > 0) showCenter('РПГ РАЗРЯЖЕН · R — ПЕРЕЗАРЯДКА', 1100, '#ffcf8a');
     return;
   }
   st.ammo--; p.shots++; S.stats.shots++;
@@ -871,14 +1094,39 @@ function fireShot() {
   const hits = raycaster.intersectObjects(S.rayTargets, false);
   let end = _tmpC.copy(camera.position).addScaledVector(dir, w.range);
   for (const h of hits) {
-    const bot = h.object.userData && h.object.userData.bot;
+    const ud = h.object.userData || {};
+    const bot = ud.bot;
     if (bot) {
       if (!bot.alive) continue;
       if (bot.team === 'alpha') continue;
-      const zone = h.object.userData.zone || 'thorax';
+      const zone = ud.zone || 'thorax';
       const fall = 1 - clamp((h.distance - 42) / (w.range - 42), 0, 1) * .35;
       end.copy(h.point);
       hitBot(bot, zone, w.dmg * fall, p.current, h.point, dir, true, false);
+      break;
+    }
+    if (ud.heli) {
+      const heli = ud.heli;
+      if (!heli || heli.state !== 'active') continue;
+      if (ud.heliPart === 'crew' && !(heli.crew[ud.crewRole] && heli.crew[ud.crewRole].alive)) continue;
+      end.copy(h.point);
+      if (vehicleSystem) vehicleSystem.hitHeli(heli, ud, w.dmg, h.point, dir, {
+        fromPlayer: true, weapon: p.current, weaponName: w.name,
+        killer: { callsign: 'ОПЕРАТОР 04', pos: p.pos, weaponName: w.name },
+      });
+      if (h.distance < 80) audio.bulletImpact(h.distance, 'metal');
+      break;
+    }
+    if (ud.btr) {
+      const btr = ud.btr;
+      if (!btr || btr.state !== 'active') continue;
+      end.copy(h.point);
+      if (vehicleSystem) vehicleSystem.hitBtr(btr, w.dmg, {
+        fromPlayer: true, weapon: p.current, weaponName: w.name, armorMult: .16, point: h.point.clone(),
+        killer: { callsign: 'ОПЕРАТОР 04', pos: p.pos, weaponName: w.name },
+      });
+      spawnPuff(h.point, 0xffd9a0, { scale: .2, life: .24, vx: -dir.x * .8, vy: .3, vz: -dir.z * .8 });
+      if (h.distance < 80) audio.bulletImpact(h.distance, 'metal');
       break;
     }
     end.copy(h.point);
@@ -979,6 +1227,7 @@ function explodeGrenade(g) {
       if (pd < 5) addDamageDir(cx, cz);
     }
   }
+  if (vehicleSystem) vehicleSystem.applyExplosion(cx, cy, cz, R, 120, { team: g.team, weapon: 'nade', fromPlayer: g.ownerIsPlayer, source: null });
   alertNoise(g.pos, g.team, 55);
 }
 function updateBlasts(dt) {
@@ -1416,6 +1665,26 @@ function drawMinimap() {
     x.fillStyle = '#ff5a4e'; x.beginPath(); x.arc(P(b.pos.x), P(b.pos.z), 3, 0, TAU); x.fill();
     x.strokeStyle = 'rgba(255,90,78,.5)'; x.lineWidth = 1; x.beginPath(); x.arc(P(b.pos.x), P(b.pos.z), 5.5, 0, TAU); x.stroke();
   }
+  // техника ВСУ: Ми-24 и БТР-80
+  if (vehicleSystem) {
+    for (const h of vehicleSystem.helis) {
+      if (h.state === 'respawning') continue;
+      const px = P(h.pos.x), py = P(h.pos.z);
+      x.save(); x.translate(px, py); x.rotate(-h.yaw);
+      x.fillStyle = h.state === 'active' ? '#ff9f43' : '#6b5a44';
+      x.strokeStyle = 'rgba(0,0,0,.75)'; x.lineWidth = 1.2;
+      x.beginPath(); x.moveTo(0, -8); x.lineTo(7, 5); x.lineTo(0, 2.5); x.lineTo(-7, 5); x.closePath(); x.fill(); x.stroke();
+      x.restore();
+    }
+    for (const b of vehicleSystem.btrs) {
+      const px = P(b.pos.x), py = P(b.pos.z);
+      x.save(); x.translate(px, py); x.rotate(-b.yaw);
+      x.fillStyle = b.state === 'active' ? '#ff7a45' : '#5f4a3a';
+      x.strokeStyle = 'rgba(0,0,0,.75)'; x.lineWidth = 1.2;
+      x.fillRect(-4.5, -3, 9, 6); x.strokeRect(-4.5, -3, 9, 6);
+      x.restore();
+    }
+  }
   // игрок
   if (p.alive) {
     const px = P(p.pos.x), py = P(p.pos.z);
@@ -1478,6 +1747,30 @@ function updateHudPerFrame() {
     h.mat.opacity = .16 + .1 * pulse; h.light.intensity = 1.8 + 1.1 * pulse;
   }
 }
+function updateVehHud() {
+  if (!el.vehStatus || !vehicleSystem) return;
+  let html = '';
+  const h = vehicleSystem.getHeli();
+  if (h) {
+    const hp = Math.round(Math.max(0, h.hp) / h.maxHp * 100);
+    const st = h.state === 'active' ? 'В БОЮ' : h.state === 'falling' ? 'ПАДАЕТ' : h.state === 'wreck' ? `СБИТ · ${Math.ceil(Math.max(0, h.respawnT))}С` : 'РЕЗЕРВ';
+    html += `<div class="veh-row ${h.state === 'active' ? '' : 'down'}">
+      <div class="veh-top"><span>Ми-24В</span><span>${st}</span></div>
+      <div class="veh-bar"><i style="width:${h.state === 'active' ? hp : 0}%"></i></div>
+      <div class="veh-crew"><span class="${h.crew.pilot.alive ? '' : 'dead'}">ПИЛОТ${h.crew.pilot.alive ? '' : ' ✝'}</span><span class="${h.crew.gunner.alive ? '' : 'dead'}">ОПЕРАТОР${h.crew.gunner.alive ? '' : ' ✝'}</span></div>
+    </div>`;
+  }
+  for (const b of vehicleSystem.btrs) {
+    const hp = Math.round(Math.max(0, b.hp) / b.maxHp * 100);
+    const st = b.state === 'active' ? hp + '%' : (b.state === 'wreck' ? `УНИЧТОЖЕН · ${Math.ceil(Math.max(0, b.respawnT))}С` : 'РЕЗЕРВ');
+    html += `<div class="veh-row ${b.state === 'active' ? '' : 'down'}">
+      <div class="veh-top"><span>БТР-80</span><span>${st}</span></div>
+      <div class="veh-bar btr"><i style="width:${b.state === 'active' ? hp : 0}%"></i></div>
+    </div>`;
+  }
+  if (el.vehStatus._last !== html) { el.vehStatus._last = html; el.vehStatus.innerHTML = html; }
+}
+
 function updateHudText() {
   const p = S.player, body = p.body;
   el.recTime.textContent = fmtClock((performance.now() - startTime) / 1000);
@@ -1570,21 +1863,28 @@ function updateHudText() {
   if (el.ammo.textContent !== String(st.ammo)) el.ammo.textContent = st.ammo;
   el.ammo.classList.toggle('low', st.ammo <= Math.ceil(w.mag * .2));
   el.reserve.textContent = st.reserve;
-  if (el.weaponName.textContent !== w.name) { el.weaponName.textContent = w.name; el.weaponClass.textContent = w.cls; el.fireMode.textContent = w.auto ? 'АВТО' : 'ОДИНОЧНЫЙ'; }
+  if (el.weaponName.textContent !== w.name) {
+    el.weaponName.textContent = w.name; el.weaponClass.textContent = w.cls; el.fireMode.textContent = w.auto ? 'АВТО' : 'ОДИНОЧНЫЙ';
+    if (el.weaponCal) el.weaponCal.textContent = w.cal;
+  }
   const pips = el.bulletPips.children;
   for (let i = 0; i < pips.length; i++) pips[i].classList.toggle('empty', i >= st.ammo);
   el.medCount.textContent = p.meds.bandage; el.tournCount.textContent = p.meds.tourniquet; el.morphCount.textContent = p.meds.morphine; el.nadeCount.textContent = p.grenades;
+  if (el.rpgCount) el.rpgCount.textContent = (p.weapons.rpg.ammo + p.weapons.rpg.reserve);
   const setEq = (slot, count, kind) => {
     const e = el.equip[slot]; if (!e) return;
     e.classList.toggle('empty', count <= 0);
     e.classList.toggle('flash', p.medBusy > 0 && p.medKind === kind);
   };
   setEq('med', p.meds.bandage, 'bandage'); setEq('tourn', p.meds.tourniquet, 'tourniquet'); setEq('morph', p.meds.morphine, 'morphine'); setEq('nade', p.grenades, null);
+  const rpgEq = el.equip.rpg;
+  if (rpgEq) { rpgEq.classList.toggle('empty', p.weapons.rpg.ammo + p.weapons.rpg.reserve <= 0); rpgEq.classList.toggle('flash', p.current === 'rpg'); }
   // дозиметр
   el.radLevel.textContent = p.radRate.toFixed(2) + ' мкЗв/ч';
   el.radBar.style.width = clamp(p.radRate / 55 * 100, 2, 100).toFixed(1) + '%';
   el.stanceLabel.textContent = !p.alive ? 'БЕЗ СОЗНАНИЯ' : p.downed ? 'ПОЛЗЁТ' : p.stance === 'prone' ? 'ЛЁЖА' : p.stance === 'crouch' ? 'ПРИСЕД' : p.sprinting ? 'БЕГ' : 'СТОЙКА';
   el.exposureLabel.textContent = 'ДОЗА ' + p.dose.toFixed(2) + ' мЗв';
+  updateVehHud();
   drawMinimap();
 }
 // ============================================================
@@ -1604,6 +1904,7 @@ function resetMatch() {
   for (const it of S.impacts) { it.active = false; it.sp.visible = false; }
   for (const f of S.botFlashes) { f.life = 0; f.sp.visible = false; }
   for (const b of S.blasts) { b.active = false; b.mesh.visible = false; b.light.intensity = 0; }
+  if (vehicleSystem) vehicleSystem.reset();
   for (const bot of S.bots) respawnBot(bot, true);
   p.kills = 0; p.deaths = 0; p.hits = 0; p.shots = 0; p.captures = 0; p.dose = 0; p.radRate = .14;
   p.morphineT = 0; p.switchT = 0; p.reloadStage = 0; p.deathRoll = 0; p.totalBleed = 0;
@@ -1680,7 +1981,7 @@ function startGame() {
   clockLast = performance.now();
   camera.fov = settings.fov; camera.updateProjectionMatrix();
   showCenter('ЗАХВАТИТЕ ТОЧКИ A · B · C', 2600, '#ffcf8a');
-  radioSay('СОКОЛ', 'Всем синим: занять точки A, B и C. Работаем!', .94, 1.12);
+  radioSay('СОКОЛ', 'Всем бойцам «Долга»: занять точки A, B и C. Осторожно — у ВСУ БТР и Ми-24!', .94, 1.12);
   playerSay('На связи Оператор 04. Приступаю к захвату.', { force: true, gap: 0, pitch: .74, rate: 1.04, dur: 2100 });
   if (!isTouch) { try { const pr = el.canvas.requestPointerLock && el.canvas.requestPointerLock(); if (pr && pr.catch) pr.catch(() => {}); } catch {} }
 }
@@ -1741,6 +2042,8 @@ function updatePlaying(dt) {
   updatePlayer(dt);
   if (S.phase !== 'playing') return;
   updateBots(dt);
+  if (S.phase !== 'playing') return;
+  if (vehicleSystem) vehicleSystem.update(dt);
   if (S.phase !== 'playing') return;
   updatePoints(dt);
   updateEffects(dt);
@@ -1806,7 +2109,7 @@ function createPlayerObj() {
     totalBleed: 0, paused: false,
     lastVoice: -99, lastHurtVoice: -99, lastGrunt: -99, bleedMsgT: 0, painMsgT: 0, downedMsgT: 0,
     kills: 0, deaths: 0, hits: 0, shots: 0, captures: 0,
-    weapons: { ak: { ammo: WEAPONS.ak.mag, reserve: WEAPONS.ak.reserve }, pm: { ammo: WEAPONS.pm.mag, reserve: WEAPONS.pm.reserve } },
+    weapons: { ak: { ammo: WEAPONS.ak.mag, reserve: WEAPONS.ak.reserve }, pm: { ammo: WEAPONS.pm.mag, reserve: WEAPONS.pm.reserve }, rpg: { ammo: WEAPONS.rpg.mag, reserve: WEAPONS.rpg.reserve } },
     current: 'ak', grenades: 2, meds: { bandage: 2, tourniquet: 1, morphine: 1 },
   };
   S.player = p;
@@ -1915,6 +2218,7 @@ function bindInput() {
       case 'KeyG': throwGrenade(); break;
       case 'Digit1': switchWeapon('ak'); break;
       case 'Digit2': switchWeapon('pm'); break;
+      case 'Digit3': switchWeapon('rpg'); break;
       case 'Digit4': startMed('bandage'); break;
       case 'Digit5': startMed('tourniquet'); break;
       case 'Digit6': startMed('morphine'); break;
@@ -2003,7 +2307,11 @@ function bindTouch() {
     btn.addEventListener('pointerup', end); btn.addEventListener('pointercancel', end); btn.addEventListener('pointerleave', end);
   };
   hold(el.tFire, () => { input.touchFire = true; }, () => { input.touchFire = false; });
-  hold(el.tAim, () => { input.touchAds = !input.touchAds; el.tAim.classList.toggle('down', input.touchAds); }, null);
+  if (el.tAim) el.tAim.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    input.touchAds = !input.touchAds;
+    el.tAim.classList.toggle('down', input.touchAds);
+  });
   hold(el.tReload, () => startReload(), null);
   hold(el.tCrouch, () => toggleCrouch(), null);
   hold(el.tJump, () => tryJump(), null);
@@ -2011,6 +2319,36 @@ function bindTouch() {
   hold(el.tMed, () => autoMed(), null);
   hold(el.tSwap, () => cycleWeapon(1), null);
 }
+function initVehicleSystem() {
+  const ctx = {
+    world, scene, camera,
+    get audio() { return audio; },
+    getS: () => S,
+    getPlayer: () => S.player,
+    getEnemies,
+    hasLOS: (ax, az, bx, bz) => hasLOS(ax, az, bx, bz, world.obstacles),
+    pointBlocked,
+    rebuildRayTargets,
+    hitPlayer,
+    hitBot,
+    explode,
+    puff: spawnPuff,
+    tracer: spawnTracer,
+    flash: (pos, scale = 1) => { spawnBotFlash(pos, scale * .8); spawnPuff(pos, 0xffd27a, { scale: .12 * scale, life: .06, vy: 0, grow: 1.3 }); },
+    log: addHitLog,
+    hitmarker,
+    killFeed: addKillFeed,
+    center: showCenter,
+    showCenter,
+    banner: showBanner,
+    radioSay,
+    playerSay,
+    alertNoise,
+  };
+  vehicleSystem = new VehicleSystem(ctx);
+  rebuildRayTargets();
+}
+
 function init() {
   try {
     renderer = new THREE.WebGLRenderer({ canvas: el.canvas, antialias: true, powerPreference: 'high-performance' });
@@ -2037,6 +2375,7 @@ function init() {
     vm.root.position.set(.24, -.23, -.42); vm.root.visible = false;
     buildPools();
     addRadioactiveHotspots();
+    initVehicleSystem();
     initBots();
     createPlayerObj();
     initHudExtras();
@@ -2069,10 +2408,12 @@ function init() {
   }
 }
 window.__pripyat = {
-  S, settings, world, keys, input,
+  S, settings, keys, input,
+  get world() { return world; },
   get audio() { return audio; }, get camera() { return camera; }, get vm() { return vm; }, get nav() { return nav; },
-  get renderer() { return renderer; }, get post() { return post; },
+  get renderer() { return renderer; }, get post() { return post; }, get vehicleSystem() { return vehicleSystem; },
   startGame, pauseGame, resumeGame, quitToMenu, endMatch, updatePlaying, resetMatch, respawnPlayer,
-  damagePlayer, hitBot, capturePoint, throwGrenade, startMed, autoMed, startReload, switchWeapon, pickBleedZone, fireShot,
+  damagePlayer, hitPlayer, hitBot, explode, getEnemies, capturePoint, throwGrenade, startMed, autoMed, startReload,
+  switchWeapon, cycleWeapon, pickBleedZone, fireShot, rebuildRayTargets,
 };
 init();

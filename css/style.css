@@ -105,6 +105,19 @@ button{font-family:inherit;color:inherit}
 .dot{display:inline-block;width:6px;height:6px;border-radius:50%;margin-right:4px;vertical-align:1px}
 .dot.blue{background:var(--blue)} .dot.red{background:var(--red)} .dot.green{background:#7ce08a}
 
+/* состояние техники ВСУ */
+#vehStatus{position:absolute;top:calc(246px + var(--safe-t));right:calc(22px + var(--safe-r));width:186px;display:flex;flex-direction:column;gap:4px;pointer-events:none}
+.veh-row{background:rgba(7,10,9,.68);border:1px solid var(--line);border-left:2px solid #ff8a3a;padding:4px 6px 5px;clip-path:polygon(0 0,100% 0,100% calc(100% - 7px),calc(100% - 7px) 100%,0 100%)}
+.veh-row.down{border-left-color:#6b6b66;opacity:.72}
+.veh-top{display:flex;justify-content:space-between;gap:4px;font-family:var(--font-mono);font-size:8px;letter-spacing:.05em;color:var(--paper)}
+.veh-top span:last-child{color:#ffbe7a;font-size:7.5px}
+.veh-row.down .veh-top span:last-child{color:var(--dim)}
+.veh-bar{height:3px;background:rgba(255,255,255,.12);margin-top:3px;overflow:hidden}
+.veh-bar i{display:block;height:100%;background:#ff8a3a;transition:width .25s}
+.veh-bar.btr i{background:#ffb454}
+.veh-crew{display:flex;justify-content:space-between;font-family:var(--font-mono);font-size:6.8px;letter-spacing:.04em;color:var(--dim);margin-top:3px}
+.veh-crew .dead{color:var(--red);text-decoration:line-through}
+
 /* objectives */
 #objectives{position:absolute;top:calc(94px + var(--safe-t));left:calc(22px + var(--safe-l));width:224px;display:flex;flex-direction:column;gap:5px}
 .obj-title{font-family:var(--font-mono);font-size:9px;letter-spacing:.2em;color:var(--dim);margin-bottom:2px}
@@ -188,7 +201,8 @@ button{font-family:inherit;color:inherit}
 .weapon-bullets i{width:3px;height:8px;background:var(--amber);opacity:.92;transform:skewX(-8deg);transition:opacity .1s}
 .weapon-bullets i.empty{background:rgba(255,255,255,.16)}
 .equip-row{display:flex;justify-content:flex-end;gap:5px}
-.equip{position:relative;display:grid;grid-template-columns:auto auto;gap:0 4px;align-items:center;padding:3px 5px 3px 16px;border:1px solid rgba(236,229,212,.14);background:rgba(0,0,0,.25);min-width:56px}
+.equip{position:relative;display:grid;grid-template-columns:auto auto;gap:0 4px;align-items:center;padding:3px 4px 3px 14px;border:1px solid rgba(236,229,212,.14);background:rgba(0,0,0,.25);min-width:48px}
+.equip[data-slot="rpg"]{border-color:rgba(255,180,84,.32)}
 .equip .key{position:absolute;left:3px;top:50%;transform:translateY(-50%);font-family:var(--font-mono);font-size:8px;color:var(--amber);border:1px solid rgba(255,180,84,.35);width:12px;height:13px;line-height:11px;text-align:center}
 .equip b{font-family:var(--font-mono);font-size:13px;font-weight:600;line-height:1;text-align:left}
 .equip small{grid-column:1/-1;font-family:var(--font-mono);font-size:6.5px;letter-spacing:.05em;color:var(--dim);text-align:left}
@@ -427,6 +441,12 @@ input[type=range]::-moz-range-thumb{width:14px;height:18px;background:var(--ambe
   #dosimeter{left:calc(348px + var(--safe-l));width:146px}
   #ecg{display:none}
   .weapon-hud{width:252px}
+  .equip-row{gap:3px}
+  .equip{min-width:0;flex:1;padding:3px 3px 3px 13px}
+  .equip .key{width:10px;height:12px;font-size:7px;line-height:10px;left:2px}
+  .equip b{font-size:12px}
+  .equip small{font-size:6px}
+  #vehStatus{top:calc(218px + var(--safe-t));width:154px}
 }
 @media (max-width:900px){
   .menu-left{width:min(560px,86vw)}
@@ -464,6 +484,12 @@ input[type=range]::-moz-range-thumb{width:14px;height:18px;background:var(--ambe
   .match-clock .tiny{font-size:6.5px;letter-spacing:.05em}
   .compass-shell{height:26px}
   .minimap-wrap{top:calc(8px + var(--safe-t));right:calc(8px + var(--safe-r));width:92px;padding:4px}
+  #vehStatus{top:calc(132px + var(--safe-t));right:calc(8px + var(--safe-r));width:104px;gap:2px}
+  .veh-row{padding:2px 4px 3px}
+  .veh-top{font-size:6.2px}
+  .veh-top span:last-child{font-size:5.8px}
+  .veh-crew{font-size:5.4px;margin-top:2px}
+  .veh-bar{height:2px;margin-top:2px}
   .mini-head{font-size:6px;padding-bottom:3px}
   .mini-head span:last-child{display:none}
   .mini-legend{display:none}
@@ -501,7 +527,7 @@ input[type=range]::-moz-range-thumb{width:14px;height:18px;background:var(--ambe
   .weapon-bullets{height:6px;margin:3px 0 4px}
   .weapon-bullets i{height:5px;width:2px}
   .equip-row{gap:3px}
-  .equip{min-width:0;padding:2px 3px 2px 13px}
+  .equip{min-width:0;flex:1;padding:2px 2px 2px 12px}
   .equip .key{width:10px;height:11px;font-size:6.5px;line-height:9px;left:2px}
   .equip b{font-size:10px}
   .equip small{font-size:5.2px}
@@ -597,6 +623,7 @@ input[type=range]::-moz-range-thumb{width:14px;height:18px;background:var(--ambe
   .tbtn{font-size:8px}
   .tbtn.fire{font-size:10px}
   .weapon-hud{right:auto;left:calc(50% + 10px);transform:translateX(-50%);bottom:calc(10px + var(--safe-b));width:186px;padding:5px 8px 6px}
+  #vehStatus{top:calc(154px + var(--safe-t))}
   #killfeed{top:calc(90px + var(--safe-t));left:50%;right:auto;bottom:auto;transform:translateX(-50%);align-items:center;max-width:44vw}
   .kf-row:nth-child(n+4){display:none}
   #comms{top:auto;bottom:calc(114px + var(--safe-b));left:50%;transform:translateX(-50%);width:min(430px,54vw);align-items:center;text-align:center}
