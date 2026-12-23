@@ -680,19 +680,20 @@ function botShoot(b) {
   const isPlayer = target === S.player;
   let moving = 1.5;
   if (isPlayer) moving = S.player.curSpeed; else if (target.curSpeed) moving = target.curSpeed;
-  let acc = (0.30 + b.skill * 0.66) * (1 - clamp((dist - 10) / 95, 0, .74));
-  if (moving > 2) acc *= .8;
+  // средний уровень стрельбы ИИ: заметный разброс, сильнее падает с дистанцией
+  let acc = (0.16 + b.skill * 0.34) * (1 - clamp((dist - 8) / 65, 0, .82));
+  if (moving > 2) acc *= .72;
   if (isPlayer) {
-    if (S.player.stance === 'crouch') acc *= .88;
-    else if (S.player.stance === 'prone') acc *= .78;
-    if (S.player.ads > .5) acc *= .93;
+    if (S.player.stance === 'crouch') acc *= .85;
+    else if (S.player.stance === 'prone') acc *= .72;
+    if (S.player.ads > .5) acc *= .9;
     if (S.player.spawnProtect > 0) acc *= .5;
   }
-  acc *= 1 - clamp(b.pain / 180, 0, .42);
-  if (b.moving) acc *= .82;
-  if (b.healing) acc *= .6;
-  if (S.time - b.hitT < .35) acc *= .55;
-  const hit = Math.random() < clamp(acc, .04, .92);
+  acc *= 1 - clamp(b.pain / 150, 0, .55);
+  if (b.moving) acc *= .72;
+  if (b.healing) acc *= .55;
+  if (S.time - b.hitT < .35) acc *= .45;
+  const hit = Math.random() < clamp(acc, .03, .55);
   if (hit) {
     const zone = pickZoneWeighted();
     const dmg = (isPlayer ? 13.5 : 12.5) * rand(.82, 1.18);
@@ -897,9 +898,9 @@ function updateBots(dt) {
           b.burstLeft--; b.nextShot = rand(.10, .135);
         }
       } else if (S.time >= b.fireCooldown && dist < 60) {
-        b.burstLeft = 2 + Math.floor(rand(0, 4));
-        b.nextShot = rand(.02, .14);
-        b.fireCooldown = S.time + rand(.6, 1.5) * (1.55 - b.skill * .7) + b.pain * .008;
+        b.burstLeft = 2 + Math.floor(rand(0, 3));
+        b.nextShot = rand(.04, .16);
+        b.fireCooldown = S.time + rand(.85, 1.8) * (1.7 - b.skill * .65) + b.pain * .008;
       }
     } else {
       b.burstLeft = 0;
