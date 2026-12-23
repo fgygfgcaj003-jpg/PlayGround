@@ -566,7 +566,7 @@ export class VehicleSystem {
     const spr = .35 + dist * .006;
     end.x += rand(-spr, spr); end.z += rand(-spr, spr); end.y += rand(-spr, spr) * .7;
     const isPlayer = target.kind === 'player';
-    const hitChance = clamp(.56 - dist / 420 - aimErr * 1.8 - (isPlayer && this.ctx.getPlayer().curSpeed > 3 ? .12 : 0), .08, .62);
+    const hitChance = clamp(.40 - dist / 500 - aimErr * 1.8 - (isPlayer && this.ctx.getPlayer().curSpeed > 3 ? .12 : 0), .06, .44);
     const hit = Math.random() < hitChance;
     if (hit) {
       const dmg = rand(9, 14);
@@ -1126,7 +1126,7 @@ export class VehicleSystem {
     const ty = target.kind === 'player' ? (target.ref.camH || 1.4) * .74 : 1.2;
     const end = this._tmpB.set(target.pos.x + rand(-.6, .6), ty + rand(-.5, .5), target.pos.z + rand(-.6, .6));
     const isPlayer = target.kind === 'player';
-    const hitChance = clamp(.44 - dist / 260, .06, .4);
+    const hitChance = clamp(.32 - dist / 320, .05, .3);
     if (Math.random() < hitChance) {
       const dmg = rand(14, 21);
       if (isPlayer) {
