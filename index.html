@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#101513" />
+  <title>FIELDNOTE — Ghost Signal</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main id="game-shell">
+    <canvas id="world" aria-label="3D mission environment"></canvas>
+    <div class="vignette"></div>
+    <div class="grain"></div>
+
+    <header class="topbar">
+      <a class="brand" href="#" aria-label="Fieldnote home"><span class="brand-mark">F<span>•</span></span><span>FIELDNOTE <small>FIELD OPERATIONS</small></span></a>
+      <div class="mission-tag"><i></i> OPERATION <b>GHOST SIGNAL</b></div>
+      <button class="sound-toggle" id="sound-toggle" aria-label="Toggle sound"><span class="sound-bars"><i></i><i></i><i></i></span><span>SOUND <b id="sound-state">ON</b></span></button>
+    </header>
+
+    <section class="hud" id="hud" aria-live="polite">
+      <div class="objective-card glass">
+        <div class="eyebrow"><span class="live-dot"></span> FIELD OBJECTIVE <span class="objective-count" id="objective-count">00 / 03</span></div>
+        <div class="objective-main"><span class="objective-icon">⌖</span><div><strong id="objective-title">Recover the signal</strong><small id="objective-subtitle">Scan 3 signal caches with your drone</small></div></div>
+        <div class="objective-progress"><span id="progress-fill"></span></div>
+        <div class="objective-foot"><span>ZONE 04 — OLD QUARTER</span><span id="mission-clock">00:00</span></div>
+      </div>
+      <div class="top-right-hud">
+        <div class="status-pill glass"><span class="signal-icon">⌁</span><span><small>LINK</small><b id="link-value">STRONG</b></span><span class="signal-bars"><i></i><i></i><i></i><i></i></span></div>
+        <div class="status-pill glass battery-pill"><span class="battery-icon">▰</span><span><small>DRONE</small><b id="battery-value">100%</b></span><div class="battery-meter"><i id="battery-fill"></i></div></div>
+      </div>
+      <div class="crosshair" id="crosshair"><i></i><i></i><i></i><i></i><span></span></div>
+      <div class="scan-prompt glass" id="scan-prompt"><span class="keycap">E</span><span>HOLD TO SCAN</span><div class="scan-ring"><i></i></div></div>
+      <div class="center-notice" id="center-notice"></div>
+      <div class="bottom-hud">
+        <div class="device-card glass"><div class="device-icon">⌁</div><div><small>CONTROL LINK</small><b id="mode-label">ON FOOT</b></div><div class="device-divider"></div><span class="device-hint" id="device-hint">Q TO DEPLOY</span></div>
+        <div class="alert-status"><span class="radar-ping"></span><span id="alert-label">UNDETECTED</span><small>AREA STATUS</small></div>
+      </div>
+      <div class="controls-hint glass" id="controls-hint"><span>W A S D</span> MOVE <i></i><span>Q</span> DRONE <i></i><span>SHIFT</span> SPRINT</div>
+      <div class="mobile-controls" id="mobile-controls">
+        <div class="joystick" id="joystick"><div class="joy-ring"></div><div class="joy-knob" id="joy-knob"></div></div>
+        <div class="mobile-right"><button class="mobile-action" id="alt-up"><span>＋</span><small>RISE</small></button><button class="mobile-action" id="alt-down"><span>−</span><small>DROP</small></button><button class="mobile-scan" id="mobile-scan">SCAN</button></div>
+      </div>
+      <button class="deploy-fab" id="deploy-fab" aria-label="Deploy or recall drone"><span class="drone-glyph">⌁</span><small>DRONE</small><kbd>Q</kbd></button>
+      <div class="drone-reticle" id="drone-reticle"><span></span><i></i></div>
+    </section>
+
+    <section class="screen welcome-screen" id="welcome-screen">
+      <div class="welcome-copy">
+        <div class="chapter-label"><span>FIELD BRIEFING</span><i></i> 04 / 09</div>
+        <h1>THE CITY<br><em>IS LISTENING.</em></h1>
+        <p class="lead">A quiet signal is pulsing beneath the old quarter.<br>Find its source. Leave no trace.</p>
+        <div class="briefing-line"><span class="brief-icon">◉</span><span>Deploy a pocket drone to map the signal caches.<br><b>Stay out of the patrols' sightlines.</b></span></div>
+        <button class="primary-button" id="start-button"><span>BEGIN OPERATION</span><b>↗</b></button>
+        <div class="button-caption">NO COMBAT · RECON ONLY · 1 OPERATOR</div>
+      </div>
+      <div class="welcome-side">
+        <div class="side-orbit"><div class="orbit orbit-a"></div><div class="orbit orbit-b"></div><div class="orbit-core">⌁</div><div class="orbit-label label-a">SIGNAL 01</div><div class="orbit-label label-b">LINK ACTIVE</div></div>
+        <div class="brief-card"><span>YOUR KIT</span><div><b>01</b><i>POCKET SCOUT</i></div><p>Quiet electric recon drone<br>with live camera link</p><div class="kit-battery"><span>CHARGE</span><i><b></b></i><strong>100%</strong></div></div>
+      </div>
+      <div class="welcome-bottom"><span>FIELDNOTE / OPERATIONS DIVISION</span><span>USE HEADPHONES FOR BEST EXPERIENCE</span></div>
+    </section>
+
+    <section class="screen pause-screen hidden" id="pause-screen">
+      <div class="pause-card glass"><span class="eyebrow">FIELD PAUSED</span><h2>Take a breath.</h2><p>Your route is secure. The signal can wait.</p><button class="primary-button" id="resume-button"><span>RETURN TO FIELD</span><b>↗</b></button><div class="pause-controls">WASD / ARROWS MOVE &nbsp;·&nbsp; Q DEPLOY DRONE &nbsp;·&nbsp; ESC PAUSE</div></div>
+    </section>
+
+    <section class="screen result-screen hidden" id="result-screen">
+      <div class="result-card glass"><div class="result-stamp">FIELD<br>REPORT <span>✓</span></div><div class="eyebrow">OPERATION COMPLETE · ZONE 04</div><h2 id="result-title">Signal recovered.</h2><p id="result-copy">Three quiet pings. One clear route home.</p><div class="result-stats"><div><small>CACHES FOUND</small><b id="result-cache-count">03 / 03</b></div><div><small>FIELD TIME</small><b id="result-time">00:00</b></div><div><small>EXPOSURE</small><b id="result-exposure">LOW</b></div></div><button class="primary-button" id="replay-button"><span>RUN IT AGAIN</span><b>↻</b></button></div>
+    </section>
+
+    <div class="toast" id="toast"><span>⌁</span><b id="toast-text">Drone link established</b></div>
+    <div class="scan-flash" id="scan-flash"></div>
+  </main>
+  <script type="module" src="game.js"></script>
+</body>
+</html>
