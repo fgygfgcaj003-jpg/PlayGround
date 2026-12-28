@@ -1,81 +1,249 @@
 <!doctype html>
-<html lang="en">
+<html lang="ru">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-  <meta name="theme-color" content="#101513" />
-  <title>FIELDNOTE — Ghost Signal</title>
+  <meta name="theme-color" content="#0c0f0b" />
+  <title>ГРАНИТ // FPV — Оператор</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Oswald:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <main id="game-shell">
-    <canvas id="world" aria-label="3D mission environment"></canvas>
-    <div class="vignette"></div>
-    <div class="grain"></div>
+<main id="app">
+  <canvas id="world" aria-label="3D поле боя"></canvas>
+  <div class="fx fx-vignette"></div>
+  <div class="fx fx-scan"></div>
+  <div class="fx fx-noise"></div>
 
-    <header class="topbar">
-      <a class="brand" href="#" aria-label="Fieldnote home"><span class="brand-mark">F<span>•</span></span><span>FIELDNOTE <small>FIELD OPERATIONS</small></span></a>
-      <div class="mission-tag"><i></i> OPERATION <b>GHOST SIGNAL</b></div>
-      <button class="sound-toggle" id="sound-toggle" aria-label="Toggle sound"><span class="sound-bars"><i></i><i></i><i></i></span><span>SOUND <b id="sound-state">ON</b></span></button>
+  <!-- ============ FPV HUD ============ -->
+  <section id="hud" class="hud hidden" aria-live="polite">
+    <i class="corner c-tl"></i><i class="corner c-tr"></i><i class="corner c-bl"></i><i class="corner c-br"></i>
+
+    <div class="osd osd-tl">
+      <div class="osd-line"><span class="rec-dot"></span> FPV 5.8 GHz <span class="dim">/ КАНАЛ 03</span> <b id="rssi">-58 дБм</b></div>
+      <div class="obj-list">
+        <div class="obj-row" id="row-fuel"><i>◆</i><span>КОЛОННА ГСМ</span><b id="cnt-fuel">0 / 3</b></div>
+        <div class="obj-row" id="row-armor"><i>◆</i><span>БРОНЕТЕХНИКА</span><b id="cnt-armor">0 / 3</b></div>
+        <div class="obj-row" id="row-ammo"><i>◆</i><span>СКЛАД БК</span><b id="cnt-ammo">0 / 1</b></div>
+      </div>
+    </div>
+
+    <div class="osd-center-top">
+      <div class="compass"><span id="heading">С 000°</span></div>
+      <div class="mode-row"><i></i><span id="flight-mode">ANGLE</span><em id="mode-sub">СТАБИЛИЗАЦИЯ</em><i></i></div>
+    </div>
+
+    <div class="osd osd-tr">
+      <div class="timer" id="timer">00:00</div>
+      <div class="batt-row">
+        <b id="voltage">24.9V</b>
+        <div class="batt-bar"><i id="batt-fill"></i></div>
+        <span id="batt-eta">55с</span>
+      </div>
+      <div class="pips" id="drone-pips"></div>
+    </div>
+
+    <div id="horizon"><i></i></div>
+    <div id="crosshair"><span></span><i class="ch-l"></i><i class="ch-r"></i><i class="ch-t"></i><i class="ch-b"></i></div>
+    <div id="markers"></div>
+
+    <div class="osd osd-bl">
+      <div class="tele"><small>СКОРОСТЬ</small><b id="speed">0.0</b><em>м/с</em></div>
+      <div class="tele"><small>ВЫСОТА</small><b id="alt">0.0</b><em>м</em></div>
+      <div class="tele"><small>ДИСТАНЦИЯ</small><b id="dist">0</b><em>м</em></div>
+      <div class="tele thr-tele"><small>ГАЗ</small><div class="thr"><i id="throttle-fill"></i><u></u></div><b id="throttle-val">0%</b></div>
+    </div>
+
+    <div class="osd osd-br" id="kb-hints">
+      <div><kbd>SHIFT</kbd><kbd>X</kbd> ГАЗ</div>
+      <div><kbd>W</kbd><kbd>S</kbd> НАКЛОН <kbd>A</kbd><kbd>D</kbd> КРЕН</div>
+      <div><kbd>Q</kbd><kbd>E</kbd> РЫСК <kbd>F</kbd> ПОДРЫВ <kbd>C</kbd> ACRO</div>
+    </div>
+
+    <div id="target-prompt" class="target-prompt">
+      <span id="tp-label">ЦЕЛЬ</span><b id="tp-dist">0 м</b><small>F / КЛИК — ПОДРЫВ БЧ</small>
+    </div>
+    <div id="osd-notice"></div>
+    <div id="hit-feed"></div>
+    <div id="glitch"></div>
+
+    <div id="dead-banner" class="dead-banner hidden">
+      <b id="dead-title">СИГНАЛ ПОТЕРЯН</b>
+      <span id="dead-sub">ЗАПУСК СЛЕДУЮЩЕГО ДРОНА...</span>
+    </div>
+
+    <button id="btn-pause-hud" type="button" aria-label="Пауза">ПАУЗА</button>
+    <div id="touch" class="touch">
+      <div class="tstick" id="stick-l"><div class="tring"></div><i></i><small>ГАЗ / РЫСК</small></div>
+      <div class="tstick" id="stick-r"><div class="tring"></div><i></i><small>КРЕН / НАКЛОН</small></div>
+      <button id="btn-fire-touch">ПОДРЫВ</button>
+    </div>
+  </section>
+
+  <!-- ============ INTRO CUTSCENE ============ -->
+  <section id="intro-ui" class="intro-ui hidden">
+    <div class="letterbox lb-top"></div>
+    <div class="letterbox lb-bottom"></div>
+    <div class="intro-caption">
+      <span class="intro-tag">СЕКТОР «ГРАНИТ» // 19:42 // ОПЕРАТОР FPV</span>
+      <p id="intro-text">Оператор выдвигается на пусковую точку с дроном в руках...</p>
+    </div>
+    <button id="btn-skip" class="ghost-btn">ПРОПУСТИТЬ <b>→</b></button>
+  </section>
+
+  <!-- ============ MAIN MENU ============ -->
+  <section id="screen-menu" class="screen menu">
+    <header class="menu-top">
+      <div class="logo"><span class="logo-mark">Г</span><div><b>ГРАНИТ</b><small>FPV // ОПЕРАТОРСКИЙ ПУНКТ</small></div></div>
+      <div class="menu-top-right">
+        <span class="credits-pill">РЕСУРС <b id="menu-credits">450</b></span>
+        <button class="icon-btn" id="btn-sound">ЗВУК: <b id="sound-label">ВКЛ</b></button>
+      </div>
     </header>
 
-    <section class="hud" id="hud" aria-live="polite">
-      <div class="objective-card glass">
-        <div class="eyebrow"><span class="live-dot"></span> FIELD OBJECTIVE <span class="objective-count" id="objective-count">00 / 03</span></div>
-        <div class="objective-main"><span class="objective-icon">⌖</span><div><strong id="objective-title">Recover the signal</strong><small id="objective-subtitle">Scan 3 signal caches with your drone</small></div></div>
-        <div class="objective-progress"><span id="progress-fill"></span></div>
-        <div class="objective-foot"><span>ZONE 04 — OLD QUARTER</span><span id="mission-clock">00:00</span></div>
+    <div class="menu-main">
+      <div class="eyebrow">РЕАЛИСТИЧНЫЙ FPV-СИМУЛЯТОР · РЕЙД «ГРАНИТ»</div>
+      <h1>НЕБО НАД<br><em>ПЕРЕДОВОЙ</em></h1>
+      <p class="menu-lead">Ты — оператор FPV. Впереди разрушенный город, горящая техника и колонна, которую нельзя довезти до позиций. Один пульт. Пять дронов. Обратной дороги нет.</p>
+      <div class="menu-actions">
+        <button class="btn primary" id="btn-play"><span>ИГРАТЬ</span><b>▶</b></button>
+        <button class="btn" id="btn-garage"><span>АНГАР</span><b>⚙</b></button>
+        <button class="btn" id="btn-help"><span>УПРАВЛЕНИЕ</span><b>?</b></button>
       </div>
-      <div class="top-right-hud">
-        <div class="status-pill glass"><span class="signal-icon">⌁</span><span><small>LINK</small><b id="link-value">STRONG</b></span><span class="signal-bars"><i></i><i></i><i></i><i></i></span></div>
-        <div class="status-pill glass battery-pill"><span class="battery-icon">▰</span><span><small>DRONE</small><b id="battery-value">100%</b></span><div class="battery-meter"><i id="battery-fill"></i></div></div>
+      <div class="menu-facts">
+        <div><small>ФИЗИКА</small><b>ANGLE / 6S ACRO</b></div>
+        <div><small>ПОВРЕЖДЕНИЯ</small><b>МОДУЛЬНЫЕ · БЕЗ HP</b></div>
+        <div><small>ЦЕЛИ</small><b>ГСМ · БРОНЯ · СКЛАД БК</b></div>
       </div>
-      <div class="crosshair" id="crosshair"><i></i><i></i><i></i><i></i><span></span></div>
-      <div class="scan-prompt glass" id="scan-prompt"><span class="keycap">E</span><span>HOLD TO SCAN</span><div class="scan-ring"><i></i></div></div>
-      <div class="center-notice" id="center-notice"></div>
-      <div class="bottom-hud">
-        <div class="device-card glass"><div class="device-icon">⌁</div><div><small>CONTROL LINK</small><b id="mode-label">ON FOOT</b></div><div class="device-divider"></div><span class="device-hint" id="device-hint">Q TO DEPLOY</span></div>
-        <div class="alert-status"><span class="radar-ping"></span><span id="alert-label">UNDETECTED</span><small>AREA STATUS</small></div>
-      </div>
-      <div class="controls-hint glass" id="controls-hint"><span>W A S D</span> MOVE <i></i><span>Q</span> DRONE <i></i><span>SHIFT</span> SPRINT</div>
-      <div class="mobile-controls" id="mobile-controls">
-        <div class="joystick" id="joystick"><div class="joy-ring"></div><div class="joy-knob" id="joy-knob"></div></div>
-        <div class="mobile-right"><button class="mobile-action" id="alt-up"><span>＋</span><small>RISE</small></button><button class="mobile-action" id="alt-down"><span>−</span><small>DROP</small></button><button class="mobile-scan" id="mobile-scan">SCAN</button></div>
-      </div>
-      <button class="deploy-fab" id="deploy-fab" aria-label="Deploy or recall drone"><span class="drone-glyph">⌁</span><small>DRONE</small><kbd>Q</kbd></button>
-      <div class="drone-reticle" id="drone-reticle"><span></span><i></i></div>
-    </section>
+    </div>
 
-    <section class="screen welcome-screen" id="welcome-screen">
-      <div class="welcome-copy">
-        <div class="chapter-label"><span>FIELD BRIEFING</span><i></i> 04 / 09</div>
-        <h1>THE CITY<br><em>IS LISTENING.</em></h1>
-        <p class="lead">A quiet signal is pulsing beneath the old quarter.<br>Find its source. Leave no trace.</p>
-        <div class="briefing-line"><span class="brief-icon">◉</span><span>Deploy a pocket drone to map the signal caches.<br><b>Stay out of the patrols' sightlines.</b></span></div>
-        <button class="primary-button" id="start-button"><span>BEGIN OPERATION</span><b>↗</b></button>
-        <div class="button-caption">NO COMBAT · RECON ONLY · 1 OPERATOR</div>
+    <footer class="menu-foot">
+      <span>ГРАНИТ // ПОЛЕВОЙ СИМУЛЯТОР</span>
+      <span>КЛАВИАТУРА / ТАЧ-УПРАВЛЕНИЕ</span>
+    </footer>
+  </section>
+
+  <!-- ============ GARAGE ============ -->
+  <section id="screen-garage" class="screen garage hidden">
+    <header class="sub-top">
+      <button class="icon-btn" id="btn-garage-back">← НАЗАД</button>
+      <div class="sub-title">АНГАР <small>// КОМПЛЕКТОВАНИЕ FPV</small></div>
+      <span class="credits-pill">РЕСУРС <b id="garage-credits">450</b></span>
+    </header>
+
+    <div class="garage-grid">
+      <div class="garage-preview glass">
+        <div class="drone-art" aria-hidden="true">
+          <svg viewBox="0 0 320 200">
+            <g fill="none" stroke="#d8ff6e" stroke-width="2.2" opacity=".9">
+              <circle cx="78" cy="68" r="38" stroke-dasharray="7 6"/><circle cx="242" cy="68" r="38" stroke-dasharray="7 6"/>
+              <circle cx="78" cy="132" r="38" stroke-dasharray="7 6"/><circle cx="242" cy="132" r="38" stroke-dasharray="7 6"/>
+              <path d="M104 82 L142 96 M216 82 L178 96 M104 118 L142 104 M216 118 L178 104"/>
+              <rect x="136" y="86" width="48" height="28" rx="4" fill="rgba(216,255,110,.12)"/>
+              <circle cx="160" cy="100" r="8" fill="#d8ff6e"/><path d="M160 110 L160 142 M150 142 L170 142" stroke-width="3"/>
+              <path d="M140 80 L128 58 M180 80 L192 58" stroke="#ffb454"/>
+            </g>
+          </svg>
+        </div>
+        <h3>FPV «ГРАНИТ-5»</h3>
+        <p>5-дюймовая рама · камикадзе · 6S LiPo</p>
+        <div class="stat-grid">
+          <div><small>АКБ</small><b id="stat-batt">1500 мАч</b></div>
+          <div><small>ВРЕМЯ ПОЛЁТА</small><b id="stat-flight">~55 с</b></div>
+          <div><small>ТЯГА</small><b id="stat-thrust">×1.00</b></div>
+          <div><small>РАДИУС БЧ</small><b id="stat-blast">4.6 м</b></div>
+          <div><small>РЕЖИМ</small><b>ANGLE / ACRO</b></div>
+          <div><small>МАКС. В КОМПЛЕКТЕ</small><b id="stat-kitmax">5 шт.</b></div>
+        </div>
       </div>
-      <div class="welcome-side">
-        <div class="side-orbit"><div class="orbit orbit-a"></div><div class="orbit orbit-b"></div><div class="orbit-core">⌁</div><div class="orbit-label label-a">SIGNAL 01</div><div class="orbit-label label-b">LINK ACTIVE</div></div>
-        <div class="brief-card"><span>YOUR KIT</span><div><b>01</b><i>POCKET SCOUT</i></div><p>Quiet electric recon drone<br>with live camera link</p><div class="kit-battery"><span>CHARGE</span><i><b></b></i><strong>100%</strong></div></div>
+
+      <div class="garage-upgrades" id="upgrade-list"></div>
+    </div>
+
+    <div class="garage-bottom">
+      <div class="kit-select glass">
+        <div class="kit-label"><small>ВЗЯТЬ В РЕЙД</small><b><span id="kit-count">5</span> дронов</b></div>
+        <div class="kit-btns"><button id="kit-minus" aria-label="Меньше дронов">−</button><button id="kit-plus" aria-label="Больше дронов">+</button></div>
+        <span class="kit-note">Каждый дрон — одна попытка. Неизрасходованные дроны дают бонус к награде.</span>
       </div>
-      <div class="welcome-bottom"><span>FIELDNOTE / OPERATIONS DIVISION</span><span>USE HEADPHONES FOR BEST EXPERIENCE</span></div>
-    </section>
+      <button class="btn primary big" id="btn-deploy"><span>В БОЙ</span><b>▶</b></button>
+    </div>
+  </section>
 
-    <section class="screen pause-screen hidden" id="pause-screen">
-      <div class="pause-card glass"><span class="eyebrow">FIELD PAUSED</span><h2>Take a breath.</h2><p>Your route is secure. The signal can wait.</p><button class="primary-button" id="resume-button"><span>RETURN TO FIELD</span><b>↗</b></button><div class="pause-controls">WASD / ARROWS MOVE &nbsp;·&nbsp; Q DEPLOY DRONE &nbsp;·&nbsp; ESC PAUSE</div></div>
-    </section>
+  <!-- ============ HELP ============ -->
+  <section id="screen-help" class="screen help hidden">
+    <div class="help-card glass">
+      <button class="icon-btn" id="btn-help-back">← НАЗАД</button>
+      <div class="eyebrow">ПОЛЕВАЯ ПАМЯТКА ОПЕРАТОРА</div>
+      <h2>УПРАВЛЕНИЕ И ФИЗИКА</h2>
+      <div class="help-grid">
+        <div>
+          <h4>ANGLE — стабилизация <small>(по умолчанию)</small></h4>
+          <p><kbd>W</kbd><kbd>S</kbd> наклон вперёд/назад · <kbd>A</kbd><kbd>D</kbd> крен</p>
+          <p><kbd>Q</kbd><kbd>E</kbd> или <kbd>←</kbd><kbd>→</kbd> рыскание</p>
+          <p><kbd>Shift</kbd> / <kbd>X</kbd> (или <kbd>↑</kbd><kbd>↓</kbd>) — набор/снижение высоты. При отпускании дрон удерживает высоту.</p>
+        </div>
+        <div>
+          <h4>ACRO — ручной режим <small>(клавиша C)</small></h4>
+          <p>Самовыравнивание отключено. Газ остаётся там, где его оставили: <kbd>Shift</kbd> — добавить, <kbd>X</kbd> — сбросить.</p>
+          <p>Инерция, ветер, парусность и просадка напряжения под нагрузкой реальны. Входи в вираж заранее.</p>
+        </div>
+        <div>
+          <h4>Подрыв</h4>
+          <p><kbd>F</kbd>, <kbd>ЛКМ</kbd> или <kbd>ПОДРЫВ</kbd> на таче — подрыв боевой части. Также срабатывает при контакте с целью.</p>
+          <p><kbd>Esc</kbd> / <kbd>P</kbd> — пауза. <kbd>M</kbd> — звук.</p>
+        </div>
+        <div>
+          <h4>Повреждения без HP</h4>
+          <p>У техники нет полосок здоровья. БЧ выводит из строя конкретные узлы: МТО, БК, ходовую, топливо, экипаж.</p>
+          <p><b class="lime">Антидроновая сетка</b> гасит первый удар — она рвётся, нужен повторный заход. Экипаж может покинуть машину через люки и двери.</p>
+        </div>
+      </div>
+      <div class="help-foot">БПЛА расходуются: после потери сигнала оператор поднимает следующий дрон из комплекта. Заряд АКБ и количество дронов улучшаются в ангаре.</div>
+    </div>
+  </section>
 
-    <section class="screen result-screen hidden" id="result-screen">
-      <div class="result-card glass"><div class="result-stamp">FIELD<br>REPORT <span>✓</span></div><div class="eyebrow">OPERATION COMPLETE · ZONE 04</div><h2 id="result-title">Signal recovered.</h2><p id="result-copy">Three quiet pings. One clear route home.</p><div class="result-stats"><div><small>CACHES FOUND</small><b id="result-cache-count">03 / 03</b></div><div><small>FIELD TIME</small><b id="result-time">00:00</b></div><div><small>EXPOSURE</small><b id="result-exposure">LOW</b></div></div><button class="primary-button" id="replay-button"><span>RUN IT AGAIN</span><b>↻</b></button></div>
-    </section>
+  <!-- ============ PAUSE ============ -->
+  <section id="screen-pause" class="screen center hidden">
+    <div class="modal glass">
+      <div class="eyebrow">СВЯЗЬ С ОПЕРАТОРОМ</div>
+      <h2>ПАУЗА</h2>
+      <p>Дрон завис в режиме удержания. Продолжишь — сигнал вернётся.</p>
+      <div class="modal-actions">
+        <button class="btn primary" id="btn-resume"><span>ПРОДОЛЖИТЬ</span><b>▶</b></button>
+        <button class="btn" id="btn-restart"><span>НАЧАТЬ РЕЙД ЗАНОВО</span><b>↻</b></button>
+        <button class="btn" id="btn-to-menu"><span>ВЫЙТИ В МЕНЮ</span><b>→</b></button>
+      </div>
+    </div>
+  </section>
 
-    <div class="toast" id="toast"><span>⌁</span><b id="toast-text">Drone link established</b></div>
-    <div class="scan-flash" id="scan-flash"></div>
-  </main>
-  <script type="module" src="game.js"></script>
+  <!-- ============ RESULT ============ -->
+  <section id="screen-result" class="screen center hidden">
+    <div class="result-card glass">
+      <div class="eyebrow" id="result-eyebrow">РЕЙД ЗАВЕРШЁН</div>
+      <h2 id="result-title">ЦЕЛИ ПОРАЖЕНЫ</h2>
+      <p id="result-sub">Колонна сожжена, броня обездвижена, склад БК детонировал.</p>
+      <div class="result-stats">
+        <div><small>КОЛОННА ГСМ</small><b id="res-fuel">0 / 3</b></div>
+        <div><small>БРОНЕТЕХНИКА</small><b id="res-armor">0 / 3</b></div>
+        <div><small>СКЛАД БК</small><b id="res-ammo">0 / 1</b></div>
+        <div><small>ВРЕМЯ</small><b id="res-time">00:00</b></div>
+        <div><small>ДРОНОВ ПОТРАЧЕНО</small><b id="res-drones">0 / 5</b></div>
+        <div><small>НАЧИСЛЕНО</small><b id="res-credits" class="lime">+0</b></div>
+      </div>
+      <div class="modal-actions">
+        <button class="btn primary" id="btn-again"><span>ЕЩЁ РАЗ</span><b>↻</b></button>
+        <button class="btn" id="btn-res-garage"><span>В АНГАР</span><b>⚙</b></button>
+        <button class="btn" id="btn-res-menu"><span>В МЕНЮ</span><b>→</b></button>
+      </div>
+    </div>
+  </section>
+
+  <div id="fade" class="fade"></div>
+  <div id="toast" class="toast"></div>
+</main>
+<script type="module" src="js/game.js"></script>
 </body>
 </html>
